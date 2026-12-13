@@ -124,7 +124,8 @@ private fun SentinelApp() {
         processLifecycle.addObserver(observer)
         onDispose { processLifecycle.removeObserver(observer) }
     }
-    val cellPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val cellPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
+        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
         cellGranted = granted
         if (granted) {
             scope.launch {
@@ -138,7 +139,12 @@ private fun SentinelApp() {
                 )
             }
         } else {
-            cellStatus = "Разрешение не предоставлено. Сведения о сотах недоступны."
+            val approximateGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            cellStatus = if (approximateGranted) {
+                "Предоставлена только приблизительная геолокация. Для чтения доступных сведений о сотах требуется точная геолокация."
+            } else {
+                "Разрешение не предоставлено. Сведения о сотах недоступны."
+            }
         }
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -327,7 +333,7 @@ private fun SentinelApp() {
                             }
                             Button(onClick = {
                                 if (!cellGranted) {
-                                    cellPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                                    cellPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
                                 } else {
                                     scope.launch {
                                         cellStatus = "Чтение сведений о сотах…"
