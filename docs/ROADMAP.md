@@ -20,7 +20,9 @@
 - [ ] Configure protected Android signing secrets and publish first signed release
 
 ## 0.2 — device privacy
-- [ ] Installed-app permission inventory
+- [ ] Installed-app permission inventory (Android package-visibility restrictions apply)
+- [x] Inspect Sentinel's own declared sensitive permissions and grant state
+- [x] Link to Android's system privacy dashboard and Sentinel app-permission settings
 - [ ] App-op / privacy dashboard guidance, using public Android APIs
 - [x] User-triggered read-only cellular snapshot through public Android telephony APIs (LTE/WCDMA/GSM/CDMA/5G NR fields where exposed)
 - [x] Explain permission and device capability limits; no silent scanning or network upload
@@ -51,7 +53,8 @@
 - [x] Initial optional PIN setup and unlock UI
 - [x] PIN verifier using PBKDF2-HMAC-SHA-256 plus an Android Keystore HMAC key
 - [x] Basic escalating delay after repeated incorrect PIN attempts
-- [ ] Lock on app background / configurable lifecycle timeout
+- [x] Lock on app background using Android process lifecycle ON_STOP
+- [ ] Add configurable lifecycle timeout
 - [ ] Add explicit disable/change PIN flow
 - [ ] Implement Keystore-backed encrypted vault key lifecycle
 - [ ] Store event history inside authenticated encrypted vault
