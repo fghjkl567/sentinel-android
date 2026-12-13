@@ -1,8 +1,14 @@
 package dev.sentinel.android
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,7 +33,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -48,6 +57,16 @@ private fun SentinelApp() {
     var pin by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    var micGranted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    var captureJob by remember { mutableStateOf<Job?>(null) }
+    var audioStatus by remember { mutableStateOf("Измерение не запущено") }
+    var audioDb by remember { mutableStateOf<Double?>(null) }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        micGranted = granted
+        if (!granted) audioStatus = "Доступ к микрофону не предоставлен"
+    }
 
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
@@ -61,19 +80,16 @@ private fun SentinelApp() {
                         label = { Text("PIN-код") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
+                        enabled = !busy, modifier = Modifier.fillMaxWidth()
                     )
                     Button(onClick = {
                         val submittedPin = pin.toCharArray()
-                        pin = ""
-                        busy = true
+                        pin = ""; busy = true
                         scope.launch {
                             val result = withContext(Dispatchers.Default) { lockStore.verify(submittedPin) }
                             when (result) {
                                 AppLockStore.VerifyResult.Success -> { unlocked = true; message = "" }
-                                is AppLockStore.VerifyResult.RateLimited ->
-                                    message = "Слишком много попыток. Подождите ${(result.retryAfterMs + 999) / 1000} сек."
+                                is AppLockStore.VerifyResult.RateLimited -> message = "Слишком много попыток. Подождите ${(result.retryAfterMs + 999) / 1000} сек."
                                 AppLockStore.VerifyResult.Invalid -> message = "Неверный PIN-код."
                                 else -> message = "Не удалось проверить PIN-код."
                             }
@@ -88,24 +104,14 @@ private fun SentinelApp() {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("Настройка защиты", style = MaterialTheme.typography.headlineSmall)
                     Text("Создайте PIN из 6–12 цифр. Он защищает только Sentinel и не заменяет блокировку Android.")
-                    OutlinedTextField(
-                        value = pin,
-                        onValueChange = { pin = it.filter(Char::isDigit).take(AppLockStore.MAX_PIN_LENGTH) },
-                        label = { Text("Новый PIN") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = confirmation,
-                        onValueChange = { confirmation = it.filter(Char::isDigit).take(AppLockStore.MAX_PIN_LENGTH) },
-                        label = { Text("Повторите PIN") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(AppLockStore.MAX_PIN_LENGTH) },
+                        label = { Text("Новый PIN") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), enabled = !busy,
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = confirmation, onValueChange = { confirmation = it.filter(Char::isDigit).take(AppLockStore.MAX_PIN_LENGTH) },
+                        label = { Text("Повторите PIN") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), enabled = !busy,
+                        modifier = Modifier.fillMaxWidth())
                     Button(onClick = {
                         if (pin.length < AppLockStore.MIN_PIN_LENGTH || pin != confirmation) {
                             message = "Нужно минимум 6 цифр; оба PIN должны совпадать."
@@ -119,30 +125,48 @@ private fun SentinelApp() {
                                 if (configured) setupMode = false
                             }
                         }
-                    }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (busy) "Настройка…" else "Включить PIN-защиту")
-                    }
-                    Button(onClick = { setupMode = false; pin = ""; confirmation = ""; message = "" }, enabled = !busy) {
-                        Text("Отмена")
-                    }
+                    }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Настройка…" else "Включить PIN-защиту") }
+                    Button(onClick = { setupMode = false; pin = ""; confirmation = ""; message = "" }, enabled = !busy) { Text("Отмена") }
                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
                 }
             } else {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("SENTINEL", style = MaterialTheme.typography.headlineMedium)
                     Text("Локальная диагностика приватности", style = MaterialTheme.typography.bodyLarge)
-                    StatusCard("Acoustic Shield", "Аудиоанализ пока не запущен", "Запуск только по команде пользователя")
-                    StatusCard("Privacy Inspector", "Подготовка аудита разрешений", "Без скрытого сбора данных")
-                    StatusCard("Event log", "Локальный журнал", "События будут сохраняться на устройстве")
-                    if (!lockStore.isEnabled) {
-                        Button(onClick = { setupMode = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Включить PIN-защиту")
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Acoustic Shield", style = MaterialTheme.typography.titleMedium)
+                            Text(audioStatus)
+                            Text(audioDb?.let { "Уровень сигнала: %.1f dBFS".format(it) } ?: "Аудиоданные не записываются и не сохраняются.")
+                            Button(onClick = {
+                                if (captureJob != null) {
+                                    captureJob?.cancel()
+                                    captureJob = null
+                                    audioStatus = "Измерение остановлено"
+                                } else if (!micGranted) {
+                                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                                } else {
+                                    audioStatus = "Микрофон активен — измерение в реальном времени"
+                                    captureJob = scope.launch {
+                                        try {
+                                            AudioDiagnostics.capture { sample -> audioDb = sample.dbfs }
+                                        } catch (e: Exception) {
+                                            if (e !is kotlinx.coroutines.CancellationException) audioStatus = "Ошибка аудио: ${e.message ?: "неизвестная ошибка"}"
+                                        } finally {
+                                            captureJob = null
+                                            if (audioStatus.startsWith("Микрофон активен")) audioStatus = "Измерение завершено"
+                                        }
+                                    }
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (captureJob != null) "Остановить измерение" else if (!micGranted) "Разрешить микрофон" else "Начать измерение")
+                            }
                         }
                     }
-                    Text(
-                        "Важно: обычное приложение Android не может доказать, что динамик физически используется как микрофон. Sentinel анализирует звук через доступный аудиовход и показывает ограничения измерений.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    StatusCard("Privacy Inspector", "Подготовка аудита разрешений", "Следующий основной модуль: доступ приложений к чувствительным ресурсам")
+                    StatusCard("Event log", "Локальный журнал", "Журнал будет храниться в зашифрованном хранилище; пока запись аудио отключена.")
+                    if (!lockStore.isEnabled) Button(onClick = { setupMode = true }, modifier = Modifier.fillMaxWidth()) { Text("Включить PIN-защиту") }
+                    Text("Ограничение: измерение показывает сигнал с доступного аудиовхода. Оно не доказывает прослушивание и не может надёжно выявить физическую переделку динамика.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
