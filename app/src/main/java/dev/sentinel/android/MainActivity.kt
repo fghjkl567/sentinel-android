@@ -62,6 +62,7 @@ private fun SentinelApp() {
     }
     var cellStatus by remember { mutableStateOf("Сведения о сотовой сети ещё не запрошены") }
     var cellObservations by remember { mutableStateOf(emptyList<CellularDiagnostics.CellObservation>()) }
+    var cellFindings by remember { mutableStateOf(emptyList<CellularRiskAnalyzer.Finding>()) }
     var micGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
@@ -73,9 +74,14 @@ private fun SentinelApp() {
         cellGranted = granted
         if (granted) {
             scope.launch {
+                val previous = cellObservations
                 val result = CellularDiagnostics.read(context)
                 cellStatus = result.status
                 cellObservations = result.cells
+                cellFindings = CellularRiskAnalyzer.evaluate(
+                    current = result.cells.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
+                    previous = previous.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) }
+                )
             }
         } else {
             cellStatus = "Разрешение не предоставлено. Сведения о сотах недоступны."
@@ -193,6 +199,10 @@ private fun SentinelApp() {
                             Text("Cellular Security", style = MaterialTheme.typography.titleMedium)
                             Text(cellStatus, style = MaterialTheme.typography.bodySmall)
                             Text("Снимок доступных serving/neighbor cell metadata. Никакого сканирования диапазонов и сетевой передачи данных.", style = MaterialTheme.typography.bodySmall)
+                            cellFindings.forEach { finding ->
+                                Text("${finding.severity}: ${finding.title}", style = MaterialTheme.typography.labelLarge)
+                                Text(finding.explanation, style = MaterialTheme.typography.bodySmall)
+                            }
                             cellObservations.forEachIndexed { index, cell ->
                                 Text("${if (cell.registered) "Serving" else "Observed"} #${index + 1} · ${cell.technology}", style = MaterialTheme.typography.labelLarge)
                                 Text(cell.identity, style = MaterialTheme.typography.bodySmall)
@@ -204,9 +214,14 @@ private fun SentinelApp() {
                                 } else {
                                     scope.launch {
                                         cellStatus = "Чтение сведений о сотах…"
+                                        val previous = cellObservations
                                         val result = CellularDiagnostics.read(context)
                                         cellStatus = result.status
                                         cellObservations = result.cells
+                                        cellFindings = CellularRiskAnalyzer.evaluate(
+                                            current = result.cells.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
+                                            previous = previous.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) }
+                                        )
                                     }
                                 }
                             }, modifier = Modifier.fillMaxWidth()) {
