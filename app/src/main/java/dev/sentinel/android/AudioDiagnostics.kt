@@ -5,6 +5,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlin.math.log10
@@ -44,7 +45,7 @@ object AudioDiagnostics {
             recorder.startRecording()
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val count = recorder.read(buffer, 0, buffer.size)
+                val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
                 if (count > 0) {
                     var sumSquares = 0.0
                     var peak = 0
@@ -57,6 +58,8 @@ object AudioDiagnostics {
                     val rms = sqrt(sumSquares / count)
                     val dbfs = if (rms <= 0.0) -120.0 else (20.0 * log10(rms / 32768.0)).coerceAtLeast(-120.0)
                     onSample(Sample(rms, peak, dbfs))
+                } else if (count == 0) {
+                    delay(20)
                 } else if (count < 0) {
                     error("AudioRecord read failed: $count")
                 }
