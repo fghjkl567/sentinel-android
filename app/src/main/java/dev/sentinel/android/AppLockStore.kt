@@ -65,16 +65,21 @@ class AppLockStore(context: Context) {
             return false
         }
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
-        val verifier = deriveVerifier(pin, salt)
-        pin.fill('\u0000')
-        prefs.edit()
-            .putString(KEY_SALT, salt.toHex())
-            .putString(KEY_VERIFIER, verifier.toHex())
-            .putBoolean(KEY_ENABLED, true)
-            .putLong(KEY_NEXT_ALLOWED, 0L)
-            .putInt(KEY_FAILURES, 0)
-            .commit()
-        return true
+        var verifier: ByteArray? = null
+        return try {
+            verifier = deriveVerifier(pin, salt)
+            prefs.edit()
+                .putString(KEY_SALT, salt.toHex())
+                .putString(KEY_VERIFIER, verifier.toHex())
+                .putBoolean(KEY_ENABLED, true)
+                .putLong(KEY_NEXT_ALLOWED, 0L)
+                .putInt(KEY_FAILURES, 0)
+                .commit()
+        } finally {
+            pin.fill('\u0000')
+            salt.fill(0)
+            verifier?.fill(0)
+        }
     }
 
     fun verify(pin: CharArray): VerifyResult {
@@ -92,28 +97,37 @@ class AppLockStore(context: Context) {
         val expected = prefs.getString(KEY_VERIFIER, null)?.hexToBytes()
         if (salt == null || expected == null) {
             pin.fill('\u0000')
+            salt?.fill(0)
+            expected?.fill(0)
             return VerifyResult.StorageError
         }
-        val actual = deriveVerifier(pin, salt)
-        pin.fill('\u0000')
-        val matches = MessageDigest.isEqual(expected, actual)
-        if (matches) {
-            prefs.edit().putInt(KEY_FAILURES, 0).putLong(KEY_NEXT_ALLOWED, 0L).apply()
-            return VerifyResult.Success
+        var actual: ByteArray? = null
+        try {
+            actual = deriveVerifier(pin, salt)
+            val matches = MessageDigest.isEqual(expected, actual)
+            if (matches) {
+                prefs.edit().putInt(KEY_FAILURES, 0).putLong(KEY_NEXT_ALLOWED, 0L).apply()
+                return VerifyResult.Success
+            }
+            val failures = prefs.getInt(KEY_FAILURES, 0) + 1
+            val delaySeconds = when {
+                failures < 3 -> 0L
+                failures < 5 -> 2L
+                failures < 8 -> 10L
+                failures < 12 -> 30L
+                else -> 60L
+            }
+            prefs.edit()
+                .putInt(KEY_FAILURES, failures)
+                .putLong(KEY_NEXT_ALLOWED, now + delaySeconds * 1000L)
+                .apply()
+            return VerifyResult.Invalid
+        } finally {
+            pin.fill('\u0000')
+            salt.fill(0)
+            expected.fill(0)
+            actual?.fill(0)
         }
-        val failures = prefs.getInt(KEY_FAILURES, 0) + 1
-        val delaySeconds = when {
-            failures < 3 -> 0L
-            failures < 5 -> 2L
-            failures < 8 -> 10L
-            failures < 12 -> 30L
-            else -> 60L
-        }
-        prefs.edit()
-            .putInt(KEY_FAILURES, failures)
-            .putLong(KEY_NEXT_ALLOWED, now + delaySeconds * 1000L)
-            .apply()
-        return VerifyResult.Invalid
     }
 
     private fun deriveVerifier(pin: CharArray, salt: ByteArray): ByteArray {
