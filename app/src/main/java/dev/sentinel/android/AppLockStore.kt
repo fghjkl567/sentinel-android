@@ -59,10 +59,6 @@ class AppLockStore(context: Context) {
         prefs.edit().putLong(KEY_BACKGROUND_AT, 0L).apply()
     }
 
-    companion object {
-        val AUTO_LOCK_TIMEOUTS_MS = listOf(0L, 60_000L, 300_000L, 900_000L, 1_800_000L, 3_600_000L)
-    }
-
     fun configure(pin: CharArray): Boolean {
         if (pin.size < MIN_PIN_LENGTH || pin.size > MAX_PIN_LENGTH || pin.any { !it.isDigit() }) {
             pin.fill('\u0000')
@@ -163,6 +159,8 @@ class AppLockStore(context: Context) {
         chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     }.getOrNull()
 
+    companion object {
+        val AUTO_LOCK_TIMEOUTS_MS = listOf(0L, 60_000L, 300_000L, 900_000L, 1_800_000L, 3_600_000L)
         const val MIN_PIN_LENGTH = 6
         const val MAX_PIN_LENGTH = 12
         private const val PBKDF2_ITERATIONS = 310_000
