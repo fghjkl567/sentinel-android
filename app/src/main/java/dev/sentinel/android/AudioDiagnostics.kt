@@ -16,7 +16,7 @@ import kotlin.math.sqrt
  * Samples are analysed in memory and discarded; no audio is written to disk.
  */
 object AudioDiagnostics {
-    data class Sample(val rms: Double, val peak: Int, val dbfs: Double)
+    data class Sample(val rms: Double, val peak: Int, val dbfs: Double, val spectrumDbfs: List<Double>)
 
     suspend fun capture(onSample: (Sample) -> Unit) = withContext(Dispatchers.IO) {
         val sampleRate = 16_000
@@ -57,7 +57,7 @@ object AudioDiagnostics {
                     }
                     val rms = sqrt(sumSquares / count)
                     val dbfs = if (rms <= 0.0) -120.0 else (20.0 * log10(rms / 32768.0)).coerceAtLeast(-120.0)
-                    onSample(Sample(rms, peak, dbfs))
+                    onSample(Sample(rms, peak, dbfs, SpectrumAnalyzer.analyze(buffer, count, sampleRate)))
                 } else if (count == 0) {
                     delay(20)
                 } else if (count < 0) {
