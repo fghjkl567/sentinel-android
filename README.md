@@ -1,37 +1,116 @@
-# Sentinel Android
+<div align="center">
 
-Local-first Android privacy and device diagnostics.
+# Sentinel
 
-## MVP scope
+**Локальная диагностика приватности и безопасности Android-устройства**
 
-- Explicit, user-started microphone diagnostics with a persistent visible status while capture is active.
-- Acoustic FFT spectrum with input-rate probing (48/44.1/32/16 kHz) and bands extending to 20 kHz when a 48 kHz audio path is available; actual microphone response is not calibrated.
-- Permission inventory for installed apps where Android package-visibility rules allow it.
-- Local event log export.
-- User-triggered cellular metadata snapshots (LTE, NR/5G, WCDMA, GSM, TD-SCDMA and CDMA where exposed by Android).
-- Conservative, explainable cellular indicators; no single observation is presented as proof of an IMSI-catcher.
-- Optional OpenCellID lookup after explicit confirmation. Cell identifiers and the API key are sent only when the user starts a lookup; the key is not persisted. OpenCellID data requires CC BY-SA 4.0 attribution.
-- Cellular and network diagnostics are limited by Android, modem firmware and carrier exposure.
+[![Android CI](https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml/badge.svg)](https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml)
+![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white)
+![Статус](https://img.shields.io/badge/статус-ранняя%20разработка-orange)
 
-## Privacy and safety
+[English](README.en.md) · [Документация](docs/README.md) · [План разработки](docs/ROADMAP.md)
 
-- No covert recording or background microphone capture.
-- Audio is analyzed in memory; raw audio is not persisted by default.
-- Logs are stored locally and must not contain raw audio, credentials, or unnecessary personal data.
-- Every microphone session is started and stopped by the user and clearly indicated in the UI.
+</div>
 
-## Important hardware limitation
+## В двух словах
 
-An Android app cannot reliably determine that the phone's loudspeaker is physically being used as a microphone. The loudspeaker is an output device; audio input is normally exposed through the microphone/audio-input route. Sentinel can analyze sound captured by an available input and report acoustic energy or anomalies, but it must not label that as proof of speaker-as-microphone or eavesdropping.
+Sentinel — Android-приложение для **понятной локальной проверки отдельных сигналов приватности и состояния устройства**. Оно помогает посмотреть доступные сведения о сотовой сети, исследовать звук с микрофона, проверить собственные разрешения приложения и защитить вход PIN-кодом.
 
-## Build
+Идея простая: дать пользователю больше прозрачности и контроля, не превращая диагностику в скрытое наблюдение и не отправляя данные куда-либо без явного действия.
 
-Open the project in Android Studio with a recent stable Android SDK and allow Gradle sync. The initial scaffold targets Android API 35 and uses Kotlin + Jetpack Compose.
+## Что уже есть
 
-## Release signing
+<details>
+<summary><strong>Акустическая диагностика</strong></summary>
 
-See [docs/RELEASING.md](docs/RELEASING.md) for generating and protecting a signing keystore and configuring GitHub Actions secrets. Never commit the keystore or passwords.
+- Запуск измерения микрофона пользователем.
+- Отображение уровня сигнала и спектра FFT.
+- Выбор доступной частоты дискретизации; диапазон анализа зависит от аудиотракта устройства.
+- Аудиоданные анализируются в памяти и не сохраняются как запись по умолчанию.
 
-## Status
+**Важно:** высокая частота дискретизации не доказывает, что микрофон физически чувствителен к ультразвуку. Это измерительный инструмент, а не детектор прослушки.
+</details>
 
-The project currently builds through GitHub Actions, runs JVM tests and Android Lint, and uploads a short-lived debug APK artifact. The cellular snapshot and optional OpenCellID lookup are implemented as an early milestone. No detection claim should be treated as forensic proof, and this is not yet a signed production release.
+<details>
+<summary><strong>Сведения о сотовой сети</strong></summary>
+
+- Снимок доступных Android сведений о serving/neighbor cells.
+- Поддержка технологий и полей, которые раскрывает конкретная версия Android, модем и оператор.
+- Эвристические индикаторы необычных изменений.
+- Необязательный запрос к OpenCellID после явного действия пользователя; ключ вводится для запроса и не сохраняется.
+
+**Важно:** Sentinel не может достоверно подтвердить наличие IMSI-catcher или rogue BTS. Аномалия — повод разобраться, а не доказательство атаки.
+</details>
+
+<details>
+<summary><strong>Приватность и PIN</strong></summary>
+
+- Проверка разрешений, объявленных самим Sentinel, и их текущего состояния.
+- Ссылки на системные настройки приватности Android.
+- Необязательная PIN-защита входа.
+- Настраиваемая автоблокировка: сразу, через 1, 5, 15, 30 или 60 минут.
+- Независимая настройка остановки измерения микрофона при сворачивании.
+- Ручная блокировка.
+
+**Важно:** текущий PIN — это защита входа в интерфейс, а не полноценное зашифрованное хранилище. Duress PIN и криптографическое удаление ещё не реализованы.
+</details>
+
+## Как это устроено
+
+```mermaid
+flowchart LR
+    U[Пользователь] --> UI[Sentinel · Android UI]
+    UI --> A[Акустическая диагностика]
+    UI --> C[Сотовая диагностика]
+    UI --> P[Проверка разрешений и PIN]
+    C --> L[Локальный анализ]
+    C -. явный запрос .-> O[OpenCellID]
+    A --> M[Обработка в памяти]
+```
+
+Приложение использует публичные Android API. Доступность данных зависит от версии ОС, производителя, модема, оператора и выданных разрешений. Подробности — в [обзоре архитектуры](docs/ARCHITECTURE.md).
+
+## Приватность по умолчанию
+
+- Микрофон запускается только по действию пользователя; состояние измерения показывается в приложении.
+- Сырые аудиоданные не записываются на диск по умолчанию.
+- Сотовые сведения читаются локально; внешний запрос OpenCellID выполняется только после явного запуска пользователем.
+- Sentinel не перехватывает звонки, SMS или трафик и не собирает идентификаторы других абонентов.
+- Приложение не запрашивает доступ ко всем установленным пакетам Android.
+- В манифесте сейчас заявлены разрешения микрофона, точной геолокации и интернет-доступа. Геолокация нужна для доступных Android сведений о сотах; интернет — для необязательного запроса к OpenCellID.
+
+См. [модель приватности и ограничения](docs/PRIVACY.md).
+
+## Совместимость и сборка
+
+- Минимальная версия: **Android 8.0 (API 26)**.
+- Целевая версия сборки: **Android API 35**.
+- Kotlin, Jetpack Compose, Gradle, JDK 17.
+- CI запускает JVM unit-тесты, Android Lint и сборку debug APK.
+
+Откройте проект в Android Studio и выполните Gradle Sync. Либо соберите из корня проекта:
+
+```bash
+gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
+```
+
+Debug APK из CI — тестовая сборка, а не подписанный production-релиз.
+
+## Документация
+
+| Документ | Для чего |
+|---|---|
+| [Карта документации](docs/README.md) | С чего начать и где что искать |
+| [Архитектура](docs/ARCHITECTURE.md) | Модули, потоки данных и границы платформы |
+| [Приватность](docs/PRIVACY.md) | Разрешения, данные, сетевые обращения |
+| [Безопасность PIN](docs/APP_LOCK_SECURITY.md) | Автоблокировка, секреты в памяти, ограничения |
+| [Сотовая безопасность](docs/CELLULAR_SECURITY_DESIGN.md) | Индикаторы rogue BTS/IMSI-catcher и OpenCellID |
+| [План разработки](docs/ROADMAP.md) | Реализовано, в работе и запланировано |
+| [Сборка релиза](docs/RELEASING.md) | Подпись APK/AAB и GitHub Actions |
+
+## Текущий статус
+
+Sentinel находится на ранней стадии разработки. Реализованы базовые акустические и сотовые проверки, инспектор собственных разрешений приложения и начальная PIN-защита. Полноценное зашифрованное хранилище, Duress PIN, расширенная сетевая диагностика, тестирование на широком наборе устройств и первый подписанный production-релиз ещё впереди.
+
+**Не используйте результаты Sentinel как экспертное заключение или гарантию отсутствия слежки.** Цель проекта — прозрачная диагностика и объяснимые сигналы, а не обещание невозможного обнаружения.

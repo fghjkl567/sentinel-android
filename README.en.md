@@ -1,0 +1,47 @@
+# Sentinel
+
+**Local-first Android privacy and device diagnostics.**
+
+[![Android CI](https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml/badge.svg)](https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml)
+![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white)
+
+[Русский](README.md) · [Documentation index](docs/README.md) · [Roadmap](docs/ROADMAP.md)
+
+Sentinel helps users inspect selected privacy and device signals on Android: microphone spectrum, exposed cellular metadata, the app's own sensitive permissions, and optional PIN-gated access.
+
+## Current capabilities
+
+- **Acoustic diagnostics:** user-started microphone measurements, RMS level and FFT spectrum. Audio is processed in memory and raw recordings are not persisted by default.
+- **Cellular diagnostics:** user-triggered snapshots of serving/neighbor cell metadata exposed by Android, with conservative anomaly indicators.
+- **Optional OpenCellID lookup:** only after an explicit user action; the API key is supplied per request and is not persisted.
+- **Privacy Inspector:** checks permissions declared by Sentinel itself and links to Android privacy settings. It does not inventory every installed app.
+- **App lock:** optional PIN gate, configurable auto-lock delay (immediate, 1/5/15/30/60 minutes), independent microphone-stop-on-background preference, and manual lock.
+
+## What Sentinel does not claim
+
+A normal third-party Android app cannot reliably prove that an IMSI-catcher or rogue base station is present. Cellular anomalies are clues, not forensic proof. Likewise, microphone spectrum analysis cannot prove covert recording, speaker-as-microphone hardware modification, or ultrasonic sensitivity without calibrated hardware evidence.
+
+## Privacy model
+
+Sentinel uses public Android APIs and requests runtime access when needed. The current manifest declares microphone, fine-location, and Internet permissions. Cellular fields vary by Android version, OEM, modem, carrier, and granted permissions. OpenCellID requests disclose the required cell fields only after the user initiates a lookup.
+
+Sentinel does not intercept calls, SMS, cellular traffic, or other subscribers' identifiers. See [the privacy model](docs/PRIVACY.md).
+
+## Build
+
+- Minimum Android version: API 26 (Android 8.0).
+- Compile/target SDK: 35.
+- Kotlin, Jetpack Compose, Gradle, JDK 17.
+
+```bash
+gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
+```
+
+CI builds a debug APK and runs JVM unit tests and Android Lint. A debug artifact is not a signed production release.
+
+## Documentation
+
+Start with the [documentation index](docs/README.md). It links architecture, privacy, security, cellular diagnostics, roadmap, and release instructions.
+
+Sentinel is early-stage software. The encrypted vault, Duress PIN, extended network diagnostics, broad device validation, and first signed production release are not complete.
