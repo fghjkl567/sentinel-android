@@ -18,10 +18,13 @@
 ## 0.2 — device privacy
 - [ ] Installed-app permission inventory
 - [ ] App-op / privacy dashboard guidance, using public Android APIs
-- [ ] Cellular information where permission and device support allow it
+- [x] User-triggered read-only cellular snapshot through public Android telephony APIs (LTE/WCDMA/GSM/CDMA/5G NR fields where exposed)
+- [x] Explain permission and device capability limits; no silent scanning or network upload
+- [ ] Persistent local history and timestamp freshness presentation
+- [ ] Cellular information coverage for additional radio technologies and OEM variants
 
 ## 0.25 — cellular security and rogue base-station indicators
-- [ ] Read serving/neighbor cell metadata through permitted Android telephony APIs
+- [x] Read available serving/neighbor cell metadata through permitted Android telephony APIs
 - [ ] Track changes in Cell ID, TAC/LAC, MCC/MNC, RAT, channel/band and signal metrics where exposed
 - [ ] Heuristic anomaly scoring for possible rogue BTS / IMSI-catcher indicators; never claim definitive detection from one signal
 - [ ] Compare observations with OpenCellID and other legally usable cell databases
@@ -51,7 +54,7 @@
 - The current PIN gate protects entry to the app; it does not yet encrypt the event log or constitute the protected vault.
 - The PIN verifier is locally stored as a salted PBKDF2 result additionally keyed with a non-exportable Android Keystore HMAC key. This reduces offline guessing exposure but is not a substitute for a full vault encryption design.
 - Do not enable Duress Mode until the encrypted vault and key-revocation flow are implemented and device-tested.
-- The CI workflow is configured; a successful build must be confirmed from an actual completed GitHub Actions run before publishing an APK.
+- The CI workflow has passed at least one completed run. Debug APKs are uploaded as short-lived CI artifacts; this is not a signed production release.
 
 ## Cross-platform compatibility
 - Keep vault and event schemas versioned and platform-neutral.
