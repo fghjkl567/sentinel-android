@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,10 +48,13 @@ import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
+import android.view.WindowManager
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep sensitive Sentinel screens out of screenshots and the recents preview.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent { SentinelApp() }
     }
 }
@@ -58,7 +64,7 @@ private fun SentinelApp() {
     val context = LocalContext.current
     val lockStore = remember(context) { AppLockStore(context) }
     val scope = rememberCoroutineScope()
-    var unlocked by remember { mutableStateOf(!lockStore.isEnabled) }
+    var unlocked by remember { mutableStateOf(!lockStore.isEnabled || !lockStore.shouldLockOnLaunch) }
     var setupMode by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
@@ -84,14 +90,33 @@ private fun SentinelApp() {
     var spectrum by remember { mutableStateOf(List(7) { -120.0 }) }
 
     val processLifecycle = remember { ProcessLifecycleOwner.get().lifecycle }
-    DisposableEffect(processLifecycle, lockStore.isEnabled) {
+    DisposableEffect(processLifecycle, lockStore.isEnabled, lockStore.autoLockEnabled, lockStore.autoLockTimeoutMs, lockStore.stopMicOnBackground) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && lockStore.isEnabled) {
-                captureJob?.cancel()
-                captureJob = null
-                pin = ""
-                confirmation = ""
-                unlocked = false
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (lockStore.isEnabled) lockStore.markBackgrounded()
+                    if (lockStore.stopMicOnBackground) {
+                        captureJob?.cancel()
+                        captureJob = null
+                        if (audioStatus.startsWith("Микрофон активен")) audioStatus = "Измерение остановлено при сворачивании"
+                    }
+                    // Drop UI-held credential values even during the grace period.
+                    pin = ""
+                    confirmation = ""
+                    if (lockStore.isEnabled && lockStore.autoLockEnabled && lockStore.autoLockTimeoutMs == 0L) {
+                        unlocked = false
+                    }
+                }
+                Lifecycle.Event.ON_START -> {
+                    if (lockStore.isEnabled && lockStore.autoLockEnabled) {
+                        val backgroundedAt = lockStore.backgroundedAtMs
+                        val expired = backgroundedAt <= 0L ||
+                            System.currentTimeMillis() - backgroundedAt >= lockStore.autoLockTimeoutMs
+                        if (expired) unlocked = false
+                    }
+                    lockStore.clearBackgroundTimestamp()
+                }
+                else -> Unit
             }
         }
         processLifecycle.addObserver(observer)
@@ -184,6 +209,61 @@ private fun SentinelApp() {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("SENTINEL", style = MaterialTheme.typography.headlineMedium)
                     Text("Локальная диагностика приватности", style = MaterialTheme.typography.bodyLarge)
+                    if (lockStore.isEnabled) {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Защита приложения", style = MaterialTheme.typography.titleMedium)
+                                RowSwitch(
+                                    label = "Автоблокировка PIN",
+                                    checked = lockStore.autoLockEnabled,
+                                    onCheckedChange = { enabled ->
+                                        lockStore.setAutoLockEnabled(enabled)
+                                        if (!enabled) lockStore.clearBackgroundTimestamp()
+                                    }
+                                )
+                                Text("Блокировать после ухода из приложения", style = MaterialTheme.typography.bodySmall)
+                                Button(
+                                    onClick = {
+                                        val options = AppLockStore.AUTO_LOCK_TIMEOUTS_MS
+                                        val current = options.indexOf(lockStore.autoLockTimeoutMs).coerceAtLeast(0)
+                                        lockStore.setAutoLockTimeoutMs(options[(current + 1) % options.size])
+                                    },
+                                    enabled = lockStore.autoLockEnabled,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Интервал: " + when (lockStore.autoLockTimeoutMs) {
+                                        0L -> "сразу"
+                                        60_000L -> "1 минута"
+                                        300_000L -> "5 минут"
+                                        900_000L -> "15 минут"
+                                        1_800_000L -> "30 минут"
+                                        else -> "1 час"
+                                    } + " · изменить")
+                                }
+                                RowSwitch(
+                                    label = "Останавливать микрофон при сворачивании",
+                                    checked = lockStore.stopMicOnBackground,
+                                    onCheckedChange = lockStore::setStopMicOnBackground
+                                )
+                                Text(
+                                    "Если автоблокировка выключена, PIN всё ещё можно запросить вручную. При включённой защите новый запуск приложения блокируется, если период ожидания истёк.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Button(onClick = {
+                                    pin = ""
+                                    confirmation = ""
+                                    unlocked = false
+                                    lockStore.clearBackgroundTimestamp()
+                                }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Заблокировать сейчас")
+                                }
+                            }
+                        }
+                    } else {
+                        Button(onClick = { setupMode = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Настроить PIN-защиту")
+                        }
+                    }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Acoustic Shield", style = MaterialTheme.typography.titleMedium)
@@ -336,11 +416,25 @@ private fun SentinelApp() {
                         }
                     }
                     StatusCard("Event log", "Локальный журнал", "Журнал будет храниться в зашифрованном хранилище; пока запись аудио отключена.")
-                    if (!lockStore.isEnabled) Button(onClick = { setupMode = true }, modifier = Modifier.fillMaxWidth()) { Text("Включить PIN-защиту") }
                     Text("Ограничение: измерение показывает сигнал с доступного аудиовхода. Оно не доказывает прослушивание и не может надёжно выявить физическую переделку динамика.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RowSwitch(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
