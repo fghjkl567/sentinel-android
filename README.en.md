@@ -3,7 +3,7 @@
 **Local-first Android privacy and device diagnostics.**
 
 [![Android CI](https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml/badge.svg)](https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml)
-![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
+![Android 6.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white)
 
 [Русский](README.md) · [Documentation index](docs/README.md) · [Roadmap](docs/ROADMAP.md)
@@ -30,7 +30,7 @@ Sentinel does not intercept calls, SMS, cellular traffic, or other subscribers' 
 
 ## Build
 
-- Minimum Android version: API 26 (Android 8.0).
+- Minimum Android version: API 23 (Android 6.0).
 - Compile/target SDK: 35.
 - Kotlin, Jetpack Compose, Gradle, JDK 17.
 

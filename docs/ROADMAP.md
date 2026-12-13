@@ -1,5 +1,10 @@
 # Roadmap
 
+## Compatibility baseline
+- [x] Lower minimum supported Android version to API 23 (Android 6.0), pending CI and device validation
+- [ ] Validate install, permission flows, audio capture and Keystore behavior on Android 6.0 / API 23 devices
+- [ ] Evaluate a separate API 19 / Android 4.4 legacy client (Views UI, blocking AudioRecord path, reduced security capability disclosure); do not weaken the primary app's security model to force compatibility
+
 ## 0.1 — foundation
 - [x] Compose application shell
 - [x] Local-first privacy policy documented
@@ -8,6 +13,7 @@
 - [x] User-started foreground AudioRecord session with visible recording state
 - [x] Live RMS signal level in dBFS; samples are discarded in memory
 - [x] Live FFT spectrum with dynamic bands selected from actual AudioRecord sample rate (80 Hz–7/10/14/20 kHz upper range where Nyquist allows)
+- [ ] Device Capability Profile: one-screen report of Android/API level, audio input capabilities, telephony support, granted permissions and available security primitives
 - [ ] Calibrated frequency-response diagnostics and device-specific input capability report
 - [x] Probe and negotiate microphone input sample rates (48/44.1/32/16 kHz) with initialized and started AudioRecord instances
 - [x] Dynamic frequency bands respect the Nyquist limit; unsupported bands are omitted rather than shown as zero
@@ -27,6 +33,7 @@
 - [x] User-triggered read-only cellular snapshot through public Android telephony APIs (LTE/WCDMA/GSM/CDMA/5G NR fields where exposed)
 - [x] Explain permission and device capability limits; no silent scanning or network upload
 - [ ] Persistent local history and timestamp freshness presentation
+- [ ] Local environment baseline: compare cell changes over time with confidence, timestamps and user-controlled retention; no automatic uploads
 - [ ] Cellular information coverage for additional radio technologies and OEM variants
 
 ## 0.25 — cellular security and rogue base-station indicators

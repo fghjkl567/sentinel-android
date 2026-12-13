@@ -5,7 +5,7 @@
 **Локальная диагностика приватности и безопасности Android-устройства**
 
 [![Android CI](https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml/badge.svg)](https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml)
-![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
+![Android 6.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white)
 ![Статус](https://img.shields.io/badge/статус-ранняя%20разработка-orange)
 
@@ -84,7 +84,7 @@ flowchart LR
 
 ## Совместимость и сборка
 
-- Минимальная версия: **Android 8.0 (API 26)**.
+- Минимальная версия: **Android 6.0 (API 23)**.
 - Целевая версия сборки: **Android API 35**.
 - Kotlin, Jetpack Compose, Gradle, JDK 17.
 - CI запускает JVM unit-тесты, Android Lint и сборку debug APK.

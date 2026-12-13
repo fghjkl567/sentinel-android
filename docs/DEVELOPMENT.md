@@ -7,7 +7,9 @@
 - Gradle 8.9 (CI использует эту версию)
 - Android Studio с поддержкой Kotlin и Jetpack Compose
 
-Минимальная версия приложения — Android API 26.
+Минимальная версия приложения — Android API 23 (Android 6.0). Jetpack Compose допускает более низкий API, но Android 6 выбран также из-за используемого Android Keystore и API неблокирующего чтения AudioRecord.
+
+Android 4.4 (API 19) не входит в текущую матрицу: для него нужен отдельный интерфейс на Views, legacy-путь чтения аудио и отдельная модель защиты без эквивалентных Android Keystore примитивов. Не понижайте minSdk до 19 без такого отдельного клиента и явного security review.
 
 ## Локальная проверка
 
