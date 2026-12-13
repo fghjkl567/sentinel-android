@@ -7,6 +7,7 @@
 - [ ] Explicit microphone permission flow
 - [ ] User-started AudioRecord session with visible recording state
 - [ ] Audio level and FFT spectrum display
+- [x] GitHub Actions debug build and Android lint workflow
 
 ## 0.2 — device privacy
 - [ ] Installed-app permission inventory
@@ -20,13 +21,22 @@
 
 ## 0.4 — protected local vault
 - [x] Specify Android App Lock and Duress PIN user flow
-- [ ] Implement optional app lock and lifecycle timeout
-- [ ] Implement Keystore-backed vault key lifecycle
+- [x] Initial optional PIN setup and unlock UI
+- [x] PIN verifier using PBKDF2-HMAC-SHA-256 plus an Android Keystore HMAC key
+- [x] Basic escalating delay after repeated incorrect PIN attempts
+- [ ] Lock on app background / configurable lifecycle timeout
+- [ ] Add explicit disable/change PIN flow
+- [ ] Implement Keystore-backed encrypted vault key lifecycle
 - [ ] Store event history inside authenticated encrypted vault
-- [ ] Implement primary PIN verification with rate limiting
 - [ ] Implement optional Duress PIN and cryptographic erasure
 - [ ] Add device tests for interruption, reboot, and key revocation
 - [ ] Verify data backup/restore exclusions
+
+## Security notes
+- The current PIN gate protects entry to the app; it does not yet encrypt the event log or constitute the protected vault.
+- The PIN verifier is locally stored as a salted PBKDF2 result additionally keyed with a non-exportable Android Keystore HMAC key. This reduces offline guessing exposure but is not a substitute for a full vault encryption design.
+- Do not enable Duress Mode until the encrypted vault and key-revocation flow are implemented and device-tested.
+- No APK build has yet been verified in this development session; GitHub Actions is configured to perform the first CI build.
 
 ## Cross-platform compatibility
 - Keep vault and event schemas versioned and platform-neutral.
