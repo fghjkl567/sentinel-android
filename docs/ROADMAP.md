@@ -9,12 +9,25 @@
 - [x] Live RMS signal level in dBFS; samples are discarded in memory
 - [x] Live 7-band FFT spectrum display (80 Hz–7 kHz), analysed in memory
 - [ ] Calibrated frequency-response diagnostics and device-specific input capability report
+- [ ] Configurable analysis bands beyond the current 7 kHz limit, based on supported sample rates
+- [ ] Ultrasonic-band analysis where the microphone and audio path support it
+- [ ] Low-frequency / infrasound assessment only where sensor response supports it; document high-pass filtering limits
+- [ ] Test tones, noise-floor baseline and repeatable user-guided measurement reports
 - [x] GitHub Actions debug build and Android lint workflow
 
 ## 0.2 — device privacy
 - [ ] Installed-app permission inventory
 - [ ] App-op / privacy dashboard guidance, using public Android APIs
 - [ ] Cellular information where permission and device support allow it
+
+## 0.25 — cellular security and rogue base-station indicators
+- [ ] Read serving/neighbor cell metadata through permitted Android telephony APIs
+- [ ] Track changes in Cell ID, TAC/LAC, MCC/MNC, RAT, channel/band and signal metrics where exposed
+- [ ] Heuristic anomaly scoring for possible rogue BTS / IMSI-catcher indicators; never claim definitive detection from one signal
+- [ ] Compare observations with OpenCellID and other legally usable cell databases
+- [ ] Add API-key handling, attribution/licence compliance, rate limits and local cache for cell databases
+- [ ] Show uncertainty, missing fields, device/carrier restrictions and confidence rationale
+- [ ] No silent scanning, interception, or collection of other subscribers' identifiers
 
 ## 0.3 — network diagnostics
 - [ ] Opt-in local VPN-based metadata inspection
