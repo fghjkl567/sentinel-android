@@ -63,6 +63,10 @@ private fun SentinelApp() {
     var cellStatus by remember { mutableStateOf("Сведения о сотовой сети ещё не запрошены") }
     var cellObservations by remember { mutableStateOf(emptyList<CellularDiagnostics.CellObservation>()) }
     var cellFindings by remember { mutableStateOf(emptyList<CellularRiskAnalyzer.Finding>()) }
+    var openCellIdKey by remember { mutableStateOf("") }
+    var openCellIdStatus by remember { mutableStateOf("Внешняя проверка выключена до явного запроса.") }
+    var openCellIdResult by remember { mutableStateOf<OpenCellIdLookup.Result?>(null) }
+    var openCellIdBusy by remember { mutableStateOf(false) }
     var micGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
@@ -228,6 +232,52 @@ private fun SentinelApp() {
                                 Text(if (cellGranted) "Обновить сведения о сотах" else "Разрешить доступ к параметрам соты")
                             }
                             Text("Android относит доступ к идентификаторам сот к разрешению точного местоположения. Sentinel не запрашивает GPS, не запускает сканирование и не отправляет эти данные наружу.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("OpenCellID · внешняя сверка", style = MaterialTheme.typography.titleMedium)
+                            Text(openCellIdStatus, style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(
+                                value = openCellIdKey,
+                                onValueChange = { openCellIdKey = it.take(256) },
+                                label = { Text("API-ключ OpenCellID") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                enabled = !openCellIdBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            openCellIdResult?.let { result ->
+                                if (result.latitude != null && result.longitude != null) {
+                                    Text("Координаты из базы: ${result.latitude}, ${result.longitude}")
+                                    Text("Оценочный радиус: ${result.rangeMeters ?: "не указан"} м · наблюдений: ${result.samples ?: "неизвестно"}")
+                                    Text("Радиотехнология: ${result.radio ?: "не указана"} · ${if (result.fromCache) "кэш" else "сеть"}")
+                                }
+                            }
+                            Button(onClick = {
+                                val cell = cellObservations.firstOrNull {
+                                    it.registered && it.mcc != null && it.mnc != null &&
+                                        it.areaCode != null && it.cellId != null && it.databaseRadio != null
+                                }
+                                if (cell == null) {
+                                    openCellIdStatus = "Нет зарегистрированной соты с полным набором идентификаторов для запроса."
+                                } else {
+                                    val submittedKey = openCellIdKey
+                                    openCellIdKey = ""
+                                    openCellIdBusy = true
+                                    openCellIdStatus = "Запрос отправляется в OpenCellID…"
+                                    scope.launch {
+                                        val result = OpenCellIdLookup.lookup(submittedKey, cell)
+                                        openCellIdResult = result
+                                        openCellIdStatus = result.message
+                                        openCellIdBusy = false
+                                    }
+                                }
+                            }, enabled = !openCellIdBusy && openCellIdKey.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                                Text(if (openCellIdBusy) "Проверка…" else "Сверить serving cell с OpenCellID")
+                            }
+                            Text("Только после нажатия отправляются MCC/MNC, TAC/LAC, Cell ID, тип сети и API-ключ в OpenCellID. GPS-координаты не отправляются. Ключ не сохраняется и очищается из поля после запроса.", style = MaterialTheme.typography.bodySmall)
+                            Text("Источник данных: OpenCellID · CC BY-SA 4.0 · https://opencellid.org", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     StatusCard("Privacy Inspector", "Подготовка аудита разрешений", "Следующий основной модуль: доступ приложений к чувствительным ресурсам")
