@@ -12,6 +12,7 @@ class CellularRiskAnalyzerTest {
         )
 
         assertTrue(findings.any { it.code == "LEGACY_2G" })
+        assertEquals(CellularRiskAnalyzer.Severity.LOW, findings.first { it.code == "LEGACY_2G" }.severity)
         assertTrue(findings.first { it.code == "LEGACY_2G" }.explanation.contains("не доказывает"))
     }
 
