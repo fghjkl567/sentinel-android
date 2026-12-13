@@ -1,6 +1,9 @@
 package dev.sentinel.android
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioManager
@@ -22,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +42,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ProcessLifecycleOwner
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,6 +82,21 @@ private fun SentinelApp() {
     var audioDb by remember { mutableStateOf<Double?>(null) }
     var audioSampleRate by remember { mutableStateOf(16_000) }
     var spectrum by remember { mutableStateOf(List(7) { -120.0 }) }
+
+    val processLifecycle = remember { ProcessLifecycleOwner.get().lifecycle }
+    DisposableEffect(processLifecycle, lockStore.isEnabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && lockStore.isEnabled) {
+                captureJob?.cancel()
+                captureJob = null
+                pin = ""
+                confirmation = ""
+                unlocked = false
+            }
+        }
+        processLifecycle.addObserver(observer)
+        onDispose { processLifecycle.removeObserver(observer) }
+    }
     val cellPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cellGranted = granted
         if (granted) {
@@ -284,7 +306,35 @@ private fun SentinelApp() {
                             Text("Источник данных: OpenCellID · CC BY-SA 4.0 · https://opencellid.org", style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    StatusCard("Privacy Inspector", "Подготовка аудита разрешений", "Следующий основной модуль: доступ приложений к чувствительным ресурсам")
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Privacy Inspector", style = MaterialTheme.typography.titleMedium)
+                            Text("Разрешения самого Sentinel", style = MaterialTheme.typography.labelLarge)
+                            PrivacyInspector.snapshot(context).forEach { entry ->
+                                val state = when {
+                                    !entry.requested -> "Не запрашивается"
+                                    entry.granted -> "Разрешено"
+                                    else -> "Не разрешено"
+                                }
+                                Text("${entry.label}: $state", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("Этот экран проверяет разрешения Sentinel. Обзор остальных приложений ограничен Android; для полного списка используйте системную панель конфиденциальности.", style = MaterialTheme.typography.bodySmall)
+                            Button(onClick = {
+                                val intent = Intent(Settings.ACTION_PRIVACY_SETTINGS)
+                                runCatching { context.startActivity(intent) }
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Открыть панель конфиденциальности Android")
+                            }
+                            Button(onClick = {
+                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                                context.startActivity(intent)
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Настройки разрешений Sentinel")
+                            }
+                        }
+                    }
                     StatusCard("Event log", "Локальный журнал", "Журнал будет храниться в зашифрованном хранилище; пока запись аудио отключена.")
                     if (!lockStore.isEnabled) Button(onClick = { setupMode = true }, modifier = Modifier.fillMaxWidth()) { Text("Включить PIN-защиту") }
                     Text("Ограничение: измерение показывает сигнал с доступного аудиовхода. Оно не доказывает прослушивание и не может надёжно выявить физическую переделку динамика.", style = MaterialTheme.typography.bodySmall)
