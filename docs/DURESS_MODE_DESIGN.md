@@ -11,13 +11,26 @@ Offer an optional app-level lock with two independent credentials:
 
 The feature is opt-in. The user must explicitly enable it, set both credentials, confirm the recovery consequences, and test the configuration before activation.
 
+## Cross-platform compatibility requirements
+
+Sentinel is intended to support a broad platform and device matrix, not become an Android-only product. The Android implementation is the first platform adapter, not the definition of the whole security design.
+
+- Keep vault, credential-routing, event and policy logic behind platform-neutral interfaces.
+- Keep cryptographic formats and versioned data schemas documented and interoperable across supported clients.
+- Use each platform's native secure key store: Android Keystore, Apple Keychain/Secure Enclave where available, and the appropriate OS credential/key store on desktop.
+- Never assume identical hardware-backed key support, biometric behavior, background execution, or secure deletion semantics across platforms. Detect capabilities and report limitations.
+- Keep platform-specific code in adapters; do not leak Android-only APIs such as Android Keystore into the shared core.
+- Maintain a build matrix for supported operating systems, CPU architectures, minimum OS versions, and distribution formats. Build variants are not separate security implementations.
+- Test vault migration and recovery compatibility between supported Sentinel versions and platforms. Do not silently downgrade encryption or export plaintext keys to achieve compatibility.
+- If a platform cannot safely provide a required guarantee, disable that specific feature there and explain why rather than simulate support.
+
 ## Scope and honest limits
 
-Duress Mode can revoke access to Sentinel's own protected data. A normal Android application cannot erase Android itself, other applications' data, or the whole device. It must not claim to do so.
+Duress Mode can revoke access to Sentinel's own protected data. A normal Android application cannot erase Android itself, other applications' data, or the whole device. Desktop and mobile platform permissions also differ; Sentinel must not claim a universal device wipe.
 
 The emergency action should use cryptographic erasure: destroy the app-held vault key (and any wrapped copies under Sentinel's control), then remove the app's encrypted records and metadata best-effort. Flash storage wear-levelling means overwriting individual physical flash cells cannot be guaranteed. The cryptographic key must therefore protect all sensitive vault content from the moment it is created.
 
-It does not remotely wipe a device, contact a server, disable Android, or attempt to bypass OS security controls.
+It does not remotely wipe a device, contact a server, disable an operating system, or attempt to bypass OS security controls.
 
 ## Proposed user experience
 
@@ -30,18 +43,19 @@ It does not remotely wipe a device, contact a server, disable Android, or attemp
 
 ## Cryptographic design
 
-- Generate a random data-encryption key (DEK) using Android's cryptographically secure random source.
-- Encrypt vault records with an authenticated encryption scheme such as AES-256-GCM, using a unique nonce per encryption.
-- Wrap the DEK with a key held in Android Keystore; do not store the DEK in plaintext.
-- Derive credential verifiers using a deliberately costly password KDF with a unique random salt per credential. Prefer a vetted Argon2id implementation; if dependency and platform review do not permit it, use Android-supported PBKDF2-HMAC-SHA-256 with calibrated work factor. Never store PINs/passwords.
+- Define a platform-neutral vault/key-provider interface; implement its first adapter using Android Keystore.
+- Generate a random data-encryption key (DEK) using the platform's cryptographically secure random source.
+- Encrypt vault records with an authenticated encryption scheme such as AES-256-GCM, using a unique nonce per encryption. Document the format and parameters so other clients can interoperate.
+- Wrap the DEK with a key held in the platform secure key store; do not store the DEK in plaintext.
+- Derive credential verifiers using a deliberately costly password KDF with a unique random salt per credential. Prefer a vetted Argon2id implementation; if dependency and platform review do not permit it, choose a vetted, platform-compatible alternative with calibrated work factor. Never store PINs/passwords.
 - Compare verifiers in constant time. Do not log credentials, verifiers, salts, or key material.
 - Keep primary and duress verifiers indistinguishable in storage layout and metadata as far as practical.
-- Keep the vault key separate from non-sensitive app preferences so deleting the vault does not corrupt Android or unrelated app state.
+- Keep the vault key separate from non-sensitive app preferences so deleting the vault does not corrupt the OS or unrelated app state.
 
 ## Emergency response
 
 1. Immediately transition the app into a locked emergency state and stop active diagnostics.
-2. Delete the Keystore wrapping key / vault key material so encrypted vault contents become computationally inaccessible.
+2. Delete the platform key-store wrapping key / vault key material so encrypted vault contents become computationally inaccessible.
 3. Delete encrypted vault files, database rows, temporary exports, and app-managed caches best-effort.
 4. Clear in-memory buffers where practical and terminate the current app process after cleanup.
 5. On next launch, show the normal first-run setup; do not retain a “duress activated” flag that unnecessarily exposes the trigger.
@@ -50,7 +64,7 @@ No external network request is made. The action is local and does not depend on 
 
 ## Failure handling
 
-- If Keystore key deletion fails, report that erasure could not be confirmed and do not claim success.
+- If secure key deletion fails, report that erasure could not be confirmed and do not claim success.
 - If cleanup is interrupted, retry key revocation and cleanup on next launch, without restoring the old key.
 - Never silently fall back to plaintext storage.
 - Never store backups of the vault key in preferences, logs, cloud sync, or exported diagnostic files.
@@ -58,16 +72,19 @@ No external network request is made. The action is local and does not depend on 
 ## Safety and testing
 
 - Unit-test primary and duress credential routing, identical-credential rejection, lockout/rate limiting, and disabled-mode behavior.
-- Instrumentation-test Keystore key revocation and verify old ciphertext cannot be decrypted afterward.
+- Instrumentation-test secure key revocation and verify old ciphertext cannot be decrypted afterward.
 - Test process death and reboot during emergency cleanup.
 - Verify logs and crash reports contain no credential or key material.
 - Make the destructive behavior explicit during setup; no hidden trigger or deceptive UI.
 - Document that cryptographic erasure applies only to Sentinel-controlled data and cannot guarantee forensic removal of every physical flash remnant.
+- Run the same shared-core test vectors on every supported platform and maintain platform-specific security tests.
 
 ## Implementation milestones
 
-1. Encrypted local vault abstraction and key lifecycle.
-2. Optional lock screen and primary credential.
-3. Duress credential routing with explicit setup confirmation.
-4. Cryptographic erasure and restart-safe cleanup.
-5. Security review and device testing before enabling the feature in a release build.
+1. Define platform-neutral vault, credential and key-provider interfaces plus versioned encrypted data format.
+2. Implement the Android secure-storage adapter and encrypted local vault.
+3. Add optional lock screen and primary credential.
+4. Add duress credential routing with explicit setup confirmation.
+5. Add cryptographic erasure and restart-safe cleanup.
+6. Add platform adapters incrementally; verify compatibility with the shared test vectors.
+7. Complete security review and device testing before enabling the feature in a release build.
