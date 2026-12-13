@@ -19,12 +19,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,8 +41,10 @@ class MainActivity : ComponentActivity() {
 private fun SentinelApp() {
     val context = LocalContext.current
     val lockStore = remember(context) { AppLockStore(context) }
+    val scope = rememberCoroutineScope()
     var unlocked by remember { mutableStateOf(!lockStore.isEnabled) }
     var setupMode by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
@@ -55,18 +61,27 @@ private fun SentinelApp() {
                         label = { Text("PIN-код") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        enabled = !busy,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(onClick = {
-                        when (val result = lockStore.verify(pin.toCharArray())) {
-                            AppLockStore.VerifyResult.Success -> { unlocked = true; message = "" }
-                            is AppLockStore.VerifyResult.RateLimited ->
-                                message = "Слишком много попыток. Подождите ${(result.retryAfterMs + 999) / 1000} сек."
-                            AppLockStore.VerifyResult.Invalid -> message = "Неверный PIN-код."
-                            else -> message = "Не удалось проверить PIN-код."
-                        }
+                        val submittedPin = pin.toCharArray()
                         pin = ""
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Разблокировать") }
+                        busy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.Default) { lockStore.verify(submittedPin) }
+                            when (result) {
+                                AppLockStore.VerifyResult.Success -> { unlocked = true; message = "" }
+                                is AppLockStore.VerifyResult.RateLimited ->
+                                    message = "Слишком много попыток. Подождите ${(result.retryAfterMs + 999) / 1000} сек."
+                                AppLockStore.VerifyResult.Invalid -> message = "Неверный PIN-код."
+                                else -> message = "Не удалось проверить PIN-код."
+                            }
+                            busy = false
+                        }
+                    }, enabled = !busy && pin.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                        Text(if (busy) "Проверка…" else "Разблокировать")
+                    }
                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
                 }
             } else if (setupMode) {
@@ -79,6 +94,7 @@ private fun SentinelApp() {
                         label = { Text("Новый PIN") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        enabled = !busy,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -87,16 +103,28 @@ private fun SentinelApp() {
                         label = { Text("Повторите PIN") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        enabled = !busy,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(onClick = {
                         if (pin.length < AppLockStore.MIN_PIN_LENGTH || pin != confirmation) {
                             message = "Нужно минимум 6 цифр; оба PIN должны совпадать."
-                        } else if (lockStore.configure(pin.toCharArray())) {
-                            pin = ""; confirmation = ""; message = ""; setupMode = false
-                        } else message = "Не удалось включить PIN-защиту."
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Включить PIN-защиту") }
-                    Button(onClick = { setupMode = false; pin = ""; confirmation = ""; message = "" }) { Text("Отмена") }
+                        } else {
+                            val submittedPin = pin.toCharArray()
+                            pin = ""; confirmation = ""; busy = true
+                            scope.launch {
+                                val configured = withContext(Dispatchers.Default) { lockStore.configure(submittedPin) }
+                                message = if (configured) "" else "Не удалось включить PIN-защиту."
+                                busy = false
+                                if (configured) setupMode = false
+                            }
+                        }
+                    }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (busy) "Настройка…" else "Включить PIN-защиту")
+                    }
+                    Button(onClick = { setupMode = false; pin = ""; confirmation = ""; message = "" }, enabled = !busy) {
+                        Text("Отмена")
+                    }
                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
                 }
             } else {
