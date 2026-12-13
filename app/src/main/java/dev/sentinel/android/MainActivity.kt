@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -64,6 +63,9 @@ private fun SentinelApp() {
     val context = LocalContext.current
     val lockStore = remember(context) { AppLockStore(context) }
     val scope = rememberCoroutineScope()
+    var autoLockEnabled by remember { mutableStateOf(lockStore.autoLockEnabled) }
+    var autoLockTimeoutMs by remember { mutableStateOf(lockStore.autoLockTimeoutMs) }
+    var stopMicOnBackground by remember { mutableStateOf(lockStore.stopMicOnBackground) }
     var unlocked by remember { mutableStateOf(!lockStore.isEnabled || !lockStore.shouldLockOnLaunch) }
     var setupMode by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -90,7 +92,7 @@ private fun SentinelApp() {
     var spectrum by remember { mutableStateOf(List(7) { -120.0 }) }
 
     val processLifecycle = remember { ProcessLifecycleOwner.get().lifecycle }
-    DisposableEffect(processLifecycle, lockStore.isEnabled, lockStore.autoLockEnabled, lockStore.autoLockTimeoutMs, lockStore.stopMicOnBackground) {
+    DisposableEffect(processLifecycle, lockStore.isEnabled, autoLockEnabled, autoLockTimeoutMs, stopMicOnBackground) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
@@ -215,8 +217,9 @@ private fun SentinelApp() {
                                 Text("Защита приложения", style = MaterialTheme.typography.titleMedium)
                                 RowSwitch(
                                     label = "Автоблокировка PIN",
-                                    checked = lockStore.autoLockEnabled,
+                                    checked = autoLockEnabled,
                                     onCheckedChange = { enabled ->
+                                        autoLockEnabled = enabled
                                         lockStore.setAutoLockEnabled(enabled)
                                         if (!enabled) lockStore.clearBackgroundTimestamp()
                                     }
@@ -225,13 +228,14 @@ private fun SentinelApp() {
                                 Button(
                                     onClick = {
                                         val options = AppLockStore.AUTO_LOCK_TIMEOUTS_MS
-                                        val current = options.indexOf(lockStore.autoLockTimeoutMs).coerceAtLeast(0)
-                                        lockStore.setAutoLockTimeoutMs(options[(current + 1) % options.size])
+                                        val current = options.indexOf(autoLockTimeoutMs).coerceAtLeast(0)
+                                        autoLockTimeoutMs = options[(current + 1) % options.size]
+                                        lockStore.setAutoLockTimeoutMs(autoLockTimeoutMs)
                                     },
-                                    enabled = lockStore.autoLockEnabled,
+                                    enabled = autoLockEnabled,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("Интервал: " + when (lockStore.autoLockTimeoutMs) {
+                                    Text("Интервал: " + when (autoLockTimeoutMs) {
                                         0L -> "сразу"
                                         60_000L -> "1 минута"
                                         300_000L -> "5 минут"
@@ -242,8 +246,11 @@ private fun SentinelApp() {
                                 }
                                 RowSwitch(
                                     label = "Останавливать микрофон при сворачивании",
-                                    checked = lockStore.stopMicOnBackground,
-                                    onCheckedChange = lockStore::setStopMicOnBackground
+                                    checked = stopMicOnBackground,
+                                    onCheckedChange = { enabled ->
+                                        stopMicOnBackground = enabled
+                                        lockStore.setStopMicOnBackground(enabled)
+                                    }
                                 )
                                 Text(
                                     "Если автоблокировка выключена, PIN всё ещё можно запросить вручную. При включённой защите новый запуск приложения блокируется, если период ожидания истёк.",
