@@ -24,6 +24,44 @@ class AppLockStore(context: Context) {
     private val random = SecureRandom()
 
     val isEnabled: Boolean get() = prefs.getBoolean(KEY_ENABLED, false)
+    val autoLockEnabled: Boolean get() = prefs.getBoolean(KEY_AUTO_LOCK, true)
+    val autoLockTimeoutMs: Long get() = prefs.getLong(KEY_AUTO_LOCK_TIMEOUT, 60_000L)
+    val stopMicOnBackground: Boolean get() = prefs.getBoolean(KEY_STOP_MIC, true)
+    val backgroundedAtMs: Long get() = prefs.getLong(KEY_BACKGROUND_AT, 0L)
+
+    /** A fresh process starts locked unless auto-lock is disabled or the grace period remains. */
+    val shouldLockOnLaunch: Boolean
+        get() {
+            if (!isEnabled || !autoLockEnabled) return false
+            val backgroundedAt = backgroundedAtMs
+            if (backgroundedAt <= 0L) return true
+            return System.currentTimeMillis() - backgroundedAt >= autoLockTimeoutMs
+        }
+
+    fun setAutoLockEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_LOCK, enabled).apply()
+    }
+
+    fun setAutoLockTimeoutMs(timeoutMs: Long) {
+        require(timeoutMs in AUTO_LOCK_TIMEOUTS_MS)
+        prefs.edit().putLong(KEY_AUTO_LOCK_TIMEOUT, timeoutMs).apply()
+    }
+
+    fun setStopMicOnBackground(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_STOP_MIC, enabled).apply()
+    }
+
+    fun markBackgrounded() {
+        prefs.edit().putLong(KEY_BACKGROUND_AT, System.currentTimeMillis()).apply()
+    }
+
+    fun clearBackgroundTimestamp() {
+        prefs.edit().putLong(KEY_BACKGROUND_AT, 0L).apply()
+    }
+
+    companion object {
+        val AUTO_LOCK_TIMEOUTS_MS = listOf(0L, 60_000L, 300_000L, 900_000L, 1_800_000L, 3_600_000L)
+    }
 
     fun configure(pin: CharArray): Boolean {
         if (pin.size < MIN_PIN_LENGTH || pin.size > MAX_PIN_LENGTH || pin.any { !it.isDigit() }) {
@@ -125,7 +163,6 @@ class AppLockStore(context: Context) {
         chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     }.getOrNull()
 
-    companion object {
         const val MIN_PIN_LENGTH = 6
         const val MAX_PIN_LENGTH = 12
         private const val PBKDF2_ITERATIONS = 310_000
@@ -137,5 +174,9 @@ class AppLockStore(context: Context) {
         private const val KEY_VERIFIER = "verifier"
         private const val KEY_FAILURES = "failures"
         private const val KEY_NEXT_ALLOWED = "next_allowed"
+        private const val KEY_AUTO_LOCK = "auto_lock_enabled"
+        private const val KEY_AUTO_LOCK_TIMEOUT = "auto_lock_timeout_ms"
+        private const val KEY_STOP_MIC = "stop_mic_on_background"
+        private const val KEY_BACKGROUND_AT = "backgrounded_at_ms"
     }
 }
