@@ -154,7 +154,7 @@ private fun SentinelApp() {
                                     audioStatus = "Микрофон активен — измерение в реальном времени"
                                     captureJob = scope.launch {
                                         try {
-                                            AudioDiagnostics.capture { sample ->
+                                            AudioDiagnostics.capture(context) { sample ->
                                             audioDb = sample.dbfs
                                             spectrum = sample.spectrumDbfs
                                         }
