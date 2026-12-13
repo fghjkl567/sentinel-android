@@ -18,6 +18,22 @@
 - [ ] DNS and connection event logging
 - [ ] Clear limits and no unsupported attribution claims
 
+## 0.4 — protected local vault
+- [x] Specify Android App Lock and Duress PIN user flow
+- [ ] Implement optional app lock and lifecycle timeout
+- [ ] Implement Keystore-backed vault key lifecycle
+- [ ] Store event history inside authenticated encrypted vault
+- [ ] Implement primary PIN verification with rate limiting
+- [ ] Implement optional Duress PIN and cryptographic erasure
+- [ ] Add device tests for interruption, reboot, and key revocation
+- [ ] Verify data backup/restore exclusions
+
+## Cross-platform compatibility
+- Keep vault and event schemas versioned and platform-neutral.
+- Implement platform-specific secure-key-store adapters; never assume identical capabilities.
+- Run shared cryptographic test vectors on each supported platform.
+- Publish build variants from a shared codebase rather than maintaining duplicate apps.
+
 ## Acoustic measurement notes
 - Microphone frequency response and sample rate vary by handset.
 - Ultrasonic detection is only possible if the actual input hardware and audio path preserve the relevant frequencies.
