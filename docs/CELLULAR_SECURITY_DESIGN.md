@@ -16,7 +16,9 @@ The app must explain which fields are unavailable and why. It must not imply tha
 ## Open cell databases
 
 Plan adapters for OpenCellID and other databases whose terms permit the intended use. The implementation must:
-- comply with API terms, attribution and licensing;
+- comply with API terms, attribution and licensing; OpenCellID data is published under CC BY-SA 4.0 and requires attribution when shared or displayed;
+- use the documented `/cell/get` endpoint with MCC, MNC, LAC/TAC, Cell ID and radio type; parse the response body because a missing-cell response may still use HTTP 200;
+- respect the documented per-user request allowance and apply local rate limiting/cache;
 - keep API keys out of source control and APK constants;
 - use rate limits and a local cache;
 - show observation age, source and geographic uncertainty;
