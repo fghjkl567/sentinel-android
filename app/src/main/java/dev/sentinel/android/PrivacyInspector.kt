@@ -1,0 +1,36 @@
+package dev.sentinel.android
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+
+/** Audits only permissions declared by Sentinel; Android owns the cross-app privacy dashboard. */
+object PrivacyInspector {
+    data class Entry(val permission: String, val label: String, val requested: Boolean, val granted: Boolean)
+
+    fun snapshot(context: Context): List<Entry> {
+        val requested = runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+                .requestedPermissions.orEmpty().toSet()
+        }.getOrDefault(emptySet())
+
+        return listOf(
+            Entry(Manifest.permission.RECORD_AUDIO, "Микрофон", Manifest.permission.RECORD_AUDIO in requested,
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED),
+            Entry(Manifest.permission.ACCESS_FINE_LOCATION, "Точное местоположение (для cell metadata)", Manifest.permission.ACCESS_FINE_LOCATION in requested,
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED),
+            Entry(Manifest.permission.CAMERA, "Камера", Manifest.permission.CAMERA in requested,
+                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED),
+            Entry(Manifest.permission.READ_CONTACTS, "Контакты", Manifest.permission.READ_CONTACTS in requested,
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED),
+            Entry(Manifest.permission.READ_CALL_LOG, "Журнал звонков", Manifest.permission.READ_CALL_LOG in requested,
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED),
+            Entry(Manifest.permission.READ_SMS, "SMS", Manifest.permission.READ_SMS in requested,
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED),
+            Entry(Manifest.permission.READ_PHONE_STATE, "Состояние телефона", Manifest.permission.READ_PHONE_STATE in requested,
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED)
+        )
+    }
+}
