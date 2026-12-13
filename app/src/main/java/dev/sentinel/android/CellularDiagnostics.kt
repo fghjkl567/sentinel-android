@@ -28,7 +28,12 @@ object CellularDiagnostics {
         val registered: Boolean,
         val identity: String,
         val signalDbm: Int,
-        val timestampNanos: Long
+        val timestampNanos: Long,
+        val mcc: String? = null,
+        val mnc: String? = null,
+        val areaCode: Long? = null,
+        val cellId: Long? = null,
+        val databaseRadio: String? = null
     )
 
     data class Result(val status: String, val cells: List<CellObservation>)
@@ -69,69 +74,110 @@ object CellularDiagnostics {
         if (Build.VERSION.SDK_INT >= 29 && info is CellInfoNr) return toNrObservation(info)
         if (Build.VERSION.SDK_INT >= 29 && info is CellInfoTdscdma) return toTdscdmaObservation(info)
 
-        val technology: String
-        val identity: String
-        when (info) {
+        return when (info) {
             is CellInfoLte -> {
-                technology = "LTE"
                 val cell = info.cellIdentity
-                identity = "${operatorCodes(cell)}, CI=${cell.ci}, TAC=${cell.tac}, PCI=${cell.pci}, EARFCN=${cell.earfcn}"
+                val codes = operatorCodes(cell)
+                observation(
+                    info, "LTE",
+                    "${codes.first ?: "?"}/${codes.second ?: "?"}, CI=${cell.ci}, TAC=${cell.tac}, PCI=${cell.pci}, EARFCN=${cell.earfcn}",
+                    codes.first, codes.second, safeInt(cell.tac), safeInt(cell.ci), "LTE"
+                )
             }
             is CellInfoWcdma -> {
-                technology = "WCDMA"
                 val cell = info.cellIdentity
-                identity = "${operatorCodes(cell)}, CID=${cell.cid}, LAC=${cell.lac}, PSC=${cell.psc}"
+                val codes = operatorCodes(cell)
+                observation(
+                    info, "WCDMA",
+                    "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${cell.cid}, LAC=${cell.lac}, PSC=${cell.psc}",
+                    codes.first, codes.second, safeInt(cell.lac), safeInt(cell.cid), "UMTS"
+                )
             }
             is CellInfoGsm -> {
-                technology = "GSM"
                 val cell = info.cellIdentity
-                identity = "${operatorCodes(cell)}, CID=${cell.cid}, LAC=${cell.lac}, ARFCN=${cell.arfcn}"
+                val codes = operatorCodes(cell)
+                observation(
+                    info, "GSM",
+                    "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${cell.cid}, LAC=${cell.lac}, ARFCN=${cell.arfcn}",
+                    codes.first, codes.second, safeInt(cell.lac), safeInt(cell.cid), "GSM"
+                )
             }
             is CellInfoCdma -> {
-                technology = "CDMA"
                 val cell = info.cellIdentity
-                identity = "SID=${cell.systemId}, NID=${cell.networkId}, BID=${cell.basestationId}"
+                observation(
+                    info, "CDMA",
+                    "SID=${cell.systemId}, NID=${cell.networkId}, BID=${cell.basestationId}",
+                    null, null, safeInt(cell.networkId), safeInt(cell.basestationId), "CDMA"
+                )
             }
-            else -> return null
+            else -> null
         }
-        return CellObservation(
-            technology = technology,
-            registered = info.isRegistered,
-            identity = identity,
-            signalDbm = info.cellSignalStrength.dbm,
-            timestampNanos = info.timeStamp
-        )
     }
 
-    private fun operatorCodes(cell: CellIdentity): String =
+    private fun observation(
+        info: CellInfo,
+        technology: String,
+        identity: String,
+        mcc: String?,
+        mnc: String?,
+        areaCode: Long?,
+        cellId: Long?,
+        databaseRadio: String?
+    ) = CellObservation(
+        technology = technology,
+        registered = info.isRegistered,
+        identity = identity,
+        signalDbm = info.cellSignalStrength.dbm,
+        timestampNanos = timestampNanos(info),
+        mcc = mcc,
+        mnc = mnc,
+        areaCode = areaCode,
+        cellId = cellId,
+        databaseRadio = databaseRadio
+    )
+
+    private fun operatorCodes(cell: CellIdentity): Pair<String?, String?> =
         if (Build.VERSION.SDK_INT >= 28) operatorCodesApi28(cell)
-        else "MCC=${cell.mcc}, MNC=${cell.mnc}"
+        else {
+            cell.mcc.takeUnless { it == CellInfo.UNAVAILABLE }?.toString() to
+                cell.mnc.takeUnless { it == CellInfo.UNAVAILABLE }?.toString()
+        }
 
     @RequiresApi(28)
-    private fun operatorCodesApi28(cell: CellIdentity): String =
-        "MCC=${cell.mccString ?: "?"}, MNC=${cell.mncString ?: "?"}"
+    private fun operatorCodesApi28(cell: CellIdentity): Pair<String?, String?> =
+        cell.mccString to cell.mncString
+
+    private fun timestampNanos(info: CellInfo): Long =
+        if (Build.VERSION.SDK_INT >= 30) timestampNanosApi30(info) else info.timeStamp
+
+    @RequiresApi(30)
+    private fun timestampNanosApi30(info: CellInfo): Long = info.timestampMillis * 1_000_000L
+
+    private fun safeInt(value: Int): Long? =
+        value.takeUnless { it == CellInfo.UNAVAILABLE || it < 0 }?.toLong()
+
+    private fun safeLong(value: Long): Long? =
+        value.takeUnless { it == CellInfo.UNAVAILABLE_LONG || it < 0 }
 
     @RequiresApi(29)
     private fun toNrObservation(info: CellInfoNr): CellObservation {
         val cell = info.cellIdentity
-        return CellObservation(
-            technology = "NR (5G)",
-            registered = info.isRegistered,
-            identity = "${operatorCodes(cell)}, NCI=${cell.nci}, TAC=${cell.tac}, PCI=${cell.pci}, NRARFCN=${cell.nrarfcn}",
-            signalDbm = info.cellSignalStrength.dbm,
-            timestampNanos = info.timeStamp
+        val codes = operatorCodes(cell)
+        return observation(
+            info, "NR (5G)",
+            "${codes.first ?: "?"}/${codes.second ?: "?"}, NCI=${cell.nci}, TAC=${cell.tac}, PCI=${cell.pci}, NRARFCN=${cell.nrarfcn}",
+            codes.first, codes.second, safeInt(cell.tac), safeLong(cell.nci), "NR"
         )
     }
 
     @RequiresApi(29)
     private fun toTdscdmaObservation(info: CellInfoTdscdma): CellObservation {
         val cell = info.cellIdentity
-        return CellObservation(
-            technology = "TD-SCDMA",
-            registered = info.isRegistered,
-            identity = "${operatorCodes(cell)}, CID=${cell.cid}, LAC=${cell.lac}, CPID=${cell.cpid}, UARFCN=${cell.uarfcn}",
-            signalDbm = info.cellSignalStrength.dbm,
-            timestampNanos = info.timeStamp
+        val codes = operatorCodes(cell)
+        return observation(
+            info, "TD-SCDMA",
+            "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${cell.cid}, LAC=${cell.lac}, CPID=${cell.cpid}, UARFCN=${cell.uarfcn}",
+            codes.first, codes.second, safeInt(cell.lac), safeInt(cell.cid), "UMTS"
         )
     }
 }
