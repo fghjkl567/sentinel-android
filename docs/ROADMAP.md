@@ -4,7 +4,10 @@
 - [x] Compose application shell
 - [x] Local-first privacy policy documented
 - [ ] Structured local event logger and export
-- [ ] Explicit microphone permission flow
+- [x] Explicit microphone permission flow
+- [x] User-started foreground AudioRecord session with visible recording state
+- [x] Live RMS signal level in dBFS; samples are discarded in memory
+- [ ] FFT spectrum display and calibrated frequency-response diagnostics
 - [ ] User-started AudioRecord session with visible recording state
 - [ ] Audio level and FFT spectrum display
 - [x] GitHub Actions debug build and Android lint workflow
