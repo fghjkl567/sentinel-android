@@ -57,6 +57,11 @@ private fun SentinelApp() {
     var pin by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    var cellGranted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+    }
+    var cellStatus by remember { mutableStateOf("Сведения о сотовой сети ещё не запрошены") }
+    var cellObservations by remember { mutableStateOf(emptyList<CellularDiagnostics.CellObservation>()) }
     var micGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
@@ -64,6 +69,18 @@ private fun SentinelApp() {
     var audioStatus by remember { mutableStateOf("Измерение не запущено") }
     var audioDb by remember { mutableStateOf<Double?>(null) }
     var spectrum by remember { mutableStateOf(List(7) { -120.0 }) }
+    val cellPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cellGranted = granted
+        if (granted) {
+            scope.launch {
+                val result = CellularDiagnostics.read(context)
+                cellStatus = result.status
+                cellObservations = result.cells
+            }
+        } else {
+            cellStatus = "Разрешение не предоставлено. Сведения о сотах недоступны."
+        }
+    }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micGranted = granted
         if (!granted) audioStatus = "Доступ к микрофону не предоставлен"
@@ -169,6 +186,33 @@ private fun SentinelApp() {
                             }, modifier = Modifier.fillMaxWidth()) {
                                 Text(if (captureJob != null) "Остановить измерение" else if (!micGranted) "Разрешить микрофон" else "Начать измерение")
                             }
+                        }
+                    }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Cellular Security", style = MaterialTheme.typography.titleMedium)
+                            Text(cellStatus, style = MaterialTheme.typography.bodySmall)
+                            Text("Снимок доступных serving/neighbor cell metadata. Никакого сканирования диапазонов и сетевой передачи данных.", style = MaterialTheme.typography.bodySmall)
+                            cellObservations.forEachIndexed { index, cell ->
+                                Text("${if (cell.registered) "Serving" else "Observed"} #${index + 1} · ${cell.technology}", style = MaterialTheme.typography.labelLarge)
+                                Text(cell.identity, style = MaterialTheme.typography.bodySmall)
+                                Text("Сигнал: ${cell.signalDbm} dBm · timestamp: ${cell.timestampNanos} ns", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Button(onClick = {
+                                if (!cellGranted) {
+                                    cellPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                                } else {
+                                    scope.launch {
+                                        cellStatus = "Чтение сведений о сотах…"
+                                        val result = CellularDiagnostics.read(context)
+                                        cellStatus = result.status
+                                        cellObservations = result.cells
+                                    }
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (cellGranted) "Обновить сведения о сотах" else "Разрешить доступ к параметрам соты")
+                            }
+                            Text("Android относит доступ к идентификаторам сот к разрешению точного местоположения. Sentinel не запрашивает GPS, не запускает сканирование и не отправляет эти данные наружу.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     StatusCard("Privacy Inspector", "Подготовка аудита разрешений", "Следующий основной модуль: доступ приложений к чувствительным ресурсам")
