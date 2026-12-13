@@ -26,10 +26,15 @@
 ## 0.25 — cellular security and rogue base-station indicators
 - [x] Read available serving/neighbor cell metadata through permitted Android telephony APIs
 - [ ] Track changes in Cell ID, TAC/LAC, MCC/MNC, RAT, channel/band and signal metrics where exposed
-- [ ] Heuristic anomaly scoring for possible rogue BTS / IMSI-catcher indicators; never claim definitive detection from one signal
-- [ ] Compare observations with OpenCellID and other legally usable cell databases
-- [ ] Add API-key handling, attribution/licence compliance, rate limits and local cache for cell databases
-- [ ] Show uncertainty, missing fields, device/carrier restrictions and confidence rationale
+- [x] First conservative indicators for 2G registration, serving-cell changes and large signal steps; no single indicator is treated as proof
+- [ ] Broader RAT-aware heuristic scoring for possible rogue BTS / IMSI-catcher indicators
+- [x] Explicit OpenCellID lookup for a serving cell with per-request API key, response validation and session cache
+- [ ] Add other legally usable cell database adapters
+- [x] OpenCellID API key is entered per request and not persisted; session cache and local request throttling
+- [x] OpenCellID attribution and CC BY-SA 4.0 source disclosure
+- [ ] Encrypted persistent cache and additional provider adapters
+- [x] Explain missing fields, Android/device restrictions, cached-data age caveat and non-forensic nature of findings
+- [ ] Add calibrated confidence rationale across multiple observations
 - [ ] No silent scanning, interception, or collection of other subscribers' identifiers
 
 ## 0.3 — network diagnostics
