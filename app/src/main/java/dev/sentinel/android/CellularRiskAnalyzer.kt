@@ -43,7 +43,7 @@ object CellularRiskAnalyzer {
                 code = "LEGACY_2G",
                 title = "Устройство зарегистрировано в 2G",
                 explanation = "Сети 2G имеют более слабые механизмы защиты. Причиной может быть покрытие, настройки оператора или устройства; само по себе это не доказывает IMSI-catcher.",
-                severity = Severity.MODERATE
+                severity = Severity.LOW
             )
         }
 
