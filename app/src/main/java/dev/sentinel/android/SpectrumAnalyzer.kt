@@ -6,24 +6,27 @@ import kotlin.math.log10
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/**
- * Small radix-2 FFT for short, in-memory audio frames.
- * Returns average magnitude per logarithmic band as dBFS-like relative levels.
- * These values are diagnostic, not calibrated SPL measurements.
- */
+/** In-memory radix-2 FFT. Levels are relative dBFS-like values, not calibrated SPL. */
 object SpectrumAnalyzer {
     private val bands = listOf(
-        80.0..160.0,
-        160.0..315.0,
-        315.0..630.0,
-        630.0..1_250.0,
-        1_250.0..2_500.0,
-        2_500.0..5_000.0,
-        5_000.0..7_000.0
+        80.0..160.0, 160.0..315.0, 315.0..630.0, 630.0..1_250.0,
+        1_250.0..2_500.0, 2_500.0..5_000.0, 5_000.0..7_000.0,
+        7_000.0..10_000.0, 10_000.0..14_000.0, 14_000.0..20_000.0
     )
+    private val labels = listOf(
+        "80–160", "160–315", "315–630", "630–1.25k", "1.25–2.5k",
+        "2.5–5k", "5–7k", "7–10k", "10–14k", "14–20k"
+    )
+
+    private fun activeBandIndices(sampleRate: Int): List<Int> {
+        require(sampleRate > 0)
+        val nyquist = sampleRate / 2.0
+        return bands.indices.filter { bands[it].endInclusive <= nyquist }
+    }
 
     fun analyze(samples: ShortArray, count: Int, sampleRate: Int): List<Double> {
         require(count > 1 && count <= samples.size)
+        require(sampleRate > 0)
         val fftSize = Integer.highestOneBit(count)
         require(fftSize >= 2)
         val real = DoubleArray(fftSize)
@@ -68,7 +71,8 @@ object SpectrumAnalyzer {
             length = length shl 1
         }
 
-        return bands.map { range ->
+        return activeBandIndices(sampleRate).map { bandIndex ->
+            val range = bands[bandIndex]
             val first = (range.start * fftSize / sampleRate).toInt().coerceAtLeast(1)
             val last = (range.endInclusive * fftSize / sampleRate).toInt().coerceAtMost(fftSize / 2)
             if (last < first) return@map -120.0
@@ -83,5 +87,9 @@ object SpectrumAnalyzer {
         }
     }
 
-    fun bandLabels(): List<String> = listOf("80–160", "160–315", "315–630", "630–1.25k", "1.25–2.5k", "2.5–5k", "5–7k")
+    fun bandLabels(sampleRate: Int = 16_000): List<String> =
+        activeBandIndices(sampleRate).map { labels[it] }
+
+    fun maxFrequency(sampleRate: Int = 16_000): Int =
+        activeBandIndices(sampleRate).lastOrNull()?.let { bands[it].endInclusive.toInt() } ?: 0
 }

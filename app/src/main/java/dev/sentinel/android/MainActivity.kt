@@ -73,6 +73,7 @@ private fun SentinelApp() {
     var captureJob by remember { mutableStateOf<Job?>(null) }
     var audioStatus by remember { mutableStateOf("Измерение не запущено") }
     var audioDb by remember { mutableStateOf<Double?>(null) }
+    var audioSampleRate by remember { mutableStateOf(16_000) }
     var spectrum by remember { mutableStateOf(List(7) { -120.0 }) }
     val cellPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cellGranted = granted
@@ -166,8 +167,10 @@ private fun SentinelApp() {
                             Text("Acoustic Shield", style = MaterialTheme.typography.titleMedium)
                             Text(audioStatus)
                             Text(audioDb?.let { "Уровень сигнала: %.1f dBFS".format(it) } ?: "Аудиоданные не записываются и не сохраняются.")
-                            Text("Спектр частот (80 Гц – 7 кГц)", style = MaterialTheme.typography.labelLarge)
-                            SpectrumAnalyzer.bandLabels().zip(spectrum).forEach { (band, level) ->
+                            Text("Частота дискретизации: ${"%.1f".format(audioSampleRate / 1_000.0)} кГц", style = MaterialTheme.typography.bodySmall)
+                            Text("Спектр частот (80 Гц – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} кГц)", style = MaterialTheme.typography.labelLarge)
+                            Text("Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку.", style = MaterialTheme.typography.bodySmall)
+                            SpectrumAnalyzer.bandLabels(audioSampleRate).zip(spectrum).forEach { (band, level) ->
                                 Text("$band Гц: ${"%.0f".format(level)} dBFS", style = MaterialTheme.typography.bodySmall)
                             }
                             Button(onClick = {
@@ -183,6 +186,7 @@ private fun SentinelApp() {
                                         try {
                                             AudioDiagnostics.capture(context) { sample ->
                                             audioDb = sample.dbfs
+                                            audioSampleRate = sample.sampleRate
                                             spectrum = sample.spectrumDbfs
                                         }
                                         } catch (e: Exception) {

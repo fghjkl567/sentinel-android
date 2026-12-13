@@ -15,15 +15,13 @@ import kotlinx.coroutines.withContext
 import kotlin.math.log10
 import kotlin.math.sqrt
 
-/**
- * Explicit, foreground-only microphone measurement.
- * Samples are analysed in memory and discarded; no audio is written to disk.
- */
+/** Explicit foreground-only microphone measurement. Samples are discarded in memory. */
 object AudioDiagnostics {
     data class Sample(
         val rms: Double,
         val peak: Int,
         val dbfs: Double,
+        val sampleRate: Int,
         val spectrumDbfs: List<Double>
     )
 
@@ -33,30 +31,10 @@ object AudioDiagnostics {
                 PackageManager.PERMISSION_GRANTED
         ) { "Microphone permission is not granted" }
 
-        val sampleRate = 16_000
-        val frameSize = 2_048
-        val minBuffer = AudioRecord.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        check(minBuffer > 0) { "AudioRecord is unavailable on this device" }
-
-        val recorder = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            maxOf(minBuffer, frameSize * 2)
-        )
-        check(recorder.state == AudioRecord.STATE_INITIALIZED) {
-            recorder.release()
-            "Microphone could not be initialised"
-        }
-
+        val (recorder, sampleRate) = createStartedRecorder()
+        val frameSize = if (sampleRate >= 44_100) 4_096 else 2_048
         val buffer = ShortArray(frameSize)
         try {
-            recorder.startRecording()
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
@@ -70,12 +48,17 @@ object AudioDiagnostics {
                         sumSquares += value.toDouble() * value.toDouble()
                     }
                     val rms = sqrt(sumSquares / count)
-                    val dbfs = if (rms <= 0.0) {
-                        -120.0
-                    } else {
-                        (20.0 * log10(rms / 32768.0)).coerceAtLeast(-120.0)
-                    }
-                    onSample(Sample(rms, peak, dbfs, SpectrumAnalyzer.analyze(buffer, count, sampleRate)))
+                    val dbfs = if (rms <= 0.0) -120.0
+                    else (20.0 * log10(rms / 32768.0)).coerceAtLeast(-120.0)
+                    onSample(
+                        Sample(
+                            rms = rms,
+                            peak = peak,
+                            dbfs = dbfs,
+                            sampleRate = sampleRate,
+                            spectrumDbfs = SpectrumAnalyzer.analyze(buffer, count, sampleRate)
+                        )
+                    )
                 } else if (count == 0) {
                     delay(20)
                 } else {
@@ -87,5 +70,38 @@ object AudioDiagnostics {
             runCatching { recorder.stop() }
             recorder.release()
         }
+    }
+
+    private fun createStartedRecorder(): Pair<AudioRecord, Int> {
+        for (sampleRate in listOf(48_000, 44_100, 32_000, 16_000)) {
+            val minBuffer = AudioRecord.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minBuffer <= 0) continue
+            val frameSize = if (sampleRate >= 44_100) 4_096 else 2_048
+            val recorder = runCatching {
+                AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBuffer, frameSize * 2)
+                )
+            }.getOrNull() ?: continue
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                recorder.release()
+                continue
+            }
+            val started = runCatching {
+                recorder.startRecording()
+                recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING
+            }.getOrDefault(false)
+            if (started) return recorder to sampleRate
+            runCatching { recorder.stop() }
+            recorder.release()
+        }
+        error("No supported microphone sample rate could be started")
     }
 }

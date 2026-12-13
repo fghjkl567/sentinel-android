@@ -5,7 +5,7 @@ Local-first Android privacy and device diagnostics.
 ## MVP scope
 
 - Explicit, user-started microphone diagnostics with a persistent visible status while capture is active.
-- Acoustic spectrum analysis (later milestone: FFT/spectrogram and ultrasonic-band measurements, subject to device microphone limits).
+- Acoustic FFT spectrum with input-rate probing (48/44.1/32/16 kHz) and bands extending to 20 kHz when a 48 kHz audio path is available; actual microphone response is not calibrated.
 - Permission inventory for installed apps where Android package-visibility rules allow it.
 - Local event log export.
 - User-triggered cellular metadata snapshots (LTE, NR/5G, WCDMA, GSM, TD-SCDMA and CDMA where exposed by Android).

@@ -7,9 +7,11 @@
 - [x] Explicit microphone permission flow
 - [x] User-started foreground AudioRecord session with visible recording state
 - [x] Live RMS signal level in dBFS; samples are discarded in memory
-- [x] Live 7-band FFT spectrum display (80 Hz–7 kHz), analysed in memory
+- [x] Live FFT spectrum with dynamic bands selected from actual AudioRecord sample rate (80 Hz–7/10/14/20 kHz upper range where Nyquist allows)
 - [ ] Calibrated frequency-response diagnostics and device-specific input capability report
-- [ ] Configurable analysis bands beyond the current 7 kHz limit, based on supported sample rates
+- [x] Probe and negotiate microphone input sample rates (48/44.1/32/16 kHz) with initialized and started AudioRecord instances
+- [x] Dynamic frequency bands respect the Nyquist limit; unsupported bands are omitted rather than shown as zero
+- [ ] Calibrate actual microphone frequency response; high sample rate does not guarantee ultrasonic sensitivity
 - [ ] Ultrasonic-band analysis where the microphone and audio path support it
 - [ ] Low-frequency / infrasound assessment only where sensor response supports it; document high-pass filtering limits
 - [ ] Test tones, noise-floor baseline and repeatable user-guided measurement reports
