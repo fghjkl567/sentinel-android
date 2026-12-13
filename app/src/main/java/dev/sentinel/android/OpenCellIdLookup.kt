@@ -1,6 +1,7 @@
 package dev.sentinel.android
 
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -94,6 +95,8 @@ object OpenCellIdLookup {
                 )
                 synchronized(cache) { cache[cacheKey] = result }
                 result
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 unavailable("Не удалось связаться с OpenCellID. Проверьте сеть, ключ и лимит запросов.")
             } finally {
