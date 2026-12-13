@@ -23,3 +23,10 @@
 Compose text inputs expose immutable `String` values. Those strings cannot be reliably overwritten in place; clearing Compose state drops references but does not prove that every copy has been erased. Managed runtimes, garbage collection, CPU caches, registers, kernel buffers, and device-specific memory management are outside an ordinary app's ability to flush or certify. Therefore Sentinel minimizes secret lifetime and mutable-buffer copies, but does not claim guaranteed physical erasure from RAM or CPU caches.
 
 `FLAG_SECURE` reduces screenshot/recents exposure; it is not protection against a rooted device, a compromised OS, runtime instrumentation, memory extraction, or a malicious keyboard. The PIN gate protects the Sentinel UI and is not a substitute for Android's device lock or an encrypted vault.
+
+
+## Encrypted vault primitive (integration pending)
+
+`EncryptedVaultStore` stores one versioned binary payload under `noBackupFilesDir`, encrypts it with AES-256-GCM, and keeps the non-exportable AES key under a dedicated Android Keystore alias separate from the PIN HMAC key. The envelope includes a format marker, version, 12-byte nonce and ciphertext length; the marker/version are authenticated as additional data. Writes use `AtomicFile` to avoid exposing partially written ciphertext.
+
+`destroy()` first deletes the vault key from Android Keystore and then deletes the app-owned ciphertext file. This is cryptographic key revocation plus best-effort file deletion, not a promise of physical flash overwrite. The primitive is not yet connected to the event logger; existing event history must not be described as encrypted until that migration and its device tests are complete.

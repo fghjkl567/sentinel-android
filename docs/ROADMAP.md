@@ -67,10 +67,10 @@
 - [x] Manual lock action
 - [x] Add configurable lifecycle timeout
 - [ ] Add explicit disable/change PIN flow
-- [ ] Implement Keystore-backed encrypted vault key lifecycle
-- [ ] Store event history inside authenticated encrypted vault
+- [x] Add standalone AES-256-GCM vault storage primitive backed by a dedicated Android Keystore key (not yet wired to event history or UI)
+- [ ] Integrate EventLogger with authenticated encrypted vault and remove plaintext log storage
 - [ ] Implement optional Duress PIN and cryptographic erasure
-- [ ] Add device tests for interruption, reboot, and key revocation
+- [ ] Add device tests for vault round-trip, tamper detection, interruption, reboot, and key revocation
 - [ ] Verify data backup/restore exclusions
 
 ## Security notes
