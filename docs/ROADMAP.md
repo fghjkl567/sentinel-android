@@ -7,9 +7,8 @@
 - [x] Explicit microphone permission flow
 - [x] User-started foreground AudioRecord session with visible recording state
 - [x] Live RMS signal level in dBFS; samples are discarded in memory
-- [ ] FFT spectrum display and calibrated frequency-response diagnostics
-- [ ] User-started AudioRecord session with visible recording state
-- [ ] Audio level and FFT spectrum display
+- [x] Live 7-band FFT spectrum display (80 Hz–7 kHz), analysed in memory
+- [ ] Calibrated frequency-response diagnostics and device-specific input capability report
 - [x] GitHub Actions debug build and Android lint workflow
 
 ## 0.2 — device privacy
@@ -39,7 +38,7 @@
 - The current PIN gate protects entry to the app; it does not yet encrypt the event log or constitute the protected vault.
 - The PIN verifier is locally stored as a salted PBKDF2 result additionally keyed with a non-exportable Android Keystore HMAC key. This reduces offline guessing exposure but is not a substitute for a full vault encryption design.
 - Do not enable Duress Mode until the encrypted vault and key-revocation flow are implemented and device-tested.
-- No APK build has yet been verified in this development session; GitHub Actions is configured to perform the first CI build.
+- The CI workflow is configured; a successful build must be confirmed from an actual completed GitHub Actions run before publishing an APK.
 
 ## Cross-platform compatibility
 - Keep vault and event schemas versioned and platform-neutral.
