@@ -87,7 +87,7 @@ object CellularDiagnostics {
             }
             is CellInfoWcdma -> {
                 val cell = info.cellIdentity
-                val codes = operatorCodes(cell)
+                val codes = legacyOperatorCodes(cell.mcc, cell.mnc)
                 observation(
                     info, "WCDMA",
                     "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${cell.cid}, LAC=${cell.lac}, PSC=${cell.psc}",
@@ -96,7 +96,7 @@ object CellularDiagnostics {
             }
             is CellInfoGsm -> {
                 val cell = info.cellIdentity
-                val codes = operatorCodes(cell)
+                val codes = legacyOperatorCodes(cell.mcc, cell.mnc)
                 observation(
                     info, "GSM",
                     "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${cell.cid}, LAC=${cell.lac}, ARFCN=${cell.arfcn}",
