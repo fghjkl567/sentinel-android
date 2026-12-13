@@ -100,15 +100,17 @@ class EncryptedVaultStore(context: Context) {
                 val aad = authenticatedHeader()
                 val nonceLength = input.readUnsignedByte()
                 if (nonceLength != GCM_NONCE_BYTES) throw IOException("Invalid vault nonce length")
-                iv = ByteArray(nonceLength).also(input::readFully)
+                val nonce = ByteArray(nonceLength).also(input::readFully)
+                iv = nonce
                 val encryptedLength = input.readInt()
                 if (encryptedLength < GCM_TAG_BYTES || encryptedLength > MAX_ENVELOPE_BYTES ||
                     encryptedLength != input.available()
                 ) throw IOException("Invalid vault ciphertext length")
-                encrypted = ByteArray(encryptedLength).also(input::readFully)
+                val ciphertext = ByteArray(encryptedLength).also(input::readFully)
+                encrypted = ciphertext
 
                 val cipher = Cipher.getInstance(TRANSFORMATION)
-                cipher.init(Cipher.DECRYPT_MODE, getExistingKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+                cipher.init(Cipher.DECRYPT_MODE, getExistingKey(), GCMParameterSpec(GCM_TAG_BITS, nonce))
                 cipher.updateAAD(aad)
                 aad.fill(0)
                 return cipher.doFinal(encrypted)
