@@ -63,6 +63,7 @@ private fun SentinelApp() {
     var captureJob by remember { mutableStateOf<Job?>(null) }
     var audioStatus by remember { mutableStateOf("Измерение не запущено") }
     var audioDb by remember { mutableStateOf<Double?>(null) }
+    var spectrum by remember { mutableStateOf(List(7) { -120.0 }) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micGranted = granted
         if (!granted) audioStatus = "Доступ к микрофону не предоставлен"
@@ -138,6 +139,10 @@ private fun SentinelApp() {
                             Text("Acoustic Shield", style = MaterialTheme.typography.titleMedium)
                             Text(audioStatus)
                             Text(audioDb?.let { "Уровень сигнала: %.1f dBFS".format(it) } ?: "Аудиоданные не записываются и не сохраняются.")
+                            Text("Спектр частот (80 Гц – 7 кГц)", style = MaterialTheme.typography.labelLarge)
+                            SpectrumAnalyzer.bandLabels().zip(spectrum).forEach { (band, level) ->
+                                Text("$band Гц: ${"%.0f".format(level)} dBFS", style = MaterialTheme.typography.bodySmall)
+                            }
                             Button(onClick = {
                                 if (captureJob != null) {
                                     captureJob?.cancel()
@@ -149,7 +154,10 @@ private fun SentinelApp() {
                                     audioStatus = "Микрофон активен — измерение в реальном времени"
                                     captureJob = scope.launch {
                                         try {
-                                            AudioDiagnostics.capture { sample -> audioDb = sample.dbfs }
+                                            AudioDiagnostics.capture { sample ->
+                                            audioDb = sample.dbfs
+                                            spectrum = sample.spectrumDbfs
+                                        }
                                         } catch (e: Exception) {
                                             if (e !is kotlinx.coroutines.CancellationException) audioStatus = "Ошибка аудио: ${e.message ?: "неизвестная ошибка"}"
                                         } finally {
