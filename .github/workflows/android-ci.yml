@@ -28,4 +28,4 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build debug APK and run Android lint
-        run: gradle --no-daemon assembleDebug lintDebug
+        run: gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
