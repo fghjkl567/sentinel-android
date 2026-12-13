@@ -1,0 +1,70 @@
+package dev.sentinel.android
+
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlin.math.log10
+import kotlin.math.sqrt
+
+/**
+ * Explicit, foreground-only microphone measurement.
+ * Samples are analysed in memory and discarded; no audio is written to disk.
+ */
+object AudioDiagnostics {
+    data class Sample(val rms: Double, val peak: Int, val dbfs: Double)
+
+    suspend fun capture(onSample: (Sample) -> Unit) = withContext(Dispatchers.IO) {
+        val sampleRate = 16_000
+        val frameSize = 2_048
+        val minBuffer = AudioRecord.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        check(minBuffer > 0) { "AudioRecord is unavailable on this device" }
+
+        val recorder = AudioRecord(
+            MediaRecorder.AudioSource.MIC,
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(minBuffer, frameSize * 2)
+        )
+        check(recorder.state == AudioRecord.STATE_INITIALIZED) {
+            recorder.release()
+            "Microphone could not be initialised"
+        }
+
+        val buffer = ShortArray(frameSize)
+        try {
+            recorder.startRecording()
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = recorder.read(buffer, 0, buffer.size)
+                if (count > 0) {
+                    var sumSquares = 0.0
+                    var peak = 0
+                    for (i in 0 until count) {
+                        val value = buffer[i].toInt()
+                        val magnitude = kotlin.math.abs(value)
+                        if (magnitude > peak) peak = magnitude
+                        sumSquares += value.toDouble() * value.toDouble()
+                    }
+                    val rms = sqrt(sumSquares / count)
+                    val dbfs = if (rms <= 0.0) -120.0 else (20.0 * log10(rms / 32768.0)).coerceAtLeast(-120.0)
+                    onSample(Sample(rms, peak, dbfs))
+                } else if (count < 0) {
+                    error("AudioRecord read failed: $count")
+                }
+            }
+        } finally {
+            buffer.fill(0)
+            runCatching { recorder.stop() }
+            recorder.release()
+        }
+    }
+}
