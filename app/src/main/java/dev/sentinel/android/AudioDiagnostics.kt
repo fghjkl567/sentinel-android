@@ -1,13 +1,17 @@
 package dev.sentinel.android
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlin.math.log10
 import kotlin.math.sqrt
 
@@ -16,9 +20,19 @@ import kotlin.math.sqrt
  * Samples are analysed in memory and discarded; no audio is written to disk.
  */
 object AudioDiagnostics {
-    data class Sample(val rms: Double, val peak: Int, val dbfs: Double, val spectrumDbfs: List<Double>)
+    data class Sample(
+        val rms: Double,
+        val peak: Int,
+        val dbfs: Double,
+        val spectrumDbfs: List<Double>
+    )
 
-    suspend fun capture(onSample: (Sample) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun capture(context: Context, onSample: (Sample) -> Unit) = withContext(Dispatchers.IO) {
+        check(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        ) { "Microphone permission is not granted" }
+
         val sampleRate = 16_000
         val frameSize = 2_048
         val minBuffer = AudioRecord.getMinBufferSize(
@@ -56,11 +70,15 @@ object AudioDiagnostics {
                         sumSquares += value.toDouble() * value.toDouble()
                     }
                     val rms = sqrt(sumSquares / count)
-                    val dbfs = if (rms <= 0.0) -120.0 else (20.0 * log10(rms / 32768.0)).coerceAtLeast(-120.0)
+                    val dbfs = if (rms <= 0.0) {
+                        -120.0
+                    } else {
+                        (20.0 * log10(rms / 32768.0)).coerceAtLeast(-120.0)
+                    }
                     onSample(Sample(rms, peak, dbfs, SpectrumAnalyzer.analyze(buffer, count, sampleRate)))
                 } else if (count == 0) {
                     delay(20)
-                } else if (count < 0) {
+                } else {
                     error("AudioRecord read failed: $count")
                 }
             }
