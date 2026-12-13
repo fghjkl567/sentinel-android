@@ -28,6 +28,10 @@ An Android app cannot reliably determine that the phone's loudspeaker is physica
 
 Open the project in Android Studio with a recent stable Android SDK and allow Gradle sync. The initial scaffold targets Android API 35 and uses Kotlin + Jetpack Compose.
 
+## Release signing
+
+See [docs/RELEASING.md](docs/RELEASING.md) for generating and protecting a signing keystore and configuring GitHub Actions secrets. Never commit the keystore or passwords.
+
 ## Status
 
 The project currently builds through GitHub Actions, runs JVM tests and Android Lint, and uploads a short-lived debug APK artifact. The cellular snapshot and optional OpenCellID lookup are implemented as an early milestone. No detection claim should be treated as forensic proof, and this is not yet a signed production release.

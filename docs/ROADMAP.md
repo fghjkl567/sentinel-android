@@ -15,7 +15,9 @@
 - [ ] Ultrasonic-band analysis where the microphone and audio path support it
 - [ ] Low-frequency / infrasound assessment only where sensor response supports it; document high-pass filtering limits
 - [ ] Test tones, noise-floor baseline and repeatable user-guided measurement reports
-- [x] GitHub Actions debug build and Android lint workflow
+- [x] GitHub Actions debug build, JVM tests, Android Lint and debug APK artifact workflow
+- [x] Tag-triggered signed APK/AAB release workflow (requires owner-configured signing secrets)
+- [ ] Configure protected Android signing secrets and publish first signed release
 
 ## 0.2 — device privacy
 - [ ] Installed-app permission inventory
