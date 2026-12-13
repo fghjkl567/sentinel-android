@@ -84,10 +84,17 @@ object OpenCellIdLookup {
                     return@withContext unavailable(detail ?: "Сота не найдена в базе OpenCellID.")
                 }
 
+                val latitude = json.optDouble("lat", Double.NaN)
+                val longitude = json.optDouble("lon", Double.NaN)
+                if (!latitude.isFinite() || !longitude.isFinite() ||
+                    latitude !in -90.0..90.0 || longitude !in -180.0..180.0
+                ) {
+                    return@withContext unavailable("OpenCellID вернул некорректные координаты.")
+                }
                 val result = Result(
-                    latitude = json.optDouble("lat"),
-                    longitude = json.optDouble("lon"),
-                    rangeMeters = json.optInt("range").takeIf { json.has("range") },
+                    latitude = latitude,
+                    longitude = longitude,
+                    rangeMeters = json.optInt("range").takeIf { json.has("range") && it >= 0 },
                     samples = json.optInt("samples").takeIf { json.has("samples") },
                     radio = json.optString("radio").takeIf { it.isNotBlank() },
                     message = "Оценка из краудсорсинговой базы OpenCellID. Это не точные координаты антенны и не доказательство подмены соты.",
