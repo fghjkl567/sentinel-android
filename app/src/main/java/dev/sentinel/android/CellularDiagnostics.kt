@@ -8,6 +8,7 @@ import android.telephony.CellInfo
 import android.telephony.CellInfoCdma
 import android.telephony.CellInfoGsm
 import android.telephony.CellInfoLte
+import android.telephony.CellInfoNr
 import android.telephony.CellInfoWcdma
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
@@ -93,14 +94,13 @@ object CellularDiagnostics {
                 val cell = info.cellIdentity
                 identity = "SID=${cell.systemId}, NID=${cell.networkId}, BID=${cell.basestationId}"
             }
-            else -> {
-                if (Build.VERSION.SDK_INT >= 29 && info.javaClass.simpleName == "CellInfoNr") {
-                    technology = "NR (5G)"
-                    identity = info.toString()
-                } else {
-                    return null
-                }
+            is CellInfoNr -> {
+                if (Build.VERSION.SDK_INT < 29) return null
+                technology = "NR (5G)"
+                val cell = info.cellIdentity
+                identity = "MCC=${cell.mccString ?: "?"}, MNC=${cell.mncString ?: "?"}, NCI=${cell.nci}, TAC=${cell.tac}, PCI=${cell.pci}, NRARFCN=${cell.nrarfcn}"
             }
+            else -> return null
         }
         return CellObservation(
             technology = technology,
