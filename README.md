@@ -8,7 +8,10 @@ Local-first Android privacy and device diagnostics.
 - Acoustic spectrum analysis (later milestone: FFT/spectrogram and ultrasonic-band measurements, subject to device microphone limits).
 - Permission inventory for installed apps where Android package-visibility rules allow it.
 - Local event log export.
-- Cellular and network diagnostics in later milestones, with platform limitations clearly reported.
+- User-triggered cellular metadata snapshots (LTE, NR/5G, WCDMA, GSM, TD-SCDMA and CDMA where exposed by Android).
+- Conservative, explainable cellular indicators; no single observation is presented as proof of an IMSI-catcher.
+- Optional OpenCellID lookup after explicit confirmation. Cell identifiers and the API key are sent only when the user starts a lookup; the key is not persisted. OpenCellID data requires CC BY-SA 4.0 attribution.
+- Cellular and network diagnostics are limited by Android, modem firmware and carrier exposure.
 
 ## Privacy and safety
 
@@ -27,4 +30,4 @@ Open the project in Android Studio with a recent stable Android SDK and allow Gr
 
 ## Status
 
-Early scaffold. Features are added incrementally; no detection claim should be treated as forensic proof.
+The project currently builds through GitHub Actions, runs JVM tests and Android Lint, and uploads a short-lived debug APK artifact. The cellular snapshot and optional OpenCellID lookup are implemented as an early milestone. No detection claim should be treated as forensic proof, and this is not yet a signed production release.
