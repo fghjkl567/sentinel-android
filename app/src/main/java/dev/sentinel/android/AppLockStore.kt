@@ -52,11 +52,11 @@ class AppLockStore(context: Context) {
     }
 
     fun markBackgrounded() {
-        prefs.edit().putLong(KEY_BACKGROUND_AT, System.currentTimeMillis()).apply()
+        prefs.edit().putLong(KEY_BACKGROUND_AT, System.currentTimeMillis()).commit()
     }
 
     fun clearBackgroundTimestamp() {
-        prefs.edit().putLong(KEY_BACKGROUND_AT, 0L).apply()
+        prefs.edit().putLong(KEY_BACKGROUND_AT, 0L).commit()
     }
 
     fun configure(pin: CharArray): Boolean {
