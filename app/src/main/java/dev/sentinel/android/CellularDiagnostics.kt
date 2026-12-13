@@ -136,6 +136,7 @@ object CellularDiagnostics {
         databaseRadio = databaseRadio
     )
 
+    @Suppress("DEPRECATION")
     private fun operatorCodes(cell: CellIdentity): Pair<String?, String?> =
         if (Build.VERSION.SDK_INT >= 28) operatorCodesApi28(cell)
         else {
@@ -147,6 +148,7 @@ object CellularDiagnostics {
     private fun operatorCodesApi28(cell: CellIdentity): Pair<String?, String?> =
         cell.mccString to cell.mncString
 
+    @Suppress("DEPRECATION")
     private fun timestampNanos(info: CellInfo): Long =
         if (Build.VERSION.SDK_INT >= 30) timestampNanosApi30(info) else info.timeStamp
 
@@ -156,6 +158,7 @@ object CellularDiagnostics {
     private fun safeInt(value: Int): Long? =
         value.takeUnless { it == CellInfo.UNAVAILABLE || it < 0 }?.toLong()
 
+    @RequiresApi(29)
     private fun safeLong(value: Long): Long? =
         value.takeUnless { it == CellInfo.UNAVAILABLE_LONG || it < 0 }
 
