@@ -128,7 +128,7 @@ object CellularDiagnostics {
         technology = technology,
         registered = info.isRegistered,
         identity = identity,
-        signalDbm = info.cellSignalStrength.dbm,
+        signalDbm = signalDbm(info),
         timestampNanos = timestampNanos(info),
         mcc = mcc,
         mnc = mnc,
@@ -136,6 +136,22 @@ object CellularDiagnostics {
         cellId = cellId,
         databaseRadio = databaseRadio
     )
+
+    private fun signalDbm(info: CellInfo): Int = when (info) {
+        is CellInfoLte -> info.cellSignalStrength.dbm
+        is CellInfoWcdma -> info.cellSignalStrength.dbm
+        is CellInfoGsm -> info.cellSignalStrength.dbm
+        is CellInfoCdma -> info.cellSignalStrength.dbm
+        is CellInfoNr -> if (Build.VERSION.SDK_INT >= 29) signalDbmNr(info) else Int.MAX_VALUE
+        is CellInfoTdscdma -> if (Build.VERSION.SDK_INT >= 29) signalDbmTdscdma(info) else Int.MAX_VALUE
+        else -> Int.MAX_VALUE
+    }
+
+    @RequiresApi(29)
+    private fun signalDbmNr(info: CellInfoNr): Int = info.cellSignalStrength.dbm
+
+    @RequiresApi(29)
+    private fun signalDbmTdscdma(info: CellInfoTdscdma): Int = info.cellSignalStrength.dbm
 
     @Suppress("DEPRECATION")
     private fun legacyOperatorCodes(mcc: Int, mnc: Int): Pair<String?, String?> =
