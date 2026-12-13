@@ -15,6 +15,7 @@ flowchart TB
     Cell --> Risk[CellularRiskAnalyzer]
     Cell --> DB[OpenCellIdLookup]
     UI --> Lock[AppLockStore]
+    UI --> Profile[DeviceCapabilityProfile]
     UI --> Privacy[PrivacyInspector]
     Audio -->|PCM в памяти| FFT
     Cell -->|метаданные сот| Risk
@@ -33,6 +34,7 @@ flowchart TB
 | `OpenCellIdLookup` | Явный внешний запрос к базе | Не отправляет данные без запуска пользователем; API key не сохраняется |
 | `PrivacyInspector` | Разрешения самого приложения | Не является инвентаризацией разрешений всех приложений |
 | `AppLockStore` | PIN verifier, задержки повторных попыток, параметры блокировки | PIN gate пока не является зашифрованным vault |
+| `DeviceCapabilityProfile` | Локальный снимок ОС, аппаратных признаков, разрешений, проб аудиопотока и Keystore | Не калибрует микрофон и не отправляет данные |
 
 ## Потоки данных
 

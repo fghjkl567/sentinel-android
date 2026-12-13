@@ -81,7 +81,7 @@ object CellularDiagnostics {
                 val codes = legacyOperatorCodes(cell.mcc, cell.mnc)
                 observation(
                     info, "LTE",
-                    "${codes.first ?: "?"}/${codes.second ?: "?"}, CI=${cell.ci}, TAC=${cell.tac}, PCI=${cell.pci}, EARFCN=${cell.earfcn}",
+                    "${codes.first ?: "?"}/${codes.second ?: "?"}, CI=${cell.ci}, TAC=${cell.tac}, PCI=${cell.pci}, EARFCN=${lteEarfcnCompat(cell)}",
                     codes.first, codes.second, safeInt(cell.tac), safeInt(cell.ci), "LTE"
                 )
             }
@@ -158,6 +158,12 @@ object CellularDiagnostics {
         is CellInfoCdma -> info.cellSignalStrength.dbm
         else -> Int.MAX_VALUE
     }
+
+    @androidx.annotation.RequiresApi(24)
+    private fun lteEarfcn(cell: android.telephony.CellIdentityLte): String = cell.earfcn.toString()
+
+    private fun lteEarfcnCompat(cell: android.telephony.CellIdentityLte): String =
+        if (Build.VERSION.SDK_INT >= 24) lteEarfcn(cell) else "недоступен на API 23"
 
     @Suppress("DEPRECATION")
     private fun legacyOperatorCodes(mcc: Int, mnc: Int): Pair<String?, String?> =

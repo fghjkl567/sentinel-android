@@ -6,6 +6,7 @@
 - [ ] Evaluate a separate API 19 / Android 4.4 legacy client (Views UI, blocking AudioRecord path, reduced security capability disclosure); do not weaken the primary app's security model to force compatibility
 
 ## 0.1 — foundation
+- [x] Local Device Capability Profile with explicit refresh; no extra permissions or network requests
 - [x] Compose application shell
 - [x] Local-first privacy policy documented
 - [ ] Structured local event logger and export
@@ -13,7 +14,7 @@
 - [x] User-started foreground AudioRecord session with visible recording state
 - [x] Live RMS signal level in dBFS; samples are discarded in memory
 - [x] Live FFT spectrum with dynamic bands selected from actual AudioRecord sample rate (80 Hz–7/10/14/20 kHz upper range where Nyquist allows)
-- [ ] Device Capability Profile: one-screen report of Android/API level, audio input capabilities, telephony support, granted permissions and available security primitives
+- [x] Device Capability Profile: local one-screen report of Android/API level, audio input stream probes, telephony/microphone features, granted permissions and Android Keystore availability
 - [ ] Calibrated frequency-response diagnostics and device-specific input capability report
 - [x] Probe and negotiate microphone input sample rates (48/44.1/32/16 kHz) with initialized and started AudioRecord instances
 - [x] Dynamic frequency bands respect the Nyquist limit; unsupported bands are omitted rather than shown as zero

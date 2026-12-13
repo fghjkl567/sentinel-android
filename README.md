@@ -5,7 +5,7 @@
 **Локальная диагностика приватности и безопасности Android-устройства**
 
 [![Android CI](https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml/badge.svg)](https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml)
-![Android 6.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
+![Android 6.0+](https://img.shields.io/badge/Android-6.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white)
 ![Статус](https://img.shields.io/badge/статус-ранняя%20разработка-orange)
 
@@ -20,6 +20,8 @@ Sentinel — Android-приложение для **понятной локаль
 Идея простая: дать пользователю больше прозрачности и контроля, не превращая диагностику в скрытое наблюдение и не отправляя данные куда-либо без явного действия.
 
 ## Что уже есть
+
+- **Device Capability Profile:** локальный паспорт версии Android, аппаратных признаков, доступности Android Keystore и проверяемых частот открытия аудиопотока. Это не калибровка микрофона.
 
 <details>
 <summary><strong>Акустическая диагностика</strong></summary>

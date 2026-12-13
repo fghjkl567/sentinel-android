@@ -2,7 +2,6 @@ package dev.sentinel.android
 
 import android.content.Context
 import java.io.File
-import java.time.Instant
 
 /**
  * Minimal append-only local event log.
@@ -15,7 +14,7 @@ class EventLogger(context: Context) {
     fun append(category: String, message: String) {
         val safeCategory = category.replace(Regex("[\\r\\n\\t]"), " ").take(48)
         val safeMessage = message.replace(Regex("[\\r\\n\\t]"), " ").take(500)
-        logFile.appendText("${Instant.now()} [$safeCategory] $safeMessage\n", Charsets.UTF_8)
+        logFile.appendText("${System.currentTimeMillis()} [$safeCategory] $safeMessage\n", Charsets.UTF_8)
     }
 
     fun file(): File = logFile

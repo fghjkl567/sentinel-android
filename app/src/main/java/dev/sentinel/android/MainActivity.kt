@@ -90,6 +90,7 @@ private fun SentinelApp() {
     var audioDb by remember { mutableStateOf<Double?>(null) }
     var audioSampleRate by remember { mutableStateOf(16_000) }
     var spectrum by remember { mutableStateOf(List(7) { -120.0 }) }
+    var deviceProfile by remember { mutableStateOf(DeviceCapabilityProfile.inspect(context)) }
 
     val processLifecycle = remember { ProcessLifecycleOwner.get().lifecycle }
     DisposableEffect(processLifecycle, lockStore.isEnabled, autoLockEnabled, autoLockTimeoutMs, stopMicOnBackground) {
@@ -279,6 +280,15 @@ private fun SentinelApp() {
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Device Capability Profile", style = MaterialTheme.typography.titleMedium)
+                            Text("Android ${deviceProfile.androidVersion} · API ${deviceProfile.apiLevel}")
+                            Text("Устройство: ${deviceProfile.deviceName}", style = MaterialTheme.typography.bodySmall)
+                            Text("Телефония: ${if (deviceProfile.hasTelephony) "доступна" else "не обнаружена"} · микрофон: ${if (deviceProfile.hasMicrophone) "есть" else "не обнаружен"}", style = MaterialTheme.typography.bodySmall)
+                            Text("Разрешения: микрофон ${if (deviceProfile.microphonePermission) "выдано" else "не выдано"} · точная геолокация ${if (deviceProfile.fineLocationPermission) "выдана" else "не выдана"}", style = MaterialTheme.typography.bodySmall)
+                            Text("AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} кГц" }.ifBlank { "нет подтверждённых частот" }}", style = MaterialTheme.typography.bodySmall)
+                            Text("Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "доступен" else "недоступен"}", style = MaterialTheme.typography.bodySmall)
+                            Text("Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона.", style = MaterialTheme.typography.bodySmall)
+                            Button(onClick = { deviceProfile = DeviceCapabilityProfile.inspect(context) }, modifier = Modifier.fillMaxWidth()) { Text("Обновить профиль устройства") }
                             Text("Acoustic Shield", style = MaterialTheme.typography.titleMedium)
                             Text(audioStatus)
                             Text(audioDb?.let { "Уровень сигнала: %.1f dBFS".format(it) } ?: "Аудиоданные не записываются и не сохраняются.")

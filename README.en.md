@@ -3,7 +3,7 @@
 **Local-first Android privacy and device diagnostics.**
 
 [![Android CI](https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml/badge.svg)](https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml)
-![Android 6.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
+![Android 6.0+](https://img.shields.io/badge/Android-6.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white)
 
 [Русский](README.md) · [Documentation index](docs/README.md) · [Roadmap](docs/ROADMAP.md)
@@ -11,6 +11,8 @@
 Sentinel helps users inspect selected privacy and device signals on Android: microphone spectrum, exposed cellular metadata, the app's own sensitive permissions, and optional PIN-gated access.
 
 ## Current capabilities
+
+- **Device Capability Profile:** local snapshot of Android version, hardware features, permission state, Android Keystore availability, and audio input rates that can be opened. This is not microphone calibration.
 
 - **Acoustic diagnostics:** user-started microphone measurements, RMS level and FFT spectrum. Audio is processed in memory and raw recordings are not persisted by default.
 - **Cellular diagnostics:** user-triggered snapshots of serving/neighbor cell metadata exposed by Android, with conservative anomaly indicators.
