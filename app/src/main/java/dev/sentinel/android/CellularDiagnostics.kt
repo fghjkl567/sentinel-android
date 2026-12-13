@@ -4,7 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import android.telephony.CellIdentity
+import android.telephony.CellIdentityNr
+import android.telephony.CellIdentityTdscdma
 import android.telephony.CellInfo
 import android.telephony.CellInfoCdma
 import android.telephony.CellInfoGsm
@@ -77,7 +78,7 @@ object CellularDiagnostics {
         return when (info) {
             is CellInfoLte -> {
                 val cell = info.cellIdentity
-                val codes = operatorCodes(cell)
+                val codes = legacyOperatorCodes(cell.mcc, cell.mnc)
                 observation(
                     info, "LTE",
                     "${codes.first ?: "?"}/${codes.second ?: "?"}, CI=${cell.ci}, TAC=${cell.tac}, PCI=${cell.pci}, EARFCN=${cell.earfcn}",
@@ -137,16 +138,9 @@ object CellularDiagnostics {
     )
 
     @Suppress("DEPRECATION")
-    private fun operatorCodes(cell: CellIdentity): Pair<String?, String?> =
-        if (Build.VERSION.SDK_INT >= 28) operatorCodesApi28(cell)
-        else {
-            cell.mcc.takeUnless { it == CellInfo.UNAVAILABLE }?.toString() to
-                cell.mnc.takeUnless { it == CellInfo.UNAVAILABLE }?.toString()
-        }
-
-    @RequiresApi(28)
-    private fun operatorCodesApi28(cell: CellIdentity): Pair<String?, String?> =
-        cell.mccString to cell.mncString
+    private fun legacyOperatorCodes(mcc: Int, mnc: Int): Pair<String?, String?> =
+        mcc.takeUnless { it == CellInfo.UNAVAILABLE }?.toString() to
+            mnc.takeUnless { it == CellInfo.UNAVAILABLE }?.toString()
 
     @Suppress("DEPRECATION")
     private fun timestampNanos(info: CellInfo): Long =
@@ -164,8 +158,8 @@ object CellularDiagnostics {
 
     @RequiresApi(29)
     private fun toNrObservation(info: CellInfoNr): CellObservation {
-        val cell = info.cellIdentity
-        val codes = operatorCodes(cell)
+        val cell = info.cellIdentity as CellIdentityNr
+        val codes = cell.mccString to cell.mncString
         return observation(
             info, "NR (5G)",
             "${codes.first ?: "?"}/${codes.second ?: "?"}, NCI=${cell.nci}, TAC=${cell.tac}, PCI=${cell.pci}, NRARFCN=${cell.nrarfcn}",
@@ -175,8 +169,8 @@ object CellularDiagnostics {
 
     @RequiresApi(29)
     private fun toTdscdmaObservation(info: CellInfoTdscdma): CellObservation {
-        val cell = info.cellIdentity
-        val codes = operatorCodes(cell)
+        val cell = info.cellIdentity as CellIdentityTdscdma
+        val codes = cell.mccString to cell.mncString
         return observation(
             info, "TD-SCDMA",
             "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${cell.cid}, LAC=${cell.lac}, CPID=${cell.cpid}, UARFCN=${cell.uarfcn}",
