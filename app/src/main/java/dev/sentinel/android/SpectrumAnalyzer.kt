@@ -29,7 +29,7 @@ object SpectrumAnalyzer {
         val real = DoubleArray(fftSize)
         val imag = DoubleArray(fftSize)
         for (i in 0 until fftSize) {
-            val window = 0.5 - 0.5 * cos(2.0 * PI * i / (count - 1))
+            val window = 0.5 - 0.5 * cos(2.0 * PI * i / (fftSize - 1))
             real[i] = samples[i].toDouble() / 32768.0 * window
         }
 
