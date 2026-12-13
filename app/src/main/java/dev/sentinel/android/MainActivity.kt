@@ -289,6 +289,10 @@ private fun SentinelApp() {
                             Text("Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "доступен" else "недоступен"}", style = MaterialTheme.typography.bodySmall)
                             Text("Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона.", style = MaterialTheme.typography.bodySmall)
                             Button(onClick = { deviceProfile = DeviceCapabilityProfile.inspect(context) }, modifier = Modifier.fillMaxWidth()) { Text("Обновить профиль устройства") }
+                        }
+                    }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Acoustic Shield", style = MaterialTheme.typography.titleMedium)
                             Text(audioStatus)
                             Text(audioDb?.let { "Уровень сигнала: %.1f dBFS".format(it) } ?: "Аудиоданные не записываются и не сохраняются.")
