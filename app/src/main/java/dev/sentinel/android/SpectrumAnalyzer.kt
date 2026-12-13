@@ -2,7 +2,6 @@ package dev.sentinel.android
 
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -24,17 +23,19 @@ object SpectrumAnalyzer {
     )
 
     fun analyze(samples: ShortArray, count: Int, sampleRate: Int): List<Double> {
-        require(count > 1 && count <= samples.size && count and (count - 1) == 0)
-        val real = DoubleArray(count)
-        val imag = DoubleArray(count)
-        for (i in 0 until count) {
+        require(count > 1 && count <= samples.size)
+        val fftSize = Integer.highestOneBit(count)
+        require(fftSize >= 2)
+        val real = DoubleArray(fftSize)
+        val imag = DoubleArray(fftSize)
+        for (i in 0 until fftSize) {
             val window = 0.5 - 0.5 * cos(2.0 * PI * i / (count - 1))
             real[i] = samples[i].toDouble() / 32768.0 * window
         }
 
         var j = 0
-        for (i in 1 until count) {
-            var bit = count shr 1
+        for (i in 1 until fftSize) {
+            var bit = fftSize shr 1
             while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
             j = j xor bit
             if (i < j) {
@@ -43,11 +44,11 @@ object SpectrumAnalyzer {
         }
 
         var length = 2
-        while (length <= count) {
+        while (length <= fftSize) {
             val angle = -2.0 * PI / length
             val stepReal = cos(angle)
             val stepImag = sin(angle)
-            for (start in 0 until count step length) {
+            for (start in 0 until fftSize step length) {
                 var twiddleReal = 1.0
                 var twiddleImag = 0.0
                 for (offset in 0 until length / 2) {
@@ -68,8 +69,8 @@ object SpectrumAnalyzer {
         }
 
         return bands.map { range ->
-            val first = (range.start * count / sampleRate).toInt().coerceAtLeast(1)
-            val last = (range.endInclusive * count / sampleRate).toInt().coerceAtMost(count / 2)
+            val first = (range.start * fftSize / sampleRate).toInt().coerceAtLeast(1)
+            val last = (range.endInclusive * fftSize / sampleRate).toInt().coerceAtMost(fftSize / 2)
             if (last < first) return@map -120.0
             var power = 0.0
             var bins = 0
@@ -77,7 +78,7 @@ object SpectrumAnalyzer {
                 power += real[bin] * real[bin] + imag[bin] * imag[bin]
                 bins++
             }
-            val magnitude = if (bins == 0) 0.0 else sqrt(power / bins) / count
+            val magnitude = if (bins == 0) 0.0 else sqrt(power / bins) / fftSize
             if (magnitude <= 1e-6) -120.0 else (20.0 * log10(magnitude)).coerceIn(-120.0, 0.0)
         }
     }
