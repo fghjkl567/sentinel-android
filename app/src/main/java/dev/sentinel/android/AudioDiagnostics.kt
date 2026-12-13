@@ -1,6 +1,7 @@
 package dev.sentinel.android
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
@@ -25,6 +26,7 @@ object AudioDiagnostics {
         val spectrumDbfs: List<Double>
     )
 
+    @SuppressLint("MissingPermission")
     suspend fun capture(context: Context, onSample: (Sample) -> Unit) = withContext(Dispatchers.IO) {
         check(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -72,6 +74,7 @@ object AudioDiagnostics {
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun createStartedRecorder(): Pair<AudioRecord, Int> {
         for (sampleRate in listOf(48_000, 44_100, 32_000, 16_000)) {
             val minBuffer = AudioRecord.getMinBufferSize(
