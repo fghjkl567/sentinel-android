@@ -174,7 +174,7 @@ class EncryptedVaultStore(context: Context) {
         private const val GCM_NONCE_BYTES = 12
         private const val GCM_TAG_BITS = 128
         private const val GCM_TAG_BYTES = 16
-        private const val MAGIC = "SNTL".toByteArray(Charsets.US_ASCII)
+        private val MAGIC = "SNTL".toByteArray(Charsets.US_ASCII)
         private const val HEADER_BYTES = 4 + 1 + 1 + GCM_NONCE_BYTES + 4
         private const val MAX_PLAINTEXT_BYTES = 8 * 1024 * 1024
         private const val MAX_ENVELOPE_BYTES = MAX_PLAINTEXT_BYTES + HEADER_BYTES + GCM_TAG_BYTES
