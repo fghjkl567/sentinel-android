@@ -67,10 +67,11 @@ class AppLockStore(context: Context) {
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         var verifier: ByteArray? = null
         return try {
-            verifier = deriveVerifier(pin, salt)
+            val computedVerifier = deriveVerifier(pin, salt)
+            verifier = computedVerifier
             prefs.edit()
                 .putString(KEY_SALT, salt.toHex())
-                .putString(KEY_VERIFIER, verifier.toHex())
+                .putString(KEY_VERIFIER, computedVerifier.toHex())
                 .putBoolean(KEY_ENABLED, true)
                 .putLong(KEY_NEXT_ALLOWED, 0L)
                 .putInt(KEY_FAILURES, 0)
