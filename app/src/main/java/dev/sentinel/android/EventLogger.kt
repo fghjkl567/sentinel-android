@@ -88,7 +88,7 @@ class EventLogger(context: Context) {
     }
 
     private fun parseLegacy(contents: String): List<Event> {
-        val pattern = Regex("^(\\\\d+) \\[([^\\\\]]*)\\\\] (.*)$")
+        val pattern = Regex("""^(\d+) \[([^\]]*)\] (.*)$""")
         return contents.lineSequence()
             .filter { it.isNotBlank() }
             .take(MAX_EVENTS * 4)
@@ -176,7 +176,7 @@ class EventLogger(context: Context) {
     }
 
     private fun sanitize(value: String, maxChars: Int): String =
-        value.replace(Regex("[\\\\r\\\\n\\\\t]"), " ").take(maxChars)
+        value.replace(Regex("[\\r\\n\\t]"), " ").take(maxChars)
 
     companion object {
         private val LOCK = Any()
