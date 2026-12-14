@@ -49,6 +49,17 @@ Sentinel displays the available state of airplane mode, Wi-Fi, Bluetooth, mobile
 
 A regular app must not attempt to change protected airplane-mode settings or force a mobile network type through hidden APIs. Direct control depends on Android version, app role, OEM, SIM and carrier privileges.
 
+
+### Acoustic observation
+
+`AudioDiagnostics` provides a dedicated observation mode: live level meter, rolling spectrum and spectrogram, peak/event markers and an adjustable threshold. This takes inspiration from Skewy's live-graph approach without copying its interface or claims. The 17.8–20 kHz band is shown only when the phone's actual sample rate and input path support it (Nyquist limit, microphone, filters and OEM processing). A high advertised sample rate alone does not prove ultrasonic microphone sensitivity.
+
+Observation does not identify the signal source: peaks may come from electronics, interference or microphone artifacts. Sentinel does not save raw audio by default; local history may contain metadata and spectrograms without PCM. Observation is separate from masking playback.
+
+### Presentation and themes
+
+Map and acoustic views support a concise overview and an optional detailed technical panel. The user can select System / Light / Dark appearance; the choice is stored locally. Theme changes must not make status meanings depend on color alone.
+
 ### Maps and observation layers
 
 The user selects a map provider: Google Maps, Yandex Maps or OpenStreetMap. Sentinel's internal overlay remains provider-neutral and displays only user-authorized data: current position when requested, observed cellular cells, user annotations and uncertainty areas. The source and age of each observation must remain visible.
