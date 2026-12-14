@@ -6,7 +6,6 @@ import kotlin.math.log10
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** In-memory radix-2 FFT. Levels are relative dBFS-like values, not calibrated SPL. */
 object SpectrumAnalyzer {
     private val bands = listOf(
         80.0..160.0, 160.0..315.0, 315.0..630.0, 630.0..1_250.0,

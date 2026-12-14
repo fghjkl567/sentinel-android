@@ -1,8 +1,5 @@
 package dev.sentinel.android
 
-/**
- * Conservative, explainable indicators. These findings are not proof of interception.
- */
 object CellularRiskAnalyzer {
     data class CellSample(
         val technology: String,

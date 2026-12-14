@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 
-/** Audits only permissions declared by Sentinel; Android owns the cross-app privacy dashboard. */
 object PrivacyInspector {
     data class Entry(val permission: String, val label: String, val requested: Boolean, val granted: Boolean)
 
