@@ -68,6 +68,7 @@ class EventLoggerTest {
         assertTrue(destructionMarker.exists())
         assertThrows(java.io.IOException::class.java) { logger.snapshot() }
         assertThrows(java.io.IOException::class.java) { logger.append("TEST", "must not recreate vault") }
+        assertThrows(java.io.IOException::class.java) { EventLogger(context).snapshot() }
         assertFalse(vault.containsCiphertext())
         assertTrue(logger.destroyAllStoredData())
     }
