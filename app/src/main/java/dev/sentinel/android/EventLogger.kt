@@ -56,6 +56,7 @@ class EventLogger(context: Context) {
         }
 
         if (!legacyFile.exists()) return emptyList()
+        if (legacyFile.length() > MAX_LEGACY_BYTES) throw IOException("Legacy journal is too large to migrate safely")
         val legacyText = legacyFile.readText(Charsets.UTF_8)
         val migrated = parseLegacy(legacyText).takeLast(MAX_EVENTS)
         persistAndVerify(migrated)
@@ -188,5 +189,6 @@ class EventLogger(context: Context) {
         private const val MAX_CATEGORY_BYTES = 192
         private const val MAX_MESSAGE_BYTES = 2_000
         private const val MAX_SERIALIZED_BYTES = 2 * 1024 * 1024
+        private const val MAX_LEGACY_BYTES = 2 * 1024 * 1024
     }
 }
