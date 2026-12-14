@@ -311,7 +311,7 @@ private fun SentinelApp() {
                             Text(UiText.get(context, "Устройство: ${deviceProfile.deviceName}", "Device: ${deviceProfile.deviceName}"), style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Телефония: ${if (deviceProfile.hasTelephony) "доступна" else "не обнаружена"} · микрофон: ${if (deviceProfile.hasMicrophone) "есть" else "не обнаружен"}", "Telephony: ${if (deviceProfile.hasTelephony) "available" else "not detected"} · microphone: ${if (deviceProfile.hasMicrophone) "present" else "not detected"}"), style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Разрешения: микрофон ${if (deviceProfile.microphonePermission) "выдано" else "не выдано"} · точная геолокация ${if (deviceProfile.fineLocationPermission) "выдана" else "не выдана"}", "Permissions: microphone ${if (deviceProfile.microphonePermission) "granted" else "not granted"} · precise location ${if (deviceProfile.fineLocationPermission) "granted" else "not granted"}"), style = MaterialTheme.typography.bodySmall)
-                            Text("AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { UiText.get(context, "${it / 1000} кГц", "${it / 1000} kHz") }.ifBlank { UiText.get(context, "нет подтверждённых частот") }}", style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} кГц" }.ifBlank { "нет подтверждённых частот" }}", "AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} kHz" }.ifBlank { "no confirmed rates" }}"), style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "доступен" else "недоступен"}", "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "available" else "unavailable"}"), style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона."), style = MaterialTheme.typography.bodySmall)
                             Button(onClick = { deviceProfile = DeviceCapabilityProfile.inspect(context) }, modifier = Modifier.fillMaxWidth()) { Text(UiText.get(context, "Обновить профиль устройства")) }
@@ -326,7 +326,7 @@ private fun SentinelApp() {
                             Text(UiText.get(context, "Спектр частот (80 Гц – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} кГц)", "Frequency spectrum (80 Hz – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} kHz)"), style = MaterialTheme.typography.labelLarge)
                             Text(UiText.get(context, "Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку."), style = MaterialTheme.typography.bodySmall)
                             SpectrumAnalyzer.bandLabels(audioSampleRate).zip(spectrum).forEach { (band, level) ->
-                                Text("$band Гц: ${"%.0f".format(level)} dBFS", style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "$band Гц: ${"%.0f".format(level)} dBFS", "$band Hz: ${"%.0f".format(level)} dBFS"), style = MaterialTheme.typography.bodySmall)
                             }
                             Button(onClick = {
                                 if (captureJob != null) {
@@ -365,7 +365,12 @@ private fun SentinelApp() {
                             Text(cellStatus, style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Снимок доступных serving/neighbor cell metadata. Никакого сканирования диапазонов и сетевой передачи данных."), style = MaterialTheme.typography.bodySmall)
                             cellFindings.forEach { finding ->
-                                Text("${finding.severity}: ${finding.title}", style = MaterialTheme.typography.labelLarge)
+                                val severity = when (finding.severity) {
+                                    CellularRiskAnalyzer.Severity.INFO -> UiText.get(context, "Информация", "Info")
+                                    CellularRiskAnalyzer.Severity.LOW -> UiText.get(context, "Низкий", "Low")
+                                    CellularRiskAnalyzer.Severity.MODERATE -> UiText.get(context, "Умеренный", "Moderate")
+                                }
+                                Text("$severity: ${finding.title}", style = MaterialTheme.typography.labelLarge)
                                 Text(finding.explanation, style = MaterialTheme.typography.bodySmall)
                             }
                             cellObservations.forEachIndexed { index, cell ->

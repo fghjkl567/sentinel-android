@@ -34,4 +34,16 @@ class CellularRiskAnalyzerTest {
         assertEquals("NO_SERVING_CELL_DATA", findings.single().code)
         assertEquals(CellularRiskAnalyzer.Severity.INFO, findings.single().severity)
     }
+
+    @Test
+    fun findingsAreLocalizedInBothLanguages() {
+        val current = listOf(CellularRiskAnalyzer.CellSample("GSM", true, "cell-1", -85))
+        val russian = CellularRiskAnalyzer.evaluate(current, isRussian = true).single()
+        val english = CellularRiskAnalyzer.evaluate(current, isRussian = false).single()
+
+        assertEquals("Устройство зарегистрировано в 2G", russian.title)
+        assertEquals("Device is registered on 2G", english.title)
+        assertEquals(CellularRiskAnalyzer.Severity.LOW, russian.severity)
+        assertEquals(CellularRiskAnalyzer.Severity.LOW, english.severity)
+    }
 }

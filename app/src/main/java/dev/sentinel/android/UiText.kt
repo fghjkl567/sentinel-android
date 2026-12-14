@@ -107,7 +107,10 @@ object UiText {
         "Обслуживающая" to "Serving",
         "Обнаруженная" to "Observed",
         "Обслуживающая #1" to "Serving #1",
-        "Обнаруженная #1" to "Observed #1"
+        "Обнаруженная #1" to "Observed #1",
+        "Информация" to "Info",
+        "Низкий" to "Low",
+        "Умеренный" to "Moderate"
     )
 
     fun get(context: Context, russian: String): String {
