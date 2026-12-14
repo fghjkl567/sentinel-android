@@ -7,10 +7,13 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.FileOutputStream
+import android.util.AtomicFile
 
 class EventLogger(context: Context) {
     private val vault = EncryptedVaultStore(context.applicationContext)
     private val legacyFile = File(context.filesDir, LEGACY_FILE)
+    private val destructionMarker = AtomicFile(File(context.noBackupFilesDir, DESTROYED_MARKER))
 
     data class Event(
         val timestampMs: Long,
@@ -20,6 +23,7 @@ class EventLogger(context: Context) {
 
     @Throws(Exception::class)
     fun append(category: String, message: String) = synchronized(LOCK) {
+        ensureNotDestroyed()
         val events = loadEvents()
         val safeCategory = sanitize(category, MAX_CATEGORY_CHARS)
         val safeMessage = sanitize(message, MAX_MESSAGE_CHARS)
@@ -32,16 +36,38 @@ class EventLogger(context: Context) {
     
     @Throws(Exception::class)
     fun snapshot(): List<Event> = synchronized(LOCK) {
+        ensureNotDestroyed()
         loadEvents().toList()
     }
 
     @Throws(Exception::class)
     fun destroyAllStoredData(): Boolean = synchronized(LOCK) {
+        writeDestructionMarker()
         val vaultRemoved = runCatching { vault.destroy() }.getOrDefault(false)
         val legacyRemoved = runCatching {
             !legacyFile.exists() || legacyFile.delete() || !legacyFile.exists()
         }.getOrDefault(false)
         vaultRemoved && legacyRemoved
+    }
+
+    private fun ensureNotDestroyed() {
+        if (destructionMarker.baseFile.exists()) {
+            throw IOException("Vault is permanently disabled on this installation")
+        }
+    }
+
+    private fun writeDestructionMarker() {
+        if (destructionMarker.baseFile.exists()) return
+        var stream: FileOutputStream? = null
+        try {
+            stream = destructionMarker.startWrite()
+            stream.write(DESTROYED_MARKER_CONTENT)
+            destructionMarker.finishWrite(stream)
+            stream = null
+        } catch (error: Throwable) {
+            stream?.let(destructionMarker::failWrite)
+            throw error
+        }
     }
 
     private fun loadEvents(): List<Event> {
@@ -184,6 +210,8 @@ class EventLogger(context: Context) {
         private val MAGIC = "SEVT".toByteArray(Charsets.US_ASCII)
         private const val SCHEMA_VERSION = 1
         private const val LEGACY_FILE = "sentinel-events.log"
+        private const val DESTROYED_MARKER = "sentinel-vault-destroyed"
+        private val DESTROYED_MARKER_CONTENT = "SENTINEL_DESTROYED_V1".toByteArray(Charsets.US_ASCII)
         private const val MAX_EVENTS = 1_000
         private const val MAX_CATEGORY_CHARS = 48
         private const val MAX_MESSAGE_CHARS = 500

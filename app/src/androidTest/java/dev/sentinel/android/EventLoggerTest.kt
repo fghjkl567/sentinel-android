@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -18,6 +19,7 @@ class EventLoggerTest {
     private lateinit var logger: EventLogger
     private lateinit var legacyFile: File
     private lateinit var vaultFile: File
+    private lateinit var destructionMarker: File
     private lateinit var vault: EncryptedVaultStore
 
     @Before
@@ -26,16 +28,19 @@ class EventLoggerTest {
         logger = EventLogger(context)
         legacyFile = File(context.filesDir, "sentinel-events.log")
         vaultFile = File(context.noBackupFilesDir, "sentinel-vault.bin")
+        destructionMarker = File(context.noBackupFilesDir, "sentinel-vault-destroyed")
         vault = EncryptedVaultStore(context)
         vault.destroy()
         legacyFile.delete()
         vaultFile.delete()
+        destructionMarker.delete()
     }
 
     @After
     fun tearDown() {
         legacyFile.delete()
         vault.destroy()
+        destructionMarker.delete()
     }
 
     @Test
@@ -60,7 +65,10 @@ class EventLoggerTest {
 
         assertFalse(vault.containsCiphertext())
         assertFalse(legacyFile.exists())
-        assertTrue(logger.snapshot().isEmpty())
+        assertTrue(destructionMarker.exists())
+        assertThrows(java.io.IOException::class.java) { logger.snapshot() }
+        assertThrows(java.io.IOException::class.java) { logger.append("TEST", "must not recreate vault") }
+        assertFalse(vault.containsCiphertext())
         assertTrue(logger.destroyAllStoredData())
     }
 
