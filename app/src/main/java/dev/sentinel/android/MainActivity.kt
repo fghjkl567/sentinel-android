@@ -52,7 +52,6 @@ import android.view.WindowManager
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Keep sensitive Sentinel screens out of screenshots and the recents preview.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent { SentinelApp() }
     }
@@ -129,7 +128,6 @@ private fun SentinelApp() {
                         captureJob = null
                         if (audioStatus.startsWith("Микрофон активен")) audioStatus = "Измерение остановлено при сворачивании"
                     }
-                    // Drop UI-held credential values even during the grace period.
                     pin = ""
                     confirmation = ""
                     if (lockStore.isEnabled && lockStore.autoLockEnabled && lockStore.autoLockTimeoutMs == 0L) {

@@ -25,8 +25,12 @@ Compose text inputs expose immutable `String` values. Those strings cannot be re
 `FLAG_SECURE` reduces screenshot/recents exposure; it is not protection against a rooted device, a compromised OS, runtime instrumentation, memory extraction, or a malicious keyboard. The PIN gate protects the Sentinel UI and is not a substitute for Android's device lock or an encrypted vault.
 
 
-## Encrypted vault primitive (integration pending)
+## Зашифрованный журнал событий
 
 `EncryptedVaultStore` stores one versioned binary payload under `noBackupFilesDir`, encrypts it with AES-256-GCM, and keeps the non-exportable AES key under a dedicated Android Keystore alias separate from the PIN HMAC key. The envelope includes a format marker, version, 12-byte nonce and ciphertext length; the marker/version are authenticated as additional data. Writes use `AtomicFile` to avoid exposing partially written ciphertext.
 
-`destroy()` first deletes the vault key from Android Keystore and then deletes the app-owned ciphertext file. This is cryptographic key revocation plus best-effort file deletion, not a promise of physical flash overwrite. The primitive is not yet connected to the event logger; existing event history must not be described as encrypted until that migration and its device tests are complete.
+`destroy()` first deletes the vault key from Android Keystore and then deletes the app-owned ciphertext file. This is cryptographic key revocation plus best-effort file deletion, not a promise of physical flash overwrite. `EventLogger` уже использует это хранилище для локального журнала. Старые записи мигрируются только после успешной записи и обратного чтения зашифрованной копии. Журнал ограничен последними 1 000 событиями и не должен содержать сырое аудио, PIN, API-ключи, идентификаторы сот или точное местоположение.
+
+Текущий PIN gate **пока криптографически не связан с доступом к vault**. Разблокировка интерфейса не выводит и не разблокирует ключ хранилища. Журнал зашифрован при хранении, но это не защищает его от работающего, разблокированного или скомпрометированного процесса Sentinel.
+
+`destroy()` сначала удаляет ключ vault из Android Keystore, а затем файл ciphertext приложения. Это криптографический отзыв ключа и наилучшее усилие по удалению файла, а не обещание физической перезаписи flash. Duress Mode пока не реализован.

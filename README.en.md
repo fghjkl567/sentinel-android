@@ -44,6 +44,6 @@ CI builds a debug APK and runs JVM unit tests and Android Lint. A debug artifact
 
 ## Documentation
 
-Start with the [documentation index](docs/README.md). It links architecture, privacy, security, cellular diagnostics, roadmap, and release instructions.
+Start with the [English documentation index](docs/README.en.md) or [Russian documentation index](docs/README.md). Core documents are maintained in both languages.
 
-Sentinel is early-stage software. The encrypted vault, Duress PIN, extended network diagnostics, broad device validation, and first signed production release are not complete.
+Sentinel is early-stage software. The local event journal is encrypted with AES-256-GCM using an Android Keystore key. The PIN is not yet cryptographically bound to vault access. Duress PIN, extended network diagnostics, broad device validation, and the first signed production release are not complete.

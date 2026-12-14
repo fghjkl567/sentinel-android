@@ -1,0 +1,92 @@
+# Roadmap
+
+## Compatibility baseline
+- [x] Set minimum Android version to API 23 (Android 6.0); CI and device validation continue
+- [ ] Validate installation, permissions, audio capture and Keystore on Android 6.0 / API 23 devices
+- [ ] Evaluate a separate API 19 / Android 4.4 legacy client; do not weaken the primary app security model for compatibility
+
+## 0.1 — foundation
+- [x] Local Device Capability Profile with explicit refresh; no extra permissions or network requests
+- [x] Compose application shell
+- [x] Local-first privacy policy
+- [x] Structured local encrypted event journal; export remains TODO
+- [x] Explicit microphone permission flow
+- [x] User-started AudioRecord session with visible measurement state
+- [x] Live RMS signal level in dBFS; samples discarded in memory
+- [x] Live FFT spectrum with dynamic bands selected from actual AudioRecord sample rate
+- [x] Device Capability Profile: Android/API level, audio probes, telephony/microphone features, granted permissions and Keystore availability
+- [ ] Calibrated frequency-response diagnostics and device-specific input report
+- [x] Probe microphone sample rates (48/44.1/32/16 kHz)
+- [x] Respect Nyquist limit and omit unsupported bands
+- [ ] Calibrate actual microphone response; high sample rate does not guarantee ultrasonic sensitivity
+- [ ] Ultrasonic analysis where hardware and audio path support it
+- [ ] Low-frequency/infrasound assessment where sensor response supports it
+- [ ] Test tones, noise-floor baseline and repeatable reports
+- [x] GitHub Actions debug build, JVM tests, Android Lint and APK artifact workflow
+- [x] Tag-triggered signed APK/AAB workflow (requires signing secrets)
+- [ ] Configure signing secrets and publish first signed release
+
+## 0.2 — device privacy
+- [ ] Installed-app permission inventory (Sentinel currently inspects its own permissions only)
+- [x] Inspect Sentinel's own sensitive permissions and grant state
+- [x] Link to Android privacy dashboard and Sentinel app settings
+- [ ] App-op/privacy guidance using public Android APIs
+- [x] User-triggered read-only cellular snapshot through public Android telephony APIs
+- [x] Explain permission/device limits; no silent scanning or upload
+- [x] Persistent local diagnostic event history; cellular baseline/freshness comparison remains TODO
+- [ ] Local environment baseline with confidence, timestamps and user-controlled retention
+- [ ] Broader cellular coverage across radio technologies and OEM variants
+
+## 0.25 — cellular security
+- [x] Read available serving/neighbor-cell metadata through permitted Android APIs
+- [ ] Track Cell ID, TAC/LAC, MCC/MNC, RAT, channel/band and signal changes where exposed
+- [x] Initial conservative indicators for 2G registration, serving-cell changes and large signal steps
+- [ ] Broader RAT-aware heuristics for possible rogue BTS / IMSI-catcher indicators
+- [x] Explicit OpenCellID lookup with per-request key, response validation and session cache
+- [ ] Add other legally usable cell database adapters
+- [x] API key is entered per request and not persisted; session cache and local throttling
+- [x] OpenCellID attribution and CC BY-SA 4.0 disclosure
+- [ ] Encrypted persistent cache and additional providers
+- [x] Explain missing fields, platform restrictions, cache age and non-forensic limits
+- [ ] Calibrated confidence rationale across multiple observations
+- [ ] No silent scanning, interception or collection of other subscribers' identifiers
+
+## 0.3 — network diagnostics
+- [ ] Opt-in local VPN metadata inspection
+- [ ] DNS and connection event logging
+- [ ] Clear limits and no unsupported attribution claims
+
+## 0.4 — protected local vault
+- [x] Specify App Lock and Duress PIN flow
+- [x] Initial optional PIN setup and unlock UI
+- [x] PBKDF2-HMAC-SHA-256 verifier plus Android Keystore HMAC key
+- [x] Escalating delay after repeated incorrect PIN attempts
+- [x] Background lifecycle handling with process lifecycle ON_STOP
+- [x] Auto-lock toggle and configurable grace period (immediate/1/5/15/30/60 minutes)
+- [x] Independent stop-microphone-on-background setting
+- [x] Manual lock action
+- [x] Configurable lifecycle timeout
+- [ ] Explicit disable/change PIN flow
+- [x] Standalone AES-256-GCM vault primitive with dedicated Android Keystore key
+- [x] EventLogger integrated with authenticated AES-GCM vault; legacy migration requires read-back verification
+- [ ] Duress PIN and cryptographic erasure
+- [x] Android instrumentation tests authored for vault round-trip, tamper detection, key revocation and journal migration; runtime execution on a working emulator/device remains to be confirmed
+- [ ] Verify backup/restore exclusions
+
+## Security notes
+- The PIN gate protects entry to the app. Event history is encrypted with a dedicated Android Keystore AES-GCM key, but PIN is not cryptographically bound to vault access and does not unlock/decrypt the vault.
+- The PIN verifier is a salted PBKDF2 result additionally keyed with a non-exportable Android Keystore HMAC key. This is not a substitute for vault encryption.
+- Do not enable Duress Mode until vault and key-revocation flow are implemented and device-tested. Journal encryption is implemented; Duress Mode is not.
+- At least one completed CI run has passed. Debug APKs are temporary CI artifacts, not signed production releases.
+
+## Cross-platform compatibility
+- Keep vault and event schemas versioned and platform-neutral.
+- Implement platform-specific secure-key-store adapters; do not assume identical capabilities.
+- Run shared cryptographic test vectors on every supported platform.
+- Publish build variants from a shared codebase rather than maintaining duplicate apps.
+
+## Acoustic measurement notes
+- Microphone response and sample rate vary by handset.
+- Ultrasonic analysis is possible only if the actual input hardware and audio path preserve those frequencies.
+- Detected sound energy is not evidence of covert surveillance.
+- A loudspeaker-as-microphone hardware modification cannot be reliably identified by a normal Android app.
