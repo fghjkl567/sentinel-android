@@ -67,6 +67,11 @@
 - [ ] Read-only cellular network-mode status and guided links to preferred-network settings; direct 2G/3G/LTE/5G switching only where explicitly permitted by platform/OEM
 - [ ] Location-source and triangulation analysis combining available cell, Wi-Fi and GNSS observations with timestamps and confidence
 - [ ] User-controlled privacy profiles and checklists; clearly distinguish observed state from actions the app cannot perform
+- [ ] Map screen with a user-selectable provider: Google Maps, Yandex Maps and OpenStreetMap
+- [ ] Provider-neutral map layer for current location (only after permission and explicit user action), cell observations, user annotations and confidence/accuracy overlays
+- [ ] Provider settings, attribution, API-key handling and graceful fallback; never embed private provider keys in the APK
+- [ ] Optional offline maps only through provider-approved downloads or a compliant OpenStreetMap tile/data source; respect licensing, attribution and tile usage policies
+- [ ] Keep map rendering separate from location collection; no background location tracking by default
 
 ## 0.4 — protected local vault
 - [x] Specify App Lock and Duress PIN flow

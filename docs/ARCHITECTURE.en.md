@@ -13,6 +13,7 @@ Sentinel is a native Kotlin and Jetpack Compose Android app. The UI coordinates 
 | `AudioMaskingEngine` | Locally plays generated noise and user-selected tracks | Separate playback path; does not capture microphone audio or guarantee protection from every recording method |
 | `WirelessPrivacyController` | Reads radio-interface state and opens system panels | A regular app cannot freely change protected system settings |
 | `LocationFusionAnalyzer` | Correlates available GNSS, Wi-Fi and cellular observations | Estimates sources and uncertainty; does not guarantee surveillance detection |
+| `MapPresentation` | Renders the map and observation layers through the selected provider | Does not collect location itself; providers have different APIs, licenses and key requirements |
 | `SpectrumAnalyzer` | FFT and frequency bands | Does not calibrate the microphone or prove ultrasonic sensitivity |
 | `CellularDiagnostics` | Reads cell fields exposed by Android | Availability depends on API, OEM, modem and carrier |
 | `CellularRiskAnalyzer` | Explainable anomaly heuristics | Not a forensic conclusion |
@@ -47,6 +48,14 @@ Audio masking cannot guarantee protection against an external microphone, direct
 Sentinel displays the available state of airplane mode, Wi-Fi, Bluetooth, mobile network and system location. For protected settings, it opens Android system panels and explains the next user action. A Sentinel profile is a workflow/checklist, not a promise of privileged Android control.
 
 A regular app must not attempt to change protected airplane-mode settings or force a mobile network type through hidden APIs. Direct control depends on Android version, app role, OEM, SIM and carrier privileges.
+
+### Maps and observation layers
+
+The user selects a map provider: Google Maps, Yandex Maps or OpenStreetMap. Sentinel's internal overlay remains provider-neutral and displays only user-authorized data: current position when requested, observed cellular cells, user annotations and uncertainty areas. The source and age of each observation must remain visible.
+
+Commercial map keys must not be committed to the repository or treated as secret inside an APK; use provider-recommended key restrictions and delivery methods. OpenStreetMap requires attribution and compliance with the selected tile/data provider's policy. The public OSM tile server must not be treated as an unlimited offline service or bulk-downloaded. Offline maps may be added only through permitted downloads/providers.
+
+Map rendering is separate from location acquisition. Background location tracking is off by default.
 
 ### Triangulation and location sources
 
