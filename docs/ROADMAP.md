@@ -56,6 +56,18 @@
 - [ ] DNS and connection event logging
 - [ ] Clear limits and no unsupported attribution claims
 
+## 0.35 — active privacy controls
+- [ ] Audio masking mode, separate from microphone diagnostics, with explicit start/stop and visible playback state
+- [ ] Locally generated noise with adjustable level, spectrum/profile and safe output-level guidance
+- [ ] User-imported audio tracks through Android Storage Access Framework; selectable track/noise mix, playback order and per-profile settings
+- [ ] Audio focus, output-route changes, interruption handling and foreground-service notification for background playback
+- [ ] Masking must not capture microphone audio or upload audio; imported files remain user-controlled
+- [ ] Wireless privacy profiles showing airplane mode, Wi-Fi, Bluetooth, mobile-network and location state
+- [ ] Open relevant Android system panels/settings where direct control is restricted; never silently toggle protected system settings
+- [ ] Read-only cellular network-mode status and guided links to preferred-network settings; direct 2G/3G/LTE/5G switching only where explicitly permitted by platform/OEM
+- [ ] Location-source and triangulation analysis combining available cell, Wi-Fi and GNSS observations with timestamps and confidence
+- [ ] User-controlled privacy profiles and checklists; clearly distinguish observed state from actions the app cannot perform
+
 ## 0.4 — protected local vault
 - [x] Specify Android App Lock and Duress PIN user flow
 - [x] Initial optional PIN setup and unlock UI

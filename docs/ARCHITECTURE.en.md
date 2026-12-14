@@ -10,6 +10,9 @@ Sentinel is a native Kotlin and Jetpack Compose Android app. The UI coordinates 
 |---|---|---|
 | `MainActivity` | Compose UI, permissions and lifecycle orchestration | No expensive data processing |
 | `AudioDiagnostics` | Starts/stops `AudioRecord`, receives PCM | Raw audio is not persisted by default |
+| `AudioMaskingEngine` | Locally plays generated noise and user-selected tracks | Separate playback path; does not capture microphone audio or guarantee protection from every recording method |
+| `WirelessPrivacyController` | Reads radio-interface state and opens system panels | A regular app cannot freely change protected system settings |
+| `LocationFusionAnalyzer` | Correlates available GNSS, Wi-Fi and cellular observations | Estimates sources and uncertainty; does not guarantee surveillance detection |
 | `SpectrumAnalyzer` | FFT and frequency bands | Does not calibrate the microphone or prove ultrasonic sensitivity |
 | `CellularDiagnostics` | Reads cell fields exposed by Android | Availability depends on API, OEM, modem and carrier |
 | `CellularRiskAnalyzer` | Explainable anomaly heuristics | Not a forensic conclusion |
@@ -29,6 +32,25 @@ Sentinel is a native Kotlin and Jetpack Compose Android app. The UI coordinates 
 4. Raw audio is not written to disk by default.
 
 The accepted sample rate does not prove the microphone's physical frequency response or ultrasonic sensitivity.
+
+### Acoustic masking
+
+1. The user explicitly starts generated noise, a selected track or a mix.
+2. `AudioMaskingEngine` plays locally generated audio and/or a user-selected file.
+3. The user controls level, profile, tracks and stop action; the active output route is visible.
+4. Optional background playback uses a foreground service with a persistent notification.
+
+Audio masking cannot guarantee protection against an external microphone, directional microphone or a device recording locally. Output levels must account for hearing safety. Masking does not use `AudioRecord` and does not persist microphone audio.
+
+### Wireless interfaces and privacy modes
+
+Sentinel displays the available state of airplane mode, Wi-Fi, Bluetooth, mobile network and system location. For protected settings, it opens Android system panels and explains the next user action. A Sentinel profile is a workflow/checklist, not a promise of privileged Android control.
+
+A regular app must not attempt to change protected airplane-mode settings or force a mobile network type through hidden APIs. Direct control depends on Android version, app role, OEM, SIM and carrier privileges.
+
+### Triangulation and location sources
+
+The analyzer may correlate timestamps and available estimates from GNSS, Wi-Fi and cellular cells. It must show data provenance, observation age, accuracy/radius (when available) and confidence. It must not present an estimated position as exact or treat a missing source as proof of an attack. External geolocation lookup requires separate explicit consent.
 
 ### Cellular
 1. The user requests a cell snapshot.
