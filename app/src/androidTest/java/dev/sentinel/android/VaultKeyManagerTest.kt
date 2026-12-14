@@ -13,6 +13,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.security.GeneralSecurityException
+import java.security.KeyStore
 
 @RunWith(AndroidJUnit4::class)
 class VaultKeyManagerTest {
@@ -67,6 +68,21 @@ class VaultKeyManagerTest {
         assertThrows(GeneralSecurityException::class.java) {
             manager.unlock("123456".toCharArray())
         }
+    }
+
+    @Test
+    fun missingKeystorePepperFailsClosedWithoutRecreatingIt() {
+        assertTrue(manager.initialize("123456".toCharArray()))
+        KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            deleteEntry("sentinel.vault.pin-pepper.v1")
+        }
+
+        assertThrows(GeneralSecurityException::class.java) {
+            manager.unlock("123456".toCharArray())
+        }
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        assertFalse(keyStore.containsAlias("sentinel.vault.pin-pepper.v1"))
     }
 
     @Test

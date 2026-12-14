@@ -46,7 +46,7 @@ class VaultKeyManager(context: Context) {
         var nonce: ByteArray? = null
         var wrapped: ByteArray? = null
         return try {
-            wrappingKey = deriveWrappingKey(pin, salt)
+            wrappingKey = deriveWrappingKey(pin, salt, createPepper = true)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(wrappingKey, AES), random)
             nonce = cipher.iv
@@ -88,7 +88,7 @@ class VaultKeyManager(context: Context) {
             ) {
                 throw GeneralSecurityException("Vault key wrapping metadata is missing or malformed")
             }
-            wrappingKey = deriveWrappingKey(pin, salt)
+            wrappingKey = deriveWrappingKey(pin, salt, createPepper = false)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(
                 Cipher.DECRYPT_MODE,
@@ -128,7 +128,7 @@ class VaultKeyManager(context: Context) {
             !prefs.contains(KEY_SALT) && !prefs.contains(KEY_WRAPPED)
     }
 
-    private fun deriveWrappingKey(pin: CharArray, salt: ByteArray): ByteArray {
+    private fun deriveWrappingKey(pin: CharArray, salt: ByteArray, createPepper: Boolean): ByteArray {
         val spec = PBEKeySpec(pin, salt, PBKDF2_ITERATIONS, DERIVED_BITS)
         val derived = try {
             SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
@@ -138,11 +138,17 @@ class VaultKeyManager(context: Context) {
         }
         return try {
             val mac = Mac.getInstance("HmacSHA256")
-            mac.init(getOrCreatePepper())
+            mac.init(if (createPepper) getOrCreatePepper() else getExistingPepper())
             mac.doFinal(derived)
         } finally {
             derived.fill(0)
         }
+    }
+
+    private fun getExistingPepper(): SecretKey {
+        val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+        return keyStore.getKey(PEPPER_ALIAS, null) as? SecretKey
+            ?: throw GeneralSecurityException("Vault PIN pepper is unavailable")
     }
 
     private fun getOrCreatePepper(): SecretKey {
