@@ -17,6 +17,7 @@ flowchart TB
     UI --> Lock[AppLockStore]
     UI --> Profile[DeviceCapabilityProfile]
     UI --> Privacy[PrivacyInspector]
+    UI --> Journal[EventLogger]
     Audio -->|PCM в памяти| FFT
     Cell -->|метаданные сот| Risk
     Cell -. пользовательский запрос .-> DB
