@@ -97,6 +97,7 @@ private fun SentinelApp() {
     var audioDb by remember { mutableStateOf<Double?>(null) }
     var audioSampleRate by remember { mutableStateOf(16_000) }
     var spectrum by remember { mutableStateOf(List(7) { -120.0 }) }
+    var waterfallHistory by remember { mutableStateOf(emptyList<List<Double>>()) }
     val appearancePrefs = remember(context) { context.getSharedPreferences("sentinel_appearance", Context.MODE_PRIVATE) }
     var themeMode by remember(appearancePrefs) { mutableStateOf(appearancePrefs.getString("theme_mode", "system") ?: "system") }
     var detailedView by remember(appearancePrefs) { mutableStateOf(appearancePrefs.getBoolean("detailed_view", false)) }
@@ -369,6 +370,8 @@ private fun SentinelApp() {
                             Text(UiText.get(context, "Частота дискретизации: ${"%.1f".format(java.util.Locale("ru", "RU"), audioSampleRate / 1_000.0)} кГц", "Sample rate: ${"%.1f".format(java.util.Locale.US, audioSampleRate / 1_000.0)} kHz"), style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Спектр частот (80 Гц – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} кГц)", "Frequency spectrum (80 Hz – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} kHz)"), style = MaterialTheme.typography.labelLarge)
                             SpectrumBars(spectrum)
+                            Text(UiText.get(context, "История спектра · последние измерения", "Spectrum history · recent samples"), style = MaterialTheme.typography.labelLarge)
+                            SpectrumWaterfall(waterfallHistory)
                             if (detailedView) {
                                 Text(UiText.get(context, "Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку."), style = MaterialTheme.typography.bodySmall)
                                 SpectrumAnalyzer.bandLabels(audioSampleRate).zip(spectrum).forEach { (band, level) ->
@@ -394,6 +397,7 @@ private fun SentinelApp() {
                                             audioDb = sample.dbfs
                                             audioSampleRate = sample.sampleRate
                                             spectrum = sample.spectrumDbfs
+                                            waterfallHistory = (waterfallHistory + listOf(sample.spectrumDbfs)).takeLast(48)
                                         }
                                         } catch (e: Exception) {
                                             if (e !is kotlinx.coroutines.CancellationException) audioStatus = UiText.get(context, "Не удалось выполнить аудиоизмерение.", "The audio measurement could not be completed.")
@@ -549,6 +553,31 @@ private fun SentinelApp() {
                         }
                     }
                     Text(UiText.get(context, "Ограничение: измерение показывает сигнал с доступного аудиовхода. Оно не доказывает прослушивание и не может надёжно выявить физическую переделку динамика."), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpectrumWaterfall(history: List<List<Double>>) {
+    val signalColor = MaterialTheme.colorScheme.primary
+    val backgroundColor = MaterialTheme.colorScheme.surfaceVariant
+    Canvas(modifier = Modifier.fillMaxWidth().height(152.dp)) {
+        drawRect(color = backgroundColor, size = size)
+        if (history.isEmpty()) return@Canvas
+        val rowHeight = size.height / 48f
+        history.forEachIndexed { rowIndex, values ->
+            if (values.isNotEmpty()) {
+                val cellWidth = size.width / values.size
+                val y = size.height - (history.size - rowIndex) * rowHeight
+                values.forEachIndexed { columnIndex, dbfs ->
+                    val intensity = ((dbfs + 100.0) / 100.0).coerceIn(0.0, 1.0).toFloat()
+                    drawRect(
+                        color = signalColor.copy(alpha = 0.08f + intensity * 0.92f),
+                        topLeft = Offset(columnIndex * cellWidth, y),
+                        size = Size(cellWidth + 0.5f, rowHeight + 0.5f)
+                    )
                 }
             }
         }
