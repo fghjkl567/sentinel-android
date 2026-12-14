@@ -1,0 +1,84 @@
+package dev.sentinel.android
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class AppLockStoreTest {
+    private lateinit var context: Context
+    private lateinit var store: AppLockStore
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences("sentinel_lock", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+        store = AppLockStore(context)
+    }
+
+    @Test
+    fun configureAndVerifyPinClearsMutableInput() {
+        val configuredPin = "123456".toCharArray()
+
+        assertTrue(store.configure(configuredPin))
+        assertTrue(configuredPin.all { it == '\u0000' })
+        assertTrue(store.isEnabled)
+
+        val submittedPin = "123456".toCharArray()
+        assertEquals(AppLockStore.VerifyResult.Success, store.verify(submittedPin))
+        assertTrue(submittedPin.all { it == '\u0000' })
+    }
+
+    @Test
+    fun invalidPinDoesNotEnableLock() {
+        val invalidPin = "12a456".toCharArray()
+
+        assertFalse(store.configure(invalidPin))
+        assertTrue(invalidPin.all { it == '\u0000' })
+        assertFalse(store.isEnabled)
+    }
+
+    @Test
+    fun wrongPinIsRejectedAndAttemptsBecomeRateLimited() {
+        assertTrue(store.configure("123456".toCharArray()))
+
+        repeat(3) {
+            assertEquals(
+                AppLockStore.VerifyResult.Invalid,
+                store.verify("000000".toCharArray())
+            )
+        }
+
+        val limited = store.verify("123456".toCharArray())
+        assertTrue(limited is AppLockStore.VerifyResult.RateLimited)
+    }
+
+    @Test
+    fun successfulVerificationResetsFailureCounter() {
+        assertTrue(store.configure("123456".toCharArray()))
+        repeat(2) {
+            assertEquals(
+                AppLockStore.VerifyResult.Invalid,
+                store.verify("000000".toCharArray())
+            )
+        }
+
+        assertEquals(
+            AppLockStore.VerifyResult.Success,
+            store.verify("123456".toCharArray())
+        )
+        assertEquals(
+            AppLockStore.VerifyResult.Invalid,
+            store.verify("000000".toCharArray())
+        )
+    }
+}
