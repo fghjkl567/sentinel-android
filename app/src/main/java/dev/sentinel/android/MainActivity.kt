@@ -160,7 +160,8 @@ private fun SentinelApp() {
                 cellObservations = result.cells
                 cellFindings = CellularRiskAnalyzer.evaluate(
                     current = result.cells.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
-                    previous = previous.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) }
+                    previous = previous.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
+                    isRussian = UiText.isRussian(context)
                 )
             }
         } else {
@@ -385,7 +386,8 @@ private fun SentinelApp() {
                                         recordEvent("CELL", "Снимок обновлён; доступных наблюдений: ${result.cells.size}")
                                         cellFindings = CellularRiskAnalyzer.evaluate(
                                             current = result.cells.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
-                                            previous = previous.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) }
+                                            previous = previous.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
+                                            isRussian = UiText.isRussian(context)
                                         )
                                     }
                                 }

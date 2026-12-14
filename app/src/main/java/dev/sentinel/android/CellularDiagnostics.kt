@@ -44,30 +44,30 @@ object CellularDiagnostics {
             PackageManager.PERMISSION_GRANTED
         ) {
             return@withContext Result(
-                "Для чтения параметров соты Android требует разрешение на точное местоположение. Данные остаются на устройстве.",
+                UiText.get(context, "Для чтения параметров соты Android требует разрешение на точное местоположение. Данные остаются на устройстве.", "Android requires precise-location permission to read cell information. Data stays on this device."),
                 emptyList()
             )
         }
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
-            return@withContext Result("Телефонный модем не обнаружен на этом устройстве.", emptyList())
+            return@withContext Result(UiText.get(context, "Телефонный модем не обнаружен на этом устройстве.", "No cellular modem was detected on this device."), emptyList())
         }
         val telephony = context.getSystemService(TelephonyManager::class.java)
-            ?: return@withContext Result("Служба телефонии недоступна.", emptyList())
+            ?: return@withContext Result(UiText.get(context, "Служба телефонии недоступна.", "The telephony service is unavailable."), emptyList())
 
         try {
             val observations = telephony.allCellInfo.orEmpty().mapNotNull(::toObservation)
             val status = if (observations.isEmpty()) {
-                "Android не предоставил сведения о сотах. Это может быть ограничение устройства, модема, оператора или системных настроек."
+                UiText.get(context, "Android не предоставил сведения о сотах. Это может быть ограничение устройства, модема, оператора или системных настроек.", "Android did not provide cell information. This may be a device, modem, carrier or system-settings limitation.")
             } else {
-                "Получено наблюдений: ${observations.size}. Это снимок кэшированных данных Android, не гарантированно актуальный."
+                UiText.get(context, "Получено наблюдений: ${observations.size}. Это снимок кэшированных данных Android, не гарантированно актуальный.", "Observations received: ${observations.size}. This is a snapshot of Android-cached data and may not be current.")
             }
             Result(status, observations)
         } catch (_: SecurityException) {
-            Result("Android отказал в доступе к сведениям о сотах.", emptyList())
+            Result(UiText.get(context, "Android отказал в доступе к сведениям о сотах.", "Android denied access to cell information."), emptyList())
         } catch (_: UnsupportedOperationException) {
-            Result("Эта прошивка не поддерживает чтение сведений о радиосети.", emptyList())
+            Result(UiText.get(context, "Эта прошивка не поддерживает чтение сведений о радиосети.", "This firmware does not support reading radio-network information."), emptyList())
         } catch (error: RuntimeException) {
-            Result("Не удалось прочитать сведения о сотах: ${error.javaClass.simpleName}.", emptyList())
+            Result(UiText.get(context, "Не удалось прочитать сведения о сотах: ${error.javaClass.simpleName}.", "Could not read cell information: ${error.javaClass.simpleName}."), emptyList())
         }
     }
 
