@@ -1,5 +1,6 @@
 package dev.sentinel.android
 
+import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -26,30 +27,30 @@ object OpenCellIdLookup {
     private val cache = mutableMapOf<String, Result>()
     private var lastRequestAtMs = 0L
 
-    suspend fun lookup(apiKey: String, cell: CellularDiagnostics.CellObservation): Result =
+    suspend fun lookup(context: Context, apiKey: String, cell: CellularDiagnostics.CellObservation): Result =
         withContext(Dispatchers.IO) {
             val key = apiKey.trim()
-            require(key.isNotEmpty()) { "Укажите API-ключ OpenCellID." }
+            require(key.isNotEmpty()) { UiText.get(context, "Укажите API-ключ OpenCellID.", "Enter an OpenCellID API key.") }
             val mcc = cell.mcc?.toIntOrNull()
-                ?: return@withContext unavailable("Для этой соты нет MCC.")
+                ?: return@withContext unavailable(UiText.get(context, "Для этой соты нет MCC.", "MCC is unavailable for this cell."))
             val mnc = cell.mnc?.toIntOrNull()
-                ?: return@withContext unavailable("Для этой соты нет MNC.")
+                ?: return@withContext unavailable(UiText.get(context, "Для этой соты нет MNC.", "MNC is unavailable for this cell."))
             val areaCode = cell.areaCode
-                ?: return@withContext unavailable("Для этой соты нет TAC/LAC.")
+                ?: return@withContext unavailable(UiText.get(context, "Для этой соты нет TAC/LAC.", "TAC/LAC is unavailable for this cell."))
             val cellId = cell.cellId
-                ?: return@withContext unavailable("Для этой соты нет Cell ID.")
+                ?: return@withContext unavailable(UiText.get(context, "Для этой соты нет Cell ID.", "Cell ID is unavailable for this cell."))
             val radio = cell.databaseRadio
-                ?: return@withContext unavailable("Технология этой соты не поддерживается поиском.")
+                ?: return@withContext unavailable(UiText.get(context, "Технология этой соты не поддерживается поиском.", "This cell technology is not supported by the lookup."))
 
             val cacheKey = "$mcc:$mnc:$areaCode:$cellId:$radio"
             synchronized(cache) {
-                cache[cacheKey]?.let { return@withContext it.copy(fromCache = true, message = "Результат из локального кэша. ${it.message}") }
+                cache[cacheKey]?.let { return@withContext it.copy(fromCache = true, message = UiText.get(context, "Результат из локального кэша. ${it.message}", "Result from local cache. ${it.message}")) }
             }
 
             val now = System.currentTimeMillis()
             synchronized(cache) {
                 if (now - lastRequestAtMs < MIN_REQUEST_INTERVAL_MS) {
-                    return@withContext unavailable("Подождите несколько секунд перед следующим запросом.")
+                    return@withContext unavailable(UiText.get(context, "Подождите несколько секунд перед следующим запросом.", "Wait a few seconds before the next request."))
                 }
                 lastRequestAtMs = now
             }
@@ -74,14 +75,14 @@ object OpenCellIdLookup {
                 val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                 val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (status !in 200..299) {
-                    return@withContext unavailable("OpenCellID вернул HTTP $status.")
+                    return@withContext unavailable(UiText.get(context, "OpenCellID вернул HTTP $status.", "OpenCellID returned HTTP $status."))
                 }
 
                 val json = runCatching { JSONObject(body) }.getOrNull()
-                    ?: return@withContext unavailable("OpenCellID вернул ответ в неизвестном формате.")
+                    ?: return@withContext unavailable(UiText.get(context, "OpenCellID вернул ответ в неизвестном формате.", "OpenCellID returned an unrecognized response format."))
                 if (!json.has("lat") || !json.has("lon")) {
                     val detail = json.optString("message").takeIf { it.isNotBlank() }
-                    return@withContext unavailable(detail ?: "Сота не найдена в базе OpenCellID.")
+                    return@withContext unavailable(detail ?: UiText.get(context, "Сота не найдена в базе OpenCellID.", "Cell was not found in the OpenCellID database."))
                 }
 
                 val latitude = json.optDouble("lat", Double.NaN)
@@ -89,7 +90,7 @@ object OpenCellIdLookup {
                 if (!latitude.isFinite() || !longitude.isFinite() ||
                     latitude !in -90.0..90.0 || longitude !in -180.0..180.0
                 ) {
-                    return@withContext unavailable("OpenCellID вернул некорректные координаты.")
+                    return@withContext unavailable(UiText.get(context, "OpenCellID вернул некорректные координаты.", "OpenCellID returned invalid coordinates."))
                 }
                 val result = Result(
                     latitude = latitude,
@@ -97,7 +98,7 @@ object OpenCellIdLookup {
                     rangeMeters = json.optInt("range").takeIf { json.has("range") && it >= 0 },
                     samples = json.optInt("samples").takeIf { json.has("samples") },
                     radio = json.optString("radio").takeIf { it.isNotBlank() },
-                    message = "Оценка из краудсорсинговой базы OpenCellID. Это не точные координаты антенны и не доказательство подмены соты.",
+                    message = UiText.get(context, "Оценка из краудсорсинговой базы OpenCellID. Это не точные координаты антенны и не доказательство подмены соты.", "Estimate from the crowdsourced OpenCellID database. These are not precise antenna coordinates and do not prove cell spoofing."),
                     fromCache = false
                 )
                 synchronized(cache) { cache[cacheKey] = result }
@@ -105,7 +106,7 @@ object OpenCellIdLookup {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                unavailable("Не удалось связаться с OpenCellID. Проверьте сеть, ключ и лимит запросов.")
+                unavailable(UiText.get(context, "Не удалось связаться с OpenCellID. Проверьте сеть, ключ и лимит запросов.", "Could not reach OpenCellID. Check the network, API key and request limit."))
             } finally {
                 connection?.disconnect()
             }

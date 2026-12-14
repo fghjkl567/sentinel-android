@@ -431,7 +431,7 @@ private fun SentinelApp() {
                                     openCellIdStatus = UiText.get(context, "Запрос отправляется в OpenCellID…")
                                     scope.launch {
                                         recordEvent("NETWORK", UiText.get(context, "Пользователь запросил внешнюю сверку OpenCellID"))
-                                        val result = OpenCellIdLookup.lookup(submittedKey, cell)
+                                        val result = OpenCellIdLookup.lookup(context, submittedKey, cell)
                                         openCellIdResult = result
                                         openCellIdStatus = result.message
                                         openCellIdBusy = false
