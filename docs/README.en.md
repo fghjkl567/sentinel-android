@@ -11,6 +11,8 @@ Read in this order:
 6. [Roadmap](ROADMAP.en.md)
 7. [Development](DEVELOPMENT.en.md)
 8. [Release guide](RELEASING.en.md)
+9. [Duress mode design](DURESS_MODE_DESIGN.en.md)
+10. [Android lock screen integration](ANDROID_LOCK_SCREEN.en.md)
 
 | Goal | Document |
 |---|---|
@@ -22,5 +24,7 @@ Read in this order:
 | Check feature readiness | [Roadmap](ROADMAP.en.md) |
 | Review PIN and vault behavior | [App lock security](APP_LOCK_SECURITY.en.md) |
 | Prepare a signed release | [Release guide](RELEASING.en.md) |
+| Review emergency access revocation | [Duress mode design](DURESS_MODE_DESIGN.en.md) |
+| Review Android lock-screen integration | [Android lock screen](ANDROID_LOCK_SCREEN.en.md) |
 
 Every maintained document should have Russian and English versions with matching scope. If implementation and documentation disagree, verified code takes precedence; fix the discrepancy before release.
