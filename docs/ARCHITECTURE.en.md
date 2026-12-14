@@ -80,6 +80,14 @@ The analyzer may correlate timestamps and available estimates from GNSS, Wi-Fi a
 
 Missing fields are not evidence of an attack. Heuristic findings are not proof of an IMSI-catcher.
 
+### Cellular air-interface ciphering
+
+Sentinel should explain radio-interface protection without conflating it with application-layer or end-to-end encryption. For GSM, the reference material covers A5/0 (no GSM air-interface ciphering), legacy A5/1 and A5/2, A5/3 (based on KASUMI), and A5/4 (a 128-bit-key variant). The UI must identify the network generation, algorithm scope and known limitations; a reference list does not imply that a particular network is using any listed algorithm.
+
+Show the actually negotiated cipher only when an explicit value is supplied by a trusted modem/diagnostic source, together with source and observation time. Ordinary public Android APIs generally do not expose the negotiated A5 algorithm. The correct state is therefore “unknown / not exposed by device”, not an inference from signal strength, Cell ID or 2G registration. Lack of radio-interface ciphering does not automatically make HTTPS or other end-to-end protected content readable to an operator or observer.
+
+UMTS, LTE and 5G use different security mechanisms and must not be labelled as A5. Sentinel does not intercept radio traffic, collect other subscribers' identifiers, force network downgrades or perform active network attacks. Risk indicators remain explainable heuristics, not proof of an IMSI catcher.
+
 ### Event journal and vault
 
 `EventLogger` stores bounded event history in `EncryptedVaultStore`. The vault uses AES-256-GCM and a non-exportable Android Keystore key. Legacy plaintext data is deleted only after the encrypted copy has been written and read back successfully. The journal stores event summaries, not raw audio or full cell observations.

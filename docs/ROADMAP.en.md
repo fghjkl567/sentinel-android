@@ -51,6 +51,13 @@
 - [ ] Calibrated confidence rationale across multiple observations
 - [ ] No silent scanning, interception or collection of other subscribers' identifiers
 
+## 0.26 — mobile-network ciphering
+- [ ] Display the negotiated GSM air-interface cipher only when a trusted modem/diagnostic source explicitly exposes it; never infer it from signal strength or RAT alone
+- [ ] Explain A5/0 (no GSM air-interface ciphering), legacy A5/1 and A5/2, A5/3 (KASUMI), and A5/4 (128-bit key variant), with security status and historical context
+- [ ] Distinguish GSM A5 ciphering from UMTS/LTE/5G security algorithms and end-to-end app encryption
+- [ ] Attach source and timestamp to every cipher observation; display “unknown/not exposed” when Android does not expose the negotiated algorithm
+- [ ] No passive interception, IMSI capture, downgrade attempts, or definitive IMSI-catcher claims
+
 ## 0.3 — network diagnostics
 - [ ] Opt-in local VPN metadata inspection
 - [ ] DNS and connection event logging
