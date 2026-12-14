@@ -13,7 +13,9 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 import java.security.GeneralSecurityException
+import java.util.Arrays
 
 @RunWith(AndroidJUnit4::class)
 class EncryptedVaultStoreTest {
@@ -29,6 +31,11 @@ class EncryptedVaultStoreTest {
         store.destroy()
         vaultFile.delete()
     }
+
+    private fun ByteArray.containsSequence(sequence: ByteArray): Boolean =
+        indices.any { start -> start + sequence.size <= size &&
+            sequence.indices.all { offset -> this[start + offset] == sequence[offset] }
+        }
 
     @After
     fun tearDown() {
@@ -57,6 +64,61 @@ class EncryptedVaultStoreTest {
         envelope.fill(0)
 
         assertThrows(GeneralSecurityException::class.java) { store.read() }
+    }
+
+    @Test
+    fun eachWriteUsesAFreshGcmNonce() {
+        val payload = "nonce uniqueness".toByteArray(Charsets.UTF_8)
+        store.write(payload)
+        val firstEnvelope = vaultFile.readBytes()
+        store.write(payload)
+        val secondEnvelope = vaultFile.readBytes()
+
+        assertEquals(12, firstEnvelope[5].toInt() and 0xff)
+        assertEquals(12, secondEnvelope[5].toInt() and 0xff)
+        val firstNonce = firstEnvelope.copyOfRange(6, 18)
+        val secondNonce = secondEnvelope.copyOfRange(6, 18)
+        assertFalse(Arrays.equals(firstNonce, secondNonce))
+
+        payload.fill(0)
+        firstEnvelope.fill(0)
+        secondEnvelope.fill(0)
+        firstNonce.fill(0)
+        secondNonce.fill(0)
+    }
+
+    @Test
+    fun ciphertextFileDoesNotContainPlaintextPayload() {
+        val payload = "SENTINEL-PRIVATE-JOURNAL-CONTENT".toByteArray(Charsets.UTF_8)
+        store.write(payload)
+        val envelope = vaultFile.readBytes()
+
+        assertFalse(envelope.containsSequence(payload))
+
+        payload.fill(0)
+        envelope.fill(0)
+    }
+
+    @Test
+    fun unsupportedEnvelopeVersionIsRejected() {
+        store.write("version".toByteArray(Charsets.UTF_8))
+        val envelope = vaultFile.readBytes()
+        envelope[4] = 99
+        vaultFile.writeBytes(envelope)
+        envelope.fill(0)
+
+        assertThrows(IOException::class.java) { store.read() }
+    }
+
+    @Test
+    fun invalidNonceLengthIsRejected() {
+        store.write("nonce".toByteArray(Charsets.UTF_8))
+        val envelope = vaultFile.readBytes()
+        envelope[5] = 8
+        vaultFile.writeBytes(envelope)
+        envelope.fill(0)
+
+        assertThrows(IOException::class.java) { store.read() }
     }
 
     @Test
