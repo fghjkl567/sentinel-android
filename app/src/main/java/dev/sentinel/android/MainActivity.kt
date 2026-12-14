@@ -106,7 +106,7 @@ private fun SentinelApp() {
                 journalEvents = it
                 journalStatus = UiText.get(context, "Запись сохранена в зашифрованном журнале")
             }.onFailure {
-                journalStatus = UiText.get(context, "Ошибка журнала: ${it.message ?: "не удалось сохранить событие"}", "Journal error: ${it.message ?: "could not save event"}")
+                journalStatus = UiText.get(context, "Не удалось сохранить событие в журнал.", "Could not save the event to the journal.")
             }
         }
     }
@@ -114,7 +114,7 @@ private fun SentinelApp() {
     LaunchedEffect(eventLogger) {
         val result = withContext(Dispatchers.IO) { runCatching { eventLogger.snapshot() } }
         result.onSuccess { journalEvents = it }
-            .onFailure { journalStatus = UiText.get(context, "Журнал недоступен: ${it.message ?: "ошибка чтения"}", "Journal unavailable: ${it.message ?: "read error"}") }
+            .onFailure { journalStatus = UiText.get(context, "Зашифрованный журнал сейчас недоступен.", "The encrypted journal is currently unavailable.") }
     }
 
     val processLifecycle = remember { ProcessLifecycleOwner.get().lifecycle }
@@ -306,23 +306,23 @@ private fun SentinelApp() {
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Device Capability Profile", style = MaterialTheme.typography.titleMedium)
-                            Text("Android ${deviceProfile.androidVersion} · API ${deviceProfile.apiLevel}")
+                            Text(UiText.get(context, "Профиль возможностей устройства", "Device capability profile"), style = MaterialTheme.typography.titleMedium)
+                            Text(UiText.get(context, "Android ${deviceProfile.androidVersion} · API ${deviceProfile.apiLevel}", "Android ${deviceProfile.androidVersion} · API ${deviceProfile.apiLevel}"))
                             Text(UiText.get(context, "Устройство: ${deviceProfile.deviceName}", "Device: ${deviceProfile.deviceName}"), style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Телефония: ${if (deviceProfile.hasTelephony) "доступна" else "не обнаружена"} · микрофон: ${if (deviceProfile.hasMicrophone) "есть" else "не обнаружен"}", "Telephony: ${if (deviceProfile.hasTelephony) "available" else "not detected"} · microphone: ${if (deviceProfile.hasMicrophone) "present" else "not detected"}"), style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Разрешения: микрофон ${if (deviceProfile.microphonePermission) "выдано" else "не выдано"} · точная геолокация ${if (deviceProfile.fineLocationPermission) "выдана" else "не выдана"}", "Permissions: microphone ${if (deviceProfile.microphonePermission) "granted" else "not granted"} · precise location ${if (deviceProfile.fineLocationPermission) "granted" else "not granted"}"), style = MaterialTheme.typography.bodySmall)
                             Text("AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { UiText.get(context, "${it / 1000} кГц", "${it / 1000} kHz") }.ifBlank { UiText.get(context, "нет подтверждённых частот") }}", style = MaterialTheme.typography.bodySmall)
-                            Text("Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) UiText.get(context, "доступен") else UiText.get(context, "недоступен")}", style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "доступен" else "недоступен"}", "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "available" else "unavailable"}"), style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона."), style = MaterialTheme.typography.bodySmall)
                             Button(onClick = { deviceProfile = DeviceCapabilityProfile.inspect(context) }, modifier = Modifier.fillMaxWidth()) { Text(UiText.get(context, "Обновить профиль устройства")) }
                         }
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Acoustic Shield", style = MaterialTheme.typography.titleMedium)
+                            Text(UiText.get(context, "Акустическая диагностика", "Acoustic diagnostics"), style = MaterialTheme.typography.titleMedium)
                             Text(audioStatus)
-                            Text(audioDb?.let { UiText.get(context, "Уровень сигнала: %.1f dBFS", "Signal level: %.1f dBFS").format(it) } ?: UiText.get(context, "Аудиоданные не записываются и не сохраняются."))
-                            Text(UiText.get(context, "Частота дискретизации: ${"%.1f".format(audioSampleRate / 1_000.0)} кГц", "Sample rate: ${"%.1f".format(audioSampleRate / 1_000.0)} kHz"), style = MaterialTheme.typography.bodySmall)
+                            Text(audioDb?.let { UiText.get(context, "Уровень сигнала: %.1f dBFS", "Signal level: %.1f dBFS").format(if (UiText.isRussian(context)) java.util.Locale("ru", "RU") else java.util.Locale.US, it) } ?: UiText.get(context, "Аудиоданные не записываются и не сохраняются."))
+                            Text(UiText.get(context, "Частота дискретизации: ${"%.1f".format(java.util.Locale("ru", "RU"), audioSampleRate / 1_000.0)} кГц", "Sample rate: ${"%.1f".format(java.util.Locale.US, audioSampleRate / 1_000.0)} kHz"), style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Спектр частот (80 Гц – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} кГц)", "Frequency spectrum (80 Hz – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} kHz)"), style = MaterialTheme.typography.labelLarge)
                             Text(UiText.get(context, "Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку."), style = MaterialTheme.typography.bodySmall)
                             SpectrumAnalyzer.bandLabels(audioSampleRate).zip(spectrum).forEach { (band, level) ->
@@ -347,7 +347,7 @@ private fun SentinelApp() {
                                             spectrum = sample.spectrumDbfs
                                         }
                                         } catch (e: Exception) {
-                                            if (e !is kotlinx.coroutines.CancellationException) audioStatus = UiText.get(context, "Ошибка аудио: ${e.message ?: "неизвестная ошибка"}", "Audio error: ${e.message ?: "unknown error"}")
+                                            if (e !is kotlinx.coroutines.CancellationException) audioStatus = UiText.get(context, "Не удалось выполнить аудиоизмерение.", "The audio measurement could not be completed.")
                                         } finally {
                                             captureJob = null
                                             if (audioStatus == UiText.get(context, "Микрофон активен — измерение в реальном времени")) audioStatus = UiText.get(context, "Измерение завершено")
@@ -361,7 +361,7 @@ private fun SentinelApp() {
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Cellular Security", style = MaterialTheme.typography.titleMedium)
+                            Text(UiText.get(context, "Безопасность сотовой сети", "Cellular security"), style = MaterialTheme.typography.titleMedium)
                             Text(cellStatus, style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Снимок доступных serving/neighbor cell metadata. Никакого сканирования диапазонов и сетевой передачи данных."), style = MaterialTheme.typography.bodySmall)
                             cellFindings.forEach { finding ->
@@ -369,9 +369,9 @@ private fun SentinelApp() {
                                 Text(finding.explanation, style = MaterialTheme.typography.bodySmall)
                             }
                             cellObservations.forEachIndexed { index, cell ->
-                                Text("${if (cell.registered) "Serving" else "Observed"} #${index + 1} · ${cell.technology}", style = MaterialTheme.typography.labelLarge)
+                                Text(UiText.get(context, "${if (cell.registered) "Обслуживающая" else "Обнаруженная"} #${index + 1} · ${cell.technology}", "${if (cell.registered) "Serving" else "Observed"} #${index + 1} · ${cell.technology}"), style = MaterialTheme.typography.labelLarge)
                                 Text(cell.identity, style = MaterialTheme.typography.bodySmall)
-                                Text(UiText.get(context, "Сигнал: ${cell.signalDbm} dBm · timestamp: ${cell.timestampNanos} ns", "Signal: ${cell.signalDbm} dBm · timestamp: ${cell.timestampNanos} ns"), style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "Сигнал: ${cell.signalDbm} dBm · время измерения: ${cell.timestampNanos} ns", "Signal: ${cell.signalDbm} dBm · timestamp: ${cell.timestampNanos} ns"), style = MaterialTheme.typography.bodySmall)
                             }
                             Button(onClick = {
                                 if (!cellGranted) {
@@ -414,8 +414,8 @@ private fun SentinelApp() {
                             openCellIdResult?.let { result ->
                                 if (result.latitude != null && result.longitude != null) {
                                     Text(UiText.get(context, "Координаты из базы: ${result.latitude}, ${result.longitude}", "Database coordinates: ${result.latitude}, ${result.longitude}"))
-                                    Text("Оценочный радиус: ${result.rangeMeters ?: UiText.get(context, "не указан")} м · наблюдений: ${result.samples ?: UiText.get(context, "неизвестно")}")
-                                    Text("Радиотехнология: ${result.radio ?: "не указана"} · ${if (result.fromCache) UiText.get(context, "кэш") else UiText.get(context, "сеть")}")
+                                    Text(UiText.get(context, "Оценочный радиус: ${result.rangeMeters ?: "не указан"} м · наблюдений: ${result.samples ?: "неизвестно"}", "Estimated range: ${result.rangeMeters ?: "not specified"} m · samples: ${result.samples ?: "unknown"}"))
+                                    Text(UiText.get(context, "Радиотехнология: ${result.radio ?: "не указана"} · ${if (result.fromCache) "кэш" else "сеть"}", "Radio technology: ${result.radio ?: "not specified"} · ${if (result.fromCache) "cache" else "network"}"))
                                 }
                             }
                             Button(onClick = {
@@ -447,7 +447,7 @@ private fun SentinelApp() {
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Privacy Inspector", style = MaterialTheme.typography.titleMedium)
+                            Text(UiText.get(context, "Проверка приватности", "Privacy inspector"), style = MaterialTheme.typography.titleMedium)
                             Text(UiText.get(context, "Разрешения самого Sentinel"), style = MaterialTheme.typography.labelLarge)
                             PrivacyInspector.snapshot(context).forEach { entry ->
                                 val state = when {
@@ -476,7 +476,7 @@ private fun SentinelApp() {
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Event Journal", style = MaterialTheme.typography.titleMedium)
+                            Text(UiText.get(context, "Журнал событий", "Event journal"), style = MaterialTheme.typography.titleMedium)
                             Text(journalStatus, style = MaterialTheme.typography.bodySmall)
                             if (journalEvents.isEmpty()) {
                                 Text(UiText.get(context, "Пока нет записей."), style = MaterialTheme.typography.bodySmall)

@@ -8,13 +8,6 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 
-/**
- * Append-only local event journal backed by the Android Keystore AES-GCM vault.
- *
- * Never pass raw audio, credentials, precise location, or subscriber identifiers
- * to this logger. The legacy plaintext file is removed only after an encrypted
- * copy has been written, read back, and verified.
- */
 class EventLogger(context: Context) {
     private val vault = EncryptedVaultStore(context.applicationContext)
     private val legacyFile = File(context.filesDir, LEGACY_FILE)
@@ -36,7 +29,7 @@ class EventLogger(context: Context) {
         removeLegacyAfterVerification()
     }
 
-    /** Returns a bounded snapshot; no plaintext journal file is exposed. */
+    
     @Throws(Exception::class)
     fun snapshot(): List<Event> = synchronized(LOCK) {
         loadEvents().toList()
@@ -47,7 +40,6 @@ class EventLogger(context: Context) {
         if (encrypted != null) {
             try {
                 val events = decode(encrypted)
-                // A previous process may have been interrupted after vault write.
                 removeLegacyAfterVerification()
                 return events
             } finally {
