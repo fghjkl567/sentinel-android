@@ -11,9 +11,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
-import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -129,13 +127,7 @@ class VaultKeyManager(context: Context) {
     }
 
     private fun deriveWrappingKey(pin: CharArray, salt: ByteArray, createPepper: Boolean): ByteArray {
-        val spec = PBEKeySpec(pin, salt, PBKDF2_ITERATIONS, DERIVED_BITS)
-        val derived = try {
-            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                .generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-        }
+        val derived = Pbkdf2HmacSha256.derive(pin, salt, PBKDF2_ITERATIONS, DERIVED_BITS / 8)
         return try {
             val mac = Mac.getInstance("HmacSHA256")
             mac.init(if (createPepper) getOrCreatePepper() else getExistingPepper())

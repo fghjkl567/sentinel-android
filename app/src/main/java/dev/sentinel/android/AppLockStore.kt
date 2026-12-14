@@ -9,8 +9,6 @@ import java.security.SecureRandom
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
 
 class AppLockStore(context: Context) {
     private val prefs = context.getSharedPreferences("sentinel_lock", Context.MODE_PRIVATE)
@@ -127,13 +125,7 @@ class AppLockStore(context: Context) {
     }
 
     private fun deriveVerifier(pin: CharArray, salt: ByteArray): ByteArray {
-        val spec = PBEKeySpec(pin, salt, PBKDF2_ITERATIONS, DERIVED_BITS)
-        val derived = try {
-            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                .generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-        }
+        val derived = Pbkdf2HmacSha256.derive(pin, salt, PBKDF2_ITERATIONS, DERIVED_BITS / 8)
         return try {
             val mac = Mac.getInstance("HmacSHA256")
             mac.init(getOrCreateHmacKey())
