@@ -23,14 +23,17 @@ class EncryptedVaultStoreTest {
     private lateinit var context: Context
     private lateinit var store: EncryptedVaultStore
     private lateinit var vaultFile: File
+    private lateinit var destructionMarker: File
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         store = EncryptedVaultStore(context)
         vaultFile = File(context.noBackupFilesDir, "sentinel-vault.bin")
+        destructionMarker = File(context.noBackupFilesDir, "sentinel-vault-destroyed")
         store.destroy()
         vaultFile.delete()
+        destructionMarker.delete()
     }
 
     private fun ByteArray.containsSequence(sequence: ByteArray): Boolean =
@@ -41,6 +44,7 @@ class EncryptedVaultStoreTest {
     @After
     fun tearDown() {
         store.destroy()
+        destructionMarker.delete()
     }
 
     @Test
@@ -120,6 +124,17 @@ class EncryptedVaultStoreTest {
         envelope.fill(0)
 
         assertThrows(IOException::class.java) { store.read() }
+    }
+
+    @Test
+    fun permanentDestructionMarkerBlocksDirectVaultAccess() {
+        store.write("before".toByteArray(Charsets.UTF_8))
+        destructionMarker.writeText("SENTINEL_DESTROYED_V1", Charsets.US_ASCII)
+
+        assertThrows(GeneralSecurityException::class.java) {
+            store.write("after".toByteArray(Charsets.UTF_8))
+        }
+        assertThrows(GeneralSecurityException::class.java) { store.read() }
     }
 
     @Test

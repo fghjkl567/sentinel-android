@@ -19,9 +19,11 @@ import javax.crypto.spec.GCMParameterSpec
 
 class EncryptedVaultStore(context: Context) {
     private val atomicFile = AtomicFile(File(context.noBackupFilesDir, VAULT_FILE))
+    private val destructionMarker = File(context.noBackupFilesDir, DESTROYED_MARKER)
 
     @Throws(GeneralSecurityException::class, IOException::class)
     fun write(plaintext: ByteArray) {
+        ensureAvailable()
         require(plaintext.size <= MAX_PLAINTEXT_BYTES) { "Vault payload is too large" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
@@ -64,6 +66,7 @@ class EncryptedVaultStore(context: Context) {
 
     @Throws(GeneralSecurityException::class, IOException::class)
     fun read(): ByteArray? {
+        ensureAvailable()
         if (!atomicFile.baseFile.exists()) return null
         val envelope = atomicFile.openRead().use { input ->
             val output = WipingByteArrayOutputStream()
@@ -131,6 +134,12 @@ class EncryptedVaultStore(context: Context) {
 
     fun containsCiphertext(): Boolean = atomicFile.baseFile.exists()
 
+    private fun ensureAvailable() {
+        if (destructionMarker.exists()) {
+            throw GeneralSecurityException("Vault is permanently disabled on this installation")
+        }
+    }
+
     private fun getOrCreateKey(): SecretKey {
         val existing = getKeyOrNull()
         if (existing != null) return existing
@@ -171,6 +180,7 @@ class EncryptedVaultStore(context: Context) {
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
         private const val KEY_ALIAS = "sentinel_vault_aes_gcm_v1"
         private const val VAULT_FILE = "sentinel-vault.bin"
+        private const val DESTROYED_MARKER = "sentinel-vault-destroyed"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val FORMAT_VERSION = 1
         private const val GCM_NONCE_BYTES = 12
