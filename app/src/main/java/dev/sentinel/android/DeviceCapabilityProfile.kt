@@ -9,7 +9,6 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import java.security.KeyStore
 
-/** Local, non-invasive device capability snapshot. Audio stream probes are not mic calibration. */
 data class DeviceCapabilityProfile(
     val androidVersion: String,
     val apiLevel: Int,

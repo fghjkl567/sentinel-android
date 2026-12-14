@@ -16,7 +16,6 @@ import kotlinx.coroutines.withContext
 import kotlin.math.log10
 import kotlin.math.sqrt
 
-/** Explicit foreground-only microphone measurement. Samples are discarded in memory. */
 object AudioDiagnostics {
     data class Sample(
         val rms: Double,

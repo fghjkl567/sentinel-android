@@ -12,13 +12,6 @@ import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-/**
- * Local app-lock verifier. The PIN is never persisted.
- *
- * PBKDF2 slows offline guessing; the derived value is additionally keyed with
- * a non-exportable Android Keystore HMAC key. This is an app gate, not a
- * substitute for Android's device lock or a complete encrypted-vault design.
- */
 class AppLockStore(context: Context) {
     private val prefs = context.getSharedPreferences("sentinel_lock", Context.MODE_PRIVATE)
     private val random = SecureRandom()
@@ -29,7 +22,7 @@ class AppLockStore(context: Context) {
     val stopMicOnBackground: Boolean get() = prefs.getBoolean(KEY_STOP_MIC, true)
     val backgroundedAtMs: Long get() = prefs.getLong(KEY_BACKGROUND_AT, 0L)
 
-    /** A fresh process starts locked unless auto-lock is disabled or the grace period remains. */
+    
     val shouldLockOnLaunch: Boolean
         get() {
             if (!isEnabled || !autoLockEnabled) return false
