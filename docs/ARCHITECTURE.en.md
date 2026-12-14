@@ -88,11 +88,29 @@ Show the actually negotiated cipher only when an explicit value is supplied by a
 
 UMTS, LTE and 5G use different security mechanisms and must not be labelled as A5. Sentinel does not intercept radio traffic, collect other subscribers' identifiers, force network downgrades or perform active network attacks. Risk indicators remain explainable heuristics, not proof of an IMSI catcher.
 
+### Emergency protection and restricted access
+
+The access model distinguishes ordinary lock, primary PIN, guest PIN and Duress PIN. If implemented, the guest PIN opens a restricted projection of explicitly allowlisted data; it must not create a full duplicate vault. Emergency Lock only ends the session and clears sensitive UI state without destroying keys.
+
+Duress PIN is a separate irreversible flow. After confirmed activation, the app must first revoke/destroy the key protecting the vault DEK, verify that decryption is no longer possible, and only then perform best-effort ciphertext and temporary-file cleanup. PIN-bound protection uses a random DEK wrapped by a PIN-derived key (KDF) and additionally protected by an Android Keystore-held secret; a short PIN is never used directly as an AES key. Migration from the current format must be crash-safe: the old key must remain available until the new format is written and verified.
+
+Emergency-contact notification is opt-in only. Recipients and message are configured in advance; delivery state and offline failure must be handled explicitly. Delivery, stealth or operation after device shutdown cannot be guaranteed. Sentinel does not promise to wipe Android, other apps' data or physically overwrite NAND flash.
+
+### Storage constraints
+
+Storage limits apply across every subsystem, not only the vault:
+- journals, caches and observation history have hard bounds and cleanup policies;
+- the acoustic waterfall stays in a bounded in-memory ring buffer; persistent snapshots are created only on request;
+- maps and offline assets use quotas and eviction rules;
+- imported media should use Storage Access Framework references where possible instead of copying files into Sentinel;
+- guest access must not duplicate the complete dataset;
+- exports and copies outside Sentinel's app container are included in the threat model.
+
 ### Event journal and vault
 
 `EventLogger` stores bounded event history in `EncryptedVaultStore`. The vault uses AES-256-GCM and a non-exportable Android Keystore key. Legacy plaintext data is deleted only after the encrypted copy has been written and read back successfully. The journal stores event summaries, not raw audio or full cell observations.
 
-The PIN gate and vault key are separate. Unlocking the UI does not derive or unlock the vault key. Duress Mode is not implemented.
+The PIN gate and vault key are currently separate. Unlocking the UI does not derive or unlock the vault key. PIN-bound key wrapping, guest PIN and Duress Mode are not implemented.
 
 ## Platform baseline
 

@@ -99,14 +99,33 @@
 - [ ] Add explicit disable/change PIN flow
 - [x] Add standalone AES-256-GCM vault storage primitive backed by a dedicated Android Keystore key (not yet wired to event history or UI)
 - [x] Integrate EventLogger with authenticated AES-256-GCM vault; migrate legacy plaintext log only after read-back verification
-- [ ] Implement optional Duress PIN and cryptographic erasure
+- [ ] Implement a distinct Duress PIN with an irreversible, explicitly documented emergency flow; never activate destructive behavior during setup or verification
+- [ ] Bind the primary PIN to vault access using a random data-encryption key (DEK), a PIN-derived wrapping key and a Keystore-held pepper; never derive the vault AES key directly from a short PIN
+- [ ] Add Duress handling that revokes/destroys the wrapped vault key first, verifies the vault is no longer decryptable, then performs best-effort ciphertext/file cleanup
+- [ ] Add optional emergency-contact notification with explicit opt-in, preconfigured recipients/message, delivery-state reporting and a clear offline/failure path; do not promise silent or guaranteed delivery
+- [ ] Add a guest PIN as a restricted view over explicitly allowlisted data, not a duplicate full vault or a second copy of all app data
+- [ ] Add a non-destructive Emergency Lock distinct from Duress; it clears sensitive UI/session state without deleting keys or history
+- [ ] Define recovery, re-enrollment and accidental-trigger safeguards; after confirmed Duress activation, ordinary unlock must not restore destroyed data
+- [ ] Test process death, interrupted erasure, Keystore key invalidation, storage-full conditions, notification failure and repeated activation
 - [x] Add Android instrumentation tests for vault round-trip, tamper detection, key revocation and event-journal migration (emulator CI currently blocked by hosted emulator startup; runtime tests still need a working device/emulator run)
 - [ ] Verify data backup/restore exclusions
+
+## 0.45 — emergency security and storage discipline
+- [ ] Treat storage as a device-wide constrained resource: every cache, journal, snapshot, map/offline asset and imported-media workflow must have a documented bound and cleanup policy
+- [ ] Keep rolling acoustic history in memory with a fixed frame limit; persist only user-requested compact snapshots
+- [ ] Enforce bounded event-journal size/retention and expose a user-controlled cleanup action
+- [ ] Do not duplicate imported media or create full duplicate vaults for guest/decoy access; use Storage Access Framework references where possible
+- [ ] Apply explicit quotas and eviction rules to caches and optional offline assets; never silently consume unbounded storage
+- [ ] Do not claim secure physical overwrite on NAND flash; use cryptographic erasure of per-vault keys as the primary emergency data-destruction mechanism
+- [ ] Keep exported files, Android backups, screenshots, notification previews and copies outside Sentinel's vault in the threat model
+- [ ] Document that Android apps cannot wipe the entire device or other apps' data without separate system-level authority; Sentinel must never imply otherwise
 
 ## Security notes
 - The current PIN gate protects entry to the app. Event history is encrypted with a dedicated Android Keystore AES-GCM key, but the PIN is not yet cryptographically bound to vault access and does not itself unlock/decrypt the vault.
 - The PIN verifier is locally stored as a salted PBKDF2 result additionally keyed with a non-exportable Android Keystore HMAC key. This reduces offline guessing exposure but is not a substitute for a full vault encryption design.
-- Do not enable Duress Mode until the encrypted vault and key-revocation flow are implemented and device-tested. Event-journal encryption is implemented, but Duress Mode itself is not implemented.
+- Do not enable Duress Mode until PIN-bound key wrapping, crash-safe migration, key-revocation flow and emergency behavior are implemented and device-tested. Event-journal encryption is implemented, but Duress Mode itself is not implemented.
+- Duress Mode must not promise full-device wipe or reliable NAND overwrite. The supported target is cryptographic erasure of Sentinel-controlled data, followed by best-effort file cleanup.
+- Guest access, if implemented, is a restricted projection of explicitly permitted data; it must not require a second full data store. Storage limits apply across all features, not only the vault.
 - The CI workflow has passed at least one completed run. Debug APKs are uploaded as short-lived CI artifacts; this is not a signed production release.
 
 ## Cross-platform compatibility

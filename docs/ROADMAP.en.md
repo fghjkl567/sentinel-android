@@ -99,14 +99,33 @@
 - [ ] Explicit disable/change PIN flow
 - [x] Standalone AES-256-GCM vault primitive with dedicated Android Keystore key
 - [x] EventLogger integrated with authenticated AES-GCM vault; legacy migration requires read-back verification
-- [ ] Duress PIN and cryptographic erasure
+- [ ] Implement a distinct Duress PIN with an irreversible, clearly documented emergency flow; destructive behavior must never run during setup or verification
+- [ ] Bind the primary PIN to vault access using a random data-encryption key (DEK), a PIN-derived wrapping key and a Keystore-held pepper; never derive the vault AES key directly from a short PIN
+- [ ] Revoke/destroy the wrapped vault key first, verify the vault is no longer decryptable, then perform best-effort ciphertext/file cleanup
+- [ ] Add optional emergency-contact notification with explicit opt-in, preconfigured recipients/message, delivery-state reporting and a clear offline/failure path; do not promise silent or guaranteed delivery
+- [ ] Add a guest PIN as a restricted view over explicitly allowlisted data, not a duplicate full vault or second copy of app data
+- [ ] Add a non-destructive Emergency Lock distinct from Duress; clear sensitive UI/session state without deleting keys or history
+- [ ] Define recovery, re-enrollment and accidental-trigger safeguards; confirmed Duress activation must not be reversible through ordinary unlock
+- [ ] Test process death, interrupted erasure, Keystore invalidation, storage-full conditions, notification failure and repeated activation
 - [x] Android instrumentation tests authored for vault round-trip, tamper detection, key revocation and journal migration; runtime execution on a working emulator/device remains to be confirmed
 - [ ] Verify backup/restore exclusions
+
+## 0.45 — emergency security and storage discipline
+- [ ] Treat device storage as constrained everywhere: every cache, journal, snapshot, map/offline asset and imported-media workflow needs a documented bound and cleanup policy
+- [ ] Keep rolling acoustic history in memory with a fixed frame limit; persist only user-requested compact snapshots
+- [ ] Bound event-journal size/retention and provide user-controlled cleanup
+- [ ] Do not duplicate imported media or create full duplicate vaults for guest/decoy access; use Storage Access Framework references where possible
+- [ ] Apply explicit quotas and eviction rules to caches and optional offline assets; never consume unbounded storage silently
+- [ ] Do not claim secure physical overwrite on NAND flash; cryptographic erasure of per-vault keys is the primary emergency destruction mechanism
+- [ ] Include exports, Android backups, screenshots, notification previews and copies outside Sentinel's vault in the threat model
+- [ ] Document that ordinary Android apps cannot wipe the whole device or other apps' data without separate system authority
 
 ## Security notes
 - The PIN gate protects entry to the app. Event history is encrypted with a dedicated Android Keystore AES-GCM key, but PIN is not cryptographically bound to vault access and does not unlock/decrypt the vault.
 - The PIN verifier is a salted PBKDF2 result additionally keyed with a non-exportable Android Keystore HMAC key. This is not a substitute for vault encryption.
-- Do not enable Duress Mode until vault and key-revocation flow are implemented and device-tested. Journal encryption is implemented; Duress Mode is not.
+- Do not enable Duress Mode until PIN-bound key wrapping, crash-safe migration, key revocation and emergency behavior are implemented and device-tested. Journal encryption is implemented; Duress Mode is not.
+- Duress Mode must not promise a full-device wipe or reliable NAND overwrite. Its supported target is cryptographic erasure of Sentinel-controlled data followed by best-effort file cleanup.
+- Guest access, if implemented, is a restricted projection of explicitly allowed data; it must not require a second full data store. Storage constraints apply across all features, not only the vault.
 - At least one completed CI run has passed. Debug APKs are temporary CI artifacts, not signed production releases.
 
 ## Cross-platform compatibility
