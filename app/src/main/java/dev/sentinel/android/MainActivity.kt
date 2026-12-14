@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.KeyboardOptions
@@ -40,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.text.input.KeyboardType
@@ -559,7 +559,7 @@ private fun SentinelApp() {
 private fun SpectrumBars(values: List<Double>) {
     val barColor = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    Canvas(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).then(Modifier)) {
+    Canvas(modifier = Modifier.fillMaxWidth().height(104.dp).padding(vertical = 8.dp)) {
         if (values.isEmpty()) return@Canvas
         drawRect(color = trackColor, size = size)
         val gap = size.width * 0.012f
