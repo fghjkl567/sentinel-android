@@ -87,8 +87,8 @@ class AppLockStore(context: Context) {
             pin.fill('\u0000')
             return VerifyResult.RateLimited(nextAllowed - now)
         }
-        val salt = prefs.getString(KEY_SALT, null)?.hexToBytes()
-        val expected = prefs.getString(KEY_VERIFIER, null)?.hexToBytes()
+        val salt = prefs.getString(KEY_SALT, null)?.hexToBytes(SALT_BYTES)
+        val expected = prefs.getString(KEY_VERIFIER, null)?.hexToBytes(DERIVED_BITS / 8)
         if (salt == null || expected == null ||
             salt.size != SALT_BYTES || expected.size != DERIVED_BITS / 8
         ) {
@@ -164,8 +164,8 @@ class AppLockStore(context: Context) {
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
-    private fun String.hexToBytes(): ByteArray? = runCatching {
-        require(length % 2 == 0)
+    private fun String.hexToBytes(maxBytes: Int): ByteArray? = runCatching {
+        require(length % 2 == 0 && length <= maxBytes * 2)
         chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     }.getOrNull()
 
