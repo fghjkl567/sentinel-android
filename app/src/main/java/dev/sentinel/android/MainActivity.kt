@@ -95,6 +95,7 @@ private fun SentinelApp() {
     var journalStatus by remember { mutableStateOf(UiText.get(context, "Зашифрованный локальный журнал")) }
 
     fun recordEvent(category: String, message: String) {
+        if (!unlocked) return
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -102,6 +103,7 @@ private fun SentinelApp() {
                     eventLogger.snapshot()
                 }
             }
+            if (!unlocked) return@launch
             result.onSuccess {
                 journalEvents = it
                 journalStatus = UiText.get(context, "Запись сохранена в зашифрованном журнале")
@@ -111,8 +113,13 @@ private fun SentinelApp() {
         }
     }
 
-    LaunchedEffect(eventLogger) {
+    LaunchedEffect(eventLogger, unlocked) {
+        if (!unlocked) {
+            journalEvents = emptyList()
+            return@LaunchedEffect
+        }
         val result = withContext(Dispatchers.IO) { runCatching { eventLogger.snapshot() } }
+        if (!unlocked) return@LaunchedEffect
         result.onSuccess { journalEvents = it }
             .onFailure { journalStatus = UiText.get(context, "Зашифрованный журнал сейчас недоступен.", "The encrypted journal is currently unavailable.") }
     }
