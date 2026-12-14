@@ -63,6 +63,34 @@ class AppLockStoreTest {
     }
 
     @Test
+    fun malformedStoredSaltFailsClosed() {
+        assertTrue(store.configure("123456".toCharArray()))
+        context.getSharedPreferences("sentinel_lock", Context.MODE_PRIVATE)
+            .edit()
+            .putString("salt", "00")
+            .commit()
+
+        assertEquals(
+            AppLockStore.VerifyResult.StorageError,
+            store.verify("123456".toCharArray())
+        )
+    }
+
+    @Test
+    fun malformedStoredVerifierFailsClosed() {
+        assertTrue(store.configure("123456".toCharArray()))
+        context.getSharedPreferences("sentinel_lock", Context.MODE_PRIVATE)
+            .edit()
+            .putString("verifier", "00")
+            .commit()
+
+        assertEquals(
+            AppLockStore.VerifyResult.StorageError,
+            store.verify("123456".toCharArray())
+        )
+    }
+
+    @Test
     fun successfulVerificationResetsFailureCounter() {
         assertTrue(store.configure("123456".toCharArray()))
         repeat(2) {
