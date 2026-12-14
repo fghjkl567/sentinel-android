@@ -101,6 +101,10 @@
 - [x] EventLogger integrated with authenticated AES-GCM vault; legacy migration requires read-back verification
 - [ ] Implement a distinct Duress PIN with an irreversible, clearly documented emergency flow; destructive behavior must never run during setup or verification
 - [ ] Bind the primary PIN to vault access using a random data-encryption key (DEK), a PIN-derived wrapping key and a Keystore-held pepper; never derive the vault AES key directly from a short PIN
+- [ ] Test every migration interruption point: before/after temporary ciphertext write, wrapped-key write, manifest switch and old-key deletion; recovery must select one complete format and never silently discard the only decryptable copy
+- [ ] Test wrong PIN, corrupted wrapper, missing Keystore pepper, tampered ciphertext, process restart and device reboot; every failure must remain fail-closed
+- [ ] Keep the unwrapped DEK only in a short-lived in-memory session; clear session references on Emergency Lock, auto-lock, background timeout and app exit
+
 - [ ] Revoke/destroy the wrapped vault key first, verify the vault is no longer decryptable, then perform best-effort ciphertext/file cleanup
 - [ ] Add optional emergency-contact notification with explicit opt-in, preconfigured recipients/message, delivery-state reporting and a clear offline/failure path; do not promise silent or guaranteed delivery
 - [ ] Add a guest PIN as a restricted view over explicitly allowlisted data, not a duplicate full vault or second copy of app data
