@@ -46,6 +46,9 @@ jobs:
     # The hosted ubuntu-latest image currently fails to bring up the Android emulator.
     # Pin this job to the stable 24.04 runner until the newer image is reliable.
     runs-on: ubuntu-24.04
+    env:
+      # Android Emulator 37 disables software CPU emulation unless explicitly opted in.
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
