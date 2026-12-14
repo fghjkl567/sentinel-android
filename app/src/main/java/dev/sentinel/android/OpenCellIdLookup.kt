@@ -9,10 +9,7 @@ import org.json.JSONObject
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
-/**
- * Explicit OpenCellID lookup. API keys are accepted only for this call and
- * are never persisted or logged. Cell identifiers are sent to OpenCellID.
- */
+
 object OpenCellIdLookup {
     data class Result(
         val latitude: Double?,
@@ -81,8 +78,7 @@ object OpenCellIdLookup {
                 val json = runCatching { JSONObject(body) }.getOrNull()
                     ?: return@withContext unavailable(UiText.get(context, "OpenCellID вернул ответ в неизвестном формате.", "OpenCellID returned an unrecognized response format."))
                 if (!json.has("lat") || !json.has("lon")) {
-                    val detail = json.optString("message").takeIf { it.isNotBlank() }
-                    return@withContext unavailable(detail ?: UiText.get(context, "Сота не найдена в базе OpenCellID.", "Cell was not found in the OpenCellID database."))
+                    return@withContext unavailable(UiText.get(context, "Сота не найдена в базе OpenCellID.", "Cell was not found in the OpenCellID database."))
                 }
 
                 val latitude = json.optDouble("lat", Double.NaN)

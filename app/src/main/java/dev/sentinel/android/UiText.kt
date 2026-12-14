@@ -95,7 +95,19 @@ object UiText {
         "Настройки разрешений Sentinel" to "Sentinel permission settings",
         "Пока нет записей." to "No events yet.",
         "История хранится локально в AES-GCM vault. Сырые аудиоданные, PIN, API-ключи и идентификаторы сот в журнал не записываются." to "History is stored locally in an AES-GCM vault. Raw audio, PINs, API keys and cell identifiers are not written to the journal.",
-        "Ограничение: измерение показывает сигнал с доступного аудиовхода. Оно не доказывает прослушивание и не может надёжно выявить физическую переделку динамика." to "Limitation: the measurement shows the signal from the available audio input. It does not prove eavesdropping or reliably detect a physical loudspeaker modification."
+        "Ограничение: измерение показывает сигнал с доступного аудиовхода. Оно не доказывает прослушивание и не может надёжно выявить физическую переделку динамика." to "Limitation: the measurement shows the signal from the available audio input. It does not prove eavesdropping or reliably detect a physical loudspeaker modification.",
+        "Профиль возможностей устройства" to "Device capability profile",
+        "Акустическая диагностика" to "Acoustic diagnostics",
+        "Безопасность сотовой сети" to "Cellular security",
+        "Проверка приватности" to "Privacy inspector",
+        "Журнал событий" to "Event journal",
+        "Не удалось сохранить событие в журнал." to "Could not save the event to the journal.",
+        "Зашифрованный журнал сейчас недоступен." to "The encrypted journal is currently unavailable.",
+        "Не удалось выполнить аудиоизмерение." to "The audio measurement could not be completed.",
+        "Обслуживающая" to "Serving",
+        "Обнаруженная" to "Observed",
+        "Обслуживающая #1" to "Serving #1",
+        "Обнаруженная #1" to "Observed #1"
     )
 
     fun get(context: Context, russian: String): String {

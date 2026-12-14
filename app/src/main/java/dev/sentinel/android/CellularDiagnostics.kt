@@ -19,10 +19,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Read-only snapshot of cell metadata exposed by Android for this device.
- * No network scan is started and no data is transmitted or persisted.
- */
+
 object CellularDiagnostics {
     data class CellObservation(
         val technology: String,
@@ -163,13 +160,13 @@ object CellularDiagnostics {
     private fun gsmArfcn(cell: android.telephony.CellIdentityGsm): String = cell.arfcn.toString()
 
     private fun gsmArfcnCompat(cell: android.telephony.CellIdentityGsm): String =
-        if (Build.VERSION.SDK_INT >= 24) gsmArfcn(cell) else "недоступен на API 23"
+        if (Build.VERSION.SDK_INT >= 24) gsmArfcn(cell) else "N/A (API 23)"
 
     @androidx.annotation.RequiresApi(24)
     private fun lteEarfcn(cell: android.telephony.CellIdentityLte): String = cell.earfcn.toString()
 
     private fun lteEarfcnCompat(cell: android.telephony.CellIdentityLte): String =
-        if (Build.VERSION.SDK_INT >= 24) lteEarfcn(cell) else "недоступен на API 23"
+        if (Build.VERSION.SDK_INT >= 24) lteEarfcn(cell) else "N/A (API 23)"
 
     @Suppress("DEPRECATION")
     private fun legacyOperatorCodes(mcc: Int, mnc: Int): Pair<String?, String?> =
