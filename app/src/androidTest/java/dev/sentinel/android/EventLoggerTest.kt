@@ -1,0 +1,72 @@
+package dev.sentinel.android
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+@RunWith(AndroidJUnit4::class)
+class EventLoggerTest {
+    private lateinit var context: Context
+    private lateinit var logger: EventLogger
+    private lateinit var legacyFile: File
+    private lateinit var vaultFile: File
+    private lateinit var vault: EncryptedVaultStore
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        logger = EventLogger(context)
+        legacyFile = File(context.filesDir, "sentinel-events.log")
+        vaultFile = File(context.noBackupFilesDir, "sentinel-vault.bin")
+        vault = EncryptedVaultStore(context)
+        vault.destroy()
+        legacyFile.delete()
+        vaultFile.delete()
+    }
+
+    @After
+    fun tearDown() {
+        legacyFile.delete()
+        vault.destroy()
+    }
+
+    @Test
+    fun appendPersistsEncryptedJournalAndSnapshot() {
+        logger.append("CELL", "Serving cell changed")
+
+        val events = logger.snapshot()
+        assertEquals(1, events.size)
+        assertEquals("CELL", events.single().category)
+        assertEquals("Serving cell changed", events.single().message)
+        assertTrue(vault.containsCiphertext())
+        assertFalse(String(vaultFile.readBytes(), Charsets.ISO_8859_1).contains("Serving cell changed"))
+        assertFalse(legacyFile.exists())
+    }
+
+    @Test
+    fun migratesLegacyPlaintextOnlyAfterVaultVerification() {
+        legacyFile.writeText(
+            "1730000000000 [AUDIO] Measurement started\n" +
+                "1730000001000 [CELL] Serving cell changed\n",
+            Charsets.UTF_8
+        )
+
+        val events = logger.snapshot()
+
+        assertEquals(2, events.size)
+        assertEquals(1_730_000_000_000L, events[0].timestampMs)
+        assertEquals("AUDIO", events[0].category)
+        assertEquals("Serving cell changed", events[1].message)
+        assertTrue(vault.containsCiphertext())
+        assertFalse(legacyFile.exists())
+        assertFalse(String(vaultFile.readBytes(), Charsets.ISO_8859_1).contains("Serving cell changed"))
+    }
+}
