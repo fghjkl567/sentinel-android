@@ -417,6 +417,29 @@ private fun SentinelApp() {
                             Text(UiText.get(context, "Безопасность сотовой сети", "Cellular security"), style = MaterialTheme.typography.titleMedium)
                             Text(cellStatus, style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Снимок доступных serving/neighbor cell metadata. Никакого сканирования диапазонов и сетевой передачи данных."), style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Согласованный алгоритм шифрования", "Negotiated air-interface cipher"), style = MaterialTheme.typography.titleSmall)
+                            val cipherAssessment = remember(cellObservations) { CellularCipherAssessment.unknown() }
+                            val cipherStatus = when (cipherAssessment.status) {
+                                CellularCipherAssessment.Status.UNKNOWN -> UiText.get(context, "Неизвестно — Android не предоставляет эти данные", "Unknown — Android does not expose this data")
+                                CellularCipherAssessment.Status.UNENCRYPTED -> UiText.get(context, "Радиоканал GSM не зашифрован (A5/0)", "GSM radio link is not ciphered (A5/0)")
+                                CellularCipherAssessment.Status.WEAK_LEGACY -> UiText.get(context, "Слабый устаревший алгоритм", "Weak legacy cipher")
+                                CellularCipherAssessment.Status.LEGACY_CIPHER -> UiText.get(context, "Алгоритм GSM активен", "GSM cipher reported active")
+                                CellularCipherAssessment.Status.UNRECOGNIZED -> UiText.get(context, "Неизвестный или несогласованный алгоритм", "Unrecognized or inconsistent algorithm")
+                            }
+                            Text(cipherStatus, style = MaterialTheme.typography.bodyMedium)
+                            Text(cipherAssessment.algorithm ?: "", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                UiText.get(context,
+                                    "Проверка появится только при наличии подтверждённого источника модема. Регистрация в 2G, уровень сигнала и Cell ID не позволяют определить A5.",
+                                    "A cipher result is shown only when a trusted modem source provides it. 2G registration, signal strength and Cell ID cannot identify A5."),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                UiText.get(context,
+                                    "Справка GSM: A5/0 — без шифрования; A5/1 и A5/2 — устаревшие и слабые; A5/3 (KASUMI) и A5/4 — варианты с шифрованием. Это справка, а не результат измерения.",
+                                    "GSM reference: A5/0 — no ciphering; A5/1 and A5/2 — obsolete and weak; A5/3 (KASUMI) and A5/4 — ciphering variants. This is reference information, not a live measurement."),
+                                style = MaterialTheme.typography.bodySmall
+                            )
                             cellFindings.forEach { finding ->
                                 val severity = when (finding.severity) {
                                     CellularRiskAnalyzer.Severity.INFO -> UiText.get(context, "Информация", "Info")
