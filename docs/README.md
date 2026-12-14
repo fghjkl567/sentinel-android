@@ -28,7 +28,7 @@
 | Запустить сборку или тесты | [Разработка и проверка](DEVELOPMENT.md) |
 | Разобраться в слоях приложения | [Архитектура](ARCHITECTURE.md) |
 | Проверить сетевые и permission-потоки | [Приватность](PRIVACY.md) |
-| Оценить ограничения обнаружения IMSI-catcher | [Сотовая диагностика](CELLULAR_SECURITY_DESIGN.md) |
+| Оценить ограничения обнаружения IMSI-catcher | [Сотовая диагностика](CELLULAR_SECURITY_DESIGN.ru.md) |
 | Посмотреть готовность функций | [Roadmap](ROADMAP.md) |
 | Подписать production-сборку | [Сборка релиза](RELEASING.ru.md) |
 

@@ -30,9 +30,9 @@ data class DeviceCapabilityProfile(
             }
             val keystoreAvailable = runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }.isSuccess
             return DeviceCapabilityProfile(
-                androidVersion = Build.VERSION.RELEASE ?: "unknown",
+                androidVersion = Build.VERSION.RELEASE ?: "—",
                 apiLevel = Build.VERSION.SDK_INT,
-                deviceName = listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }.distinct().joinToString(" ").ifBlank { "unknown" },
+                deviceName = listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }.distinct().joinToString(" ").ifBlank { "—" },
                 hasTelephony = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY),
                 hasMicrophone = pm.hasSystemFeature(PackageManager.FEATURE_MICROPHONE),
                 microphonePermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,

@@ -26,15 +26,16 @@ class EncryptedVaultStore(context: Context) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val iv = cipher.iv
-        require(iv.size == GCM_NONCE_BYTES) { "Unexpected AES-GCM nonce size" }
         val aad = authenticatedHeader()
         var encrypted: ByteArray? = null
         var envelope: ByteArray? = null
         var stream: java.io.FileOutputStream? = null
         try {
+            require(iv.size == GCM_NONCE_BYTES) { "Unexpected AES-GCM nonce size" }
             cipher.updateAAD(aad)
             encrypted = cipher.doFinal(plaintext)
-            envelope = ByteArrayOutputStream(HEADER_BYTES + iv.size + encrypted.size).use { bytes ->
+            val bytes = WipingByteArrayOutputStream(HEADER_BYTES + iv.size + encrypted.size)
+            try {
                 DataOutputStream(bytes).use { output ->
                     output.write(aad)
                     output.writeByte(iv.size)
@@ -42,7 +43,9 @@ class EncryptedVaultStore(context: Context) {
                     output.writeInt(encrypted.size)
                     output.write(encrypted)
                 }
-                bytes.toByteArray()
+                envelope = bytes.toByteArray()
+            } finally {
+                bytes.wipe()
             }
             stream = atomicFile.startWrite()
             stream.write(envelope)
@@ -63,7 +66,7 @@ class EncryptedVaultStore(context: Context) {
     fun read(): ByteArray? {
         if (!atomicFile.baseFile.exists()) return null
         val envelope = atomicFile.openRead().use { input ->
-            val output = ByteArrayOutputStream()
+            val output = WipingByteArrayOutputStream()
             val buffer = ByteArray(8_192)
             var total = 0
             try {
@@ -77,6 +80,7 @@ class EncryptedVaultStore(context: Context) {
                 output.toByteArray()
             } finally {
                 buffer.fill(0)
+                output.wipe()
             }
         }
 
@@ -155,6 +159,13 @@ class EncryptedVaultStore(context: Context) {
 
     private fun authenticatedHeader(): ByteArray =
         byteArrayOf(MAGIC[0], MAGIC[1], MAGIC[2], MAGIC[3], FORMAT_VERSION.toByte())
+
+    private class WipingByteArrayOutputStream(initialSize: Int = 32) : ByteArrayOutputStream(initialSize) {
+        fun wipe() {
+            buf.fill(0)
+            reset()
+        }
+    }
 
     companion object {
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
