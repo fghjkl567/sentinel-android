@@ -17,30 +17,24 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * Versioned AES-GCM storage for Sentinel-owned data.
- *
- * This primitive is deliberately separate from AppLockStore and is not wired to
- * EventLogger yet. Deleting its Keystore alias revokes access to the ciphertext;
- * it does not guarantee physical flash erasure.
- */
 class EncryptedVaultStore(context: Context) {
     private val atomicFile = AtomicFile(File(context.noBackupFilesDir, VAULT_FILE))
 
     @Throws(GeneralSecurityException::class, IOException::class)
     fun write(plaintext: ByteArray) {
         require(plaintext.size <= MAX_PLAINTEXT_BYTES) { "Vault payload is too large" }
-        val key = getOrCreateKey()
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val iv = cipher.iv
         require(iv.size == GCM_NONCE_BYTES) { "Unexpected AES-GCM nonce size" }
-
         val aad = authenticatedHeader()
-        cipher.updateAAD(aad)
-        val encrypted = cipher.doFinal(plaintext)
-        val envelope = try {
-            ByteArrayOutputStream(HEADER_BYTES + iv.size + encrypted.size).use { bytes ->
+        var encrypted: ByteArray? = null
+        var envelope: ByteArray? = null
+        var stream: java.io.FileOutputStream? = null
+        try {
+            cipher.updateAAD(aad)
+            encrypted = cipher.doFinal(plaintext)
+            envelope = ByteArrayOutputStream(HEADER_BYTES + iv.size + encrypted.size).use { bytes ->
                 DataOutputStream(bytes).use { output ->
                     output.write(aad)
                     output.writeByte(iv.size)
@@ -50,23 +44,18 @@ class EncryptedVaultStore(context: Context) {
                 }
                 bytes.toByteArray()
             }
-        } finally {
-            encrypted.fill(0)
-            iv.fill(0)
-        }
-
-        var stream: java.io.FileOutputStream? = null
-        try {
             stream = atomicFile.startWrite()
             stream.write(envelope)
             atomicFile.finishWrite(stream)
             stream = null
-        } catch (error: IOException) {
+        } catch (error: Throwable) {
             stream?.let(atomicFile::failWrite)
             throw error
         } finally {
-            envelope.fill(0)
+            iv.fill(0)
             aad.fill(0)
+            encrypted?.fill(0)
+            envelope?.fill(0)
         }
     }
 
@@ -77,55 +66,57 @@ class EncryptedVaultStore(context: Context) {
             val output = ByteArrayOutputStream()
             val buffer = ByteArray(8_192)
             var total = 0
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                total += count
-                if (total > MAX_ENVELOPE_BYTES) throw IOException("Vault envelope is too large")
-                output.write(buffer, 0, count)
+            try {
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > MAX_ENVELOPE_BYTES) throw IOException("Vault envelope is too large")
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            } finally {
+                buffer.fill(0)
             }
-            buffer.fill(0)
-            output.toByteArray()
         }
 
-        var iv: ByteArray? = null
+        var nonce: ByteArray? = null
         var encrypted: ByteArray? = null
+        var aad: ByteArray? = null
         try {
             DataInputStream(ByteArrayInputStream(envelope)).use { input ->
                 val magic = ByteArray(MAGIC.size)
-                input.readFully(magic)
-                if (!magic.contentEquals(MAGIC)) throw IOException("Invalid vault format marker")
+                try {
+                    input.readFully(magic)
+                    if (!magic.contentEquals(MAGIC)) throw IOException("Invalid vault format marker")
+                } finally {
+                    magic.fill(0)
+                }
                 val version = input.readUnsignedByte()
                 if (version != FORMAT_VERSION) throw IOException("Unsupported vault format version")
-                val aad = authenticatedHeader()
+                aad = authenticatedHeader()
                 val nonceLength = input.readUnsignedByte()
                 if (nonceLength != GCM_NONCE_BYTES) throw IOException("Invalid vault nonce length")
-                val nonce = ByteArray(nonceLength).also(input::readFully)
-                iv = nonce
+                nonce = ByteArray(nonceLength).also(input::readFully)
                 val encryptedLength = input.readInt()
                 if (encryptedLength < GCM_TAG_BYTES || encryptedLength > MAX_ENVELOPE_BYTES ||
                     encryptedLength != input.available()
                 ) throw IOException("Invalid vault ciphertext length")
-                val ciphertext = ByteArray(encryptedLength).also(input::readFully)
-                encrypted = ciphertext
+                encrypted = ByteArray(encryptedLength).also(input::readFully)
 
                 val cipher = Cipher.getInstance(TRANSFORMATION)
                 cipher.init(Cipher.DECRYPT_MODE, getExistingKey(), GCMParameterSpec(GCM_TAG_BITS, nonce))
                 cipher.updateAAD(aad)
-                aad.fill(0)
                 return cipher.doFinal(encrypted)
             }
         } finally {
             envelope.fill(0)
-            iv?.fill(0)
+            nonce?.fill(0)
             encrypted?.fill(0)
+            aad?.fill(0)
         }
     }
 
-    /**
-     * Revokes the dedicated encryption key first, then best-effort deletes this
-     * app-owned ciphertext file. It does not touch other Sentinel or device data.
-     */
     @Throws(GeneralSecurityException::class)
     fun destroy(): Boolean {
         val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }

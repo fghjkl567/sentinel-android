@@ -1,9 +1,5 @@
 name: Android CI
 
-concurrency:
-  group: android-ci-${{ github.ref }}
-  cancel-in-progress: true
-
 on:
   push:
     branches: [ main, master ]
@@ -43,12 +39,7 @@ jobs:
           retention-days: 14
 
   vault-instrumented:
-    # The hosted ubuntu-latest image currently fails to bring up the Android emulator.
-    # Pin this job to the stable 24.04 runner until the newer image is reliable.
     runs-on: ubuntu-24.04
-    env:
-      # Android Emulator 37 disables software CPU emulation unless explicitly opted in.
-      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -64,10 +55,21 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Enable KVM group permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
       - name: Run vault tests on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 29
           arch: x86_64
           profile: pixel_2
+          disable-linux-hw-accel: auto
+          emulator-boot-timeout: 900
           script: gradle --no-daemon connectedDebugAndroidTest
