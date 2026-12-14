@@ -107,9 +107,9 @@ Debug APK из CI — тестовая сборка, а не подписанн�
 | [Архитектура](docs/ARCHITECTURE.md) | Модули, потоки данных и границы платформы |
 | [Приватность](docs/PRIVACY.md) | Разрешения, данные, сетевые обращения |
 | [Безопасность PIN](docs/APP_LOCK_SECURITY.md) | Автоблокировка, секреты в памяти, ограничения |
-| [Сотовая безопасность](docs/CELLULAR_SECURITY_DESIGN.md) | Индикаторы rogue BTS/IMSI-catcher и OpenCellID |
+| [Сотовая безопасность](docs/CELLULAR_SECURITY_DESIGN.ru.md) | Индикаторы rogue BTS/IMSI-catcher и OpenCellID |
 | [План разработки](docs/ROADMAP.md) | Реализовано, в работе и запланировано |
-| [Сборка релиза](docs/RELEASING.md) | Подпись APK/AAB и GitHub Actions |
+| [Сборка релиза](docs/RELEASING.ru.md) | Подпись APK/AAB и GitHub Actions |
 
 ## Текущий статус
 

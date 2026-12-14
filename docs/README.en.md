@@ -18,9 +18,9 @@ Read in this order:
 | Build and test | [Development](DEVELOPMENT.en.md) |
 | Understand app components | [Architecture](ARCHITECTURE.en.md) |
 | Review permissions and data flows | [Privacy](PRIVACY.en.md) |
-| Understand cellular-detection limits | [Cellular security](CELLULAR_SECURITY_DESIGN.md) |
+| Understand cellular-detection limits | [Cellular security](CELLULAR_SECURITY_DESIGN.en.md) |
 | Check feature readiness | [Roadmap](ROADMAP.en.md) |
 | Review PIN and vault behavior | [App lock security](APP_LOCK_SECURITY.en.md) |
-| Prepare a signed release | [Release guide](RELEASING.md) |
+| Prepare a signed release | [Release guide](RELEASING.en.md) |
 
 Every maintained document should have Russian and English versions with matching scope. If implementation and documentation disagree, verified code takes precedence; fix the discrepancy before release.

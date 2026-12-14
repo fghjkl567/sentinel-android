@@ -124,9 +124,10 @@ private fun SentinelApp() {
                 Lifecycle.Event.ON_STOP -> {
                     if (lockStore.isEnabled) lockStore.markBackgrounded()
                     if (lockStore.stopMicOnBackground) {
+                        val wasCapturing = captureJob != null
                         captureJob?.cancel()
                         captureJob = null
-                        if (captureJob != null) audioStatus = UiText.get(context, "Измерение остановлено при сворачивании")
+                        if (wasCapturing) audioStatus = UiText.get(context, "Измерение остановлено при сворачивании")
                     }
                     pin = ""
                     confirmation = ""
