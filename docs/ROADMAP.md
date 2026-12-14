@@ -9,7 +9,7 @@
 - [x] Local Device Capability Profile with explicit refresh; no extra permissions or network requests
 - [x] Compose application shell
 - [x] Local-first privacy policy documented
-- [ ] Structured local event logger and export
+- [x] Structured local encrypted event journal; export remains TODO
 - [x] Explicit microphone permission flow
 - [x] User-started foreground AudioRecord session with visible recording state
 - [x] Live RMS signal level in dBFS; samples are discarded in memory
@@ -33,7 +33,7 @@
 - [ ] App-op / privacy dashboard guidance, using public Android APIs
 - [x] User-triggered read-only cellular snapshot through public Android telephony APIs (LTE/WCDMA/GSM/CDMA/5G NR fields where exposed)
 - [x] Explain permission and device capability limits; no silent scanning or network upload
-- [ ] Persistent local history and timestamp freshness presentation
+- [x] Persistent local diagnostic event history with timestamps; cellular baseline/freshness comparison remains TODO
 - [ ] Local environment baseline: compare cell changes over time with confidence, timestamps and user-controlled retention; no automatic uploads
 - [ ] Cellular information coverage for additional radio technologies and OEM variants
 
@@ -68,15 +68,15 @@
 - [x] Add configurable lifecycle timeout
 - [ ] Add explicit disable/change PIN flow
 - [x] Add standalone AES-256-GCM vault storage primitive backed by a dedicated Android Keystore key (not yet wired to event history or UI)
-- [ ] Integrate EventLogger with authenticated encrypted vault and remove plaintext log storage
+- [x] Integrate EventLogger with authenticated AES-256-GCM vault; migrate legacy plaintext log only after read-back verification
 - [ ] Implement optional Duress PIN and cryptographic erasure
-- [ ] Add device tests for vault round-trip, tamper detection, interruption, reboot, and key revocation
+- [x] Add Android instrumentation tests for vault round-trip, tamper detection, key revocation and event-journal migration (emulator CI currently blocked by hosted emulator startup; runtime tests still need a working device/emulator run)
 - [ ] Verify data backup/restore exclusions
 
 ## Security notes
-- The current PIN gate protects entry to the app; it does not yet encrypt the event log or constitute the protected vault.
+- The current PIN gate protects entry to the app. Event history is encrypted with a dedicated Android Keystore AES-GCM key, but the PIN is not yet cryptographically bound to vault access and does not itself unlock/decrypt the vault.
 - The PIN verifier is locally stored as a salted PBKDF2 result additionally keyed with a non-exportable Android Keystore HMAC key. This reduces offline guessing exposure but is not a substitute for a full vault encryption design.
-- Do not enable Duress Mode until the encrypted vault and key-revocation flow are implemented and device-tested.
+- Do not enable Duress Mode until the encrypted vault and key-revocation flow are implemented and device-tested. Event-journal encryption is implemented, but Duress Mode itself is not implemented.
 - The CI workflow has passed at least one completed run. Debug APKs are uploaded as short-lived CI artifacts; this is not a signed production release.
 
 ## Cross-platform compatibility
