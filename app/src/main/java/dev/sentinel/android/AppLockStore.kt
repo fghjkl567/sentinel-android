@@ -89,7 +89,9 @@ class AppLockStore(context: Context) {
         }
         val salt = prefs.getString(KEY_SALT, null)?.hexToBytes()
         val expected = prefs.getString(KEY_VERIFIER, null)?.hexToBytes()
-        if (salt == null || expected == null) {
+        if (salt == null || expected == null ||
+            salt.size != SALT_BYTES || expected.size != DERIVED_BITS / 8
+        ) {
             pin.fill('\u0000')
             salt?.fill(0)
             expected?.fill(0)
