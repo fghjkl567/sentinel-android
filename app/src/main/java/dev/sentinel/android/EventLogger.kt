@@ -1,21 +1,192 @@
 package dev.sentinel.android
 
 import android.content.Context
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
 
 /**
- * Minimal append-only local event log.
- * Never pass raw audio, credentials, or other sensitive payloads to this logger.
+ * Append-only local event journal backed by the Android Keystore AES-GCM vault.
+ *
+ * Never pass raw audio, credentials, precise location, or subscriber identifiers
+ * to this logger. The legacy plaintext file is removed only after an encrypted
+ * copy has been written, read back, and verified.
  */
 class EventLogger(context: Context) {
-    private val logFile: File = File(context.filesDir, "sentinel-events.log")
+    private val vault = EncryptedVaultStore(context.applicationContext)
+    private val legacyFile = File(context.filesDir, LEGACY_FILE)
 
-    @Synchronized
-    fun append(category: String, message: String) {
-        val safeCategory = category.replace(Regex("[\\r\\n\\t]"), " ").take(48)
-        val safeMessage = message.replace(Regex("[\\r\\n\\t]"), " ").take(500)
-        logFile.appendText("${System.currentTimeMillis()} [$safeCategory] $safeMessage\n", Charsets.UTF_8)
+    data class Event(
+        val timestampMs: Long,
+        val category: String,
+        val message: String
+    )
+
+    @Throws(Exception::class)
+    fun append(category: String, message: String) = synchronized(LOCK) {
+        val events = loadEvents()
+        val safeCategory = sanitize(category, MAX_CATEGORY_CHARS)
+        val safeMessage = sanitize(message, MAX_MESSAGE_CHARS)
+        val updated = (events + Event(System.currentTimeMillis(), safeCategory, safeMessage))
+            .takeLast(MAX_EVENTS)
+        persistAndVerify(updated)
+        removeLegacyAfterVerification()
     }
 
-    fun file(): File = logFile
+    /** Returns a bounded snapshot; no plaintext journal file is exposed. */
+    @Throws(Exception::class)
+    fun snapshot(): List<Event> = synchronized(LOCK) {
+        loadEvents().toList()
+    }
+
+    private fun loadEvents(): List<Event> {
+        val encrypted = vault.read()
+        if (encrypted != null) {
+            try {
+                val events = decode(encrypted)
+                // A previous process may have been interrupted after vault write.
+                removeLegacyAfterVerification()
+                return events
+            } finally {
+                encrypted.fill(0)
+            }
+        }
+
+        if (!legacyFile.exists()) return emptyList()
+        val legacyText = legacyFile.readText(Charsets.UTF_8)
+        val migrated = parseLegacy(legacyText).takeLast(MAX_EVENTS)
+        persistAndVerify(migrated)
+        removeLegacyAfterVerification()
+        return migrated
+    }
+
+    private fun persistAndVerify(events: List<Event>) {
+        val encoded = encode(events)
+        try {
+            vault.write(encoded)
+            val restored = vault.read() ?: throw IOException("Vault verification returned no data")
+            try {
+                if (!encoded.contentEquals(restored)) {
+                    throw IOException("Vault verification failed")
+                }
+            } finally {
+                restored.fill(0)
+            }
+        } finally {
+            encoded.fill(0)
+        }
+    }
+
+    private fun removeLegacyAfterVerification() {
+        if (legacyFile.exists() && !legacyFile.delete() && legacyFile.exists()) {
+            throw IOException("Encrypted journal is verified, but the legacy plaintext file could not be deleted")
+        }
+    }
+
+    private fun parseLegacy(contents: String): List<Event> {
+        val pattern = Regex("^(\\\\d+) \\[([^\\\\]]*)\\\\] (.*)$")
+        return contents.lineSequence()
+            .filter { it.isNotBlank() }
+            .take(MAX_EVENTS * 4)
+            .map { line ->
+                val match = pattern.matchEntire(line)
+                if (match == null) {
+                    Event(0L, "legacy", sanitize(line, MAX_MESSAGE_CHARS))
+                } else {
+                    Event(
+                        timestampMs = match.groupValues[1].toLongOrNull() ?: 0L,
+                        category = sanitize(match.groupValues[2], MAX_CATEGORY_CHARS),
+                        message = sanitize(match.groupValues[3], MAX_MESSAGE_CHARS)
+                    )
+                }
+            }
+            .toList()
+    }
+
+    private fun encode(events: List<Event>): ByteArray {
+        require(events.size <= MAX_EVENTS) { "Too many journal events" }
+        return ByteArrayOutputStream().use { bytes ->
+            DataOutputStream(bytes).use { output ->
+                output.write(MAGIC)
+                output.writeInt(SCHEMA_VERSION)
+                output.writeInt(events.size)
+                events.forEach { event ->
+                    output.writeLong(event.timestampMs)
+                    writeString(output, event.category, MAX_CATEGORY_BYTES)
+                    writeString(output, event.message, MAX_MESSAGE_BYTES)
+                }
+            }
+            val result = bytes.toByteArray()
+            if (result.size > MAX_SERIALIZED_BYTES) {
+                result.fill(0)
+                throw IOException("Journal payload is too large")
+            }
+            result
+        }
+    }
+
+    private fun decode(payload: ByteArray): List<Event> {
+        if (payload.size > MAX_SERIALIZED_BYTES) throw IOException("Journal payload is too large")
+        DataInputStream(ByteArrayInputStream(payload)).use { input ->
+            val magic = ByteArray(MAGIC.size)
+            input.readFully(magic)
+            if (!magic.contentEquals(MAGIC)) throw IOException("Invalid journal format marker")
+            if (input.readInt() != SCHEMA_VERSION) throw IOException("Unsupported journal schema")
+            val count = input.readInt()
+            if (count < 0 || count > MAX_EVENTS) throw IOException("Invalid journal event count")
+            val events = ArrayList<Event>(count)
+            repeat(count) {
+                val timestamp = input.readLong()
+                val category = readString(input, MAX_CATEGORY_BYTES)
+                val message = readString(input, MAX_MESSAGE_BYTES)
+                events += Event(timestamp, category, message)
+            }
+            if (input.available() != 0) throw IOException("Unexpected trailing journal data")
+            return events
+        }
+    }
+
+    private fun writeString(output: DataOutputStream, value: String, maxBytes: Int) {
+        val encoded = value.toByteArray(Charsets.UTF_8)
+        try {
+            if (encoded.size > maxBytes) throw IOException("Journal field is too large")
+            output.writeInt(encoded.size)
+            output.write(encoded)
+        } finally {
+            encoded.fill(0)
+        }
+    }
+
+    private fun readString(input: DataInputStream, maxBytes: Int): String {
+        val length = input.readInt()
+        if (length < 0 || length > maxBytes || length > input.available()) {
+            throw IOException("Invalid journal field length")
+        }
+        val encoded = ByteArray(length)
+        input.readFully(encoded)
+        return try {
+            String(encoded, Charsets.UTF_8)
+        } finally {
+            encoded.fill(0)
+        }
+    }
+
+    private fun sanitize(value: String, maxChars: Int): String =
+        value.replace(Regex("[\\\\r\\\\n\\\\t]"), " ").take(maxChars)
+
+    companion object {
+        private val LOCK = Any()
+        private val MAGIC = "SEVT".toByteArray(Charsets.US_ASCII)
+        private const val SCHEMA_VERSION = 1
+        private const val LEGACY_FILE = "sentinel-events.log"
+        private const val MAX_EVENTS = 1_000
+        private const val MAX_CATEGORY_CHARS = 48
+        private const val MAX_MESSAGE_CHARS = 500
+        private const val MAX_CATEGORY_BYTES = 192
+        private const val MAX_MESSAGE_BYTES = 2_000
+        private const val MAX_SERIALIZED_BYTES = 2 * 1024 * 1024
+    }
 }
