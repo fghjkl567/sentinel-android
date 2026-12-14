@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
 private fun SentinelApp() {
     val context = LocalContext.current
     val lockStore = remember(context) { AppLockStore(context) }
+    val eventLogger = remember(context) { EventLogger(context) }
     val scope = rememberCoroutineScope()
     var autoLockEnabled by remember { mutableStateOf(lockStore.autoLockEnabled) }
     var autoLockTimeoutMs by remember { mutableStateOf(lockStore.autoLockTimeoutMs) }
@@ -91,6 +92,31 @@ private fun SentinelApp() {
     var audioSampleRate by remember { mutableStateOf(16_000) }
     var spectrum by remember { mutableStateOf(List(7) { -120.0 }) }
     var deviceProfile by remember { mutableStateOf(DeviceCapabilityProfile.inspect(context)) }
+    var journalEvents by remember { mutableStateOf(emptyList<EventLogger.Event>()) }
+    var journalStatus by remember { mutableStateOf("Зашифрованный локальный журнал") }
+
+    fun recordEvent(category: String, message: String) {
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    eventLogger.append(category, message)
+                    eventLogger.snapshot()
+                }
+            }
+            result.onSuccess {
+                journalEvents = it
+                journalStatus = "Запись сохранена в зашифрованном журнале"
+            }.onFailure {
+                journalStatus = "Ошибка журнала: ${it.message ?: "не удалось сохранить событие"}"
+            }
+        }
+    }
+
+    LaunchedEffect(eventLogger) {
+        val result = withContext(Dispatchers.IO) { runCatching { eventLogger.snapshot() } }
+        result.onSuccess { journalEvents = it }
+            .onFailure { journalStatus = "Журнал недоступен: ${it.message ?: "ошибка чтения"}" }
+    }
 
     val processLifecycle = remember { ProcessLifecycleOwner.get().lifecycle }
     DisposableEffect(processLifecycle, lockStore.isEnabled, autoLockEnabled, autoLockTimeoutMs, stopMicOnBackground) {
@@ -307,10 +333,12 @@ private fun SentinelApp() {
                                     captureJob?.cancel()
                                     captureJob = null
                                     audioStatus = "Измерение остановлено"
+                                    recordEvent("AUDIO", "Измерение остановлено пользователем")
                                 } else if (!micGranted) {
                                     micPermission.launch(Manifest.permission.RECORD_AUDIO)
                                 } else {
                                     audioStatus = "Микрофон активен — измерение в реальном времени"
+                                    recordEvent("AUDIO", "Пользователь запустил измерение")
                                     captureJob = scope.launch {
                                         try {
                                             AudioDiagnostics.capture(context) { sample ->
@@ -351,10 +379,12 @@ private fun SentinelApp() {
                                 } else {
                                     scope.launch {
                                         cellStatus = "Чтение сведений о сотах…"
+                                        recordEvent("CELL", "Запрошено обновление снимка сотовой сети")
                                         val previous = cellObservations
                                         val result = CellularDiagnostics.read(context)
                                         cellStatus = result.status
                                         cellObservations = result.cells
+                                        recordEvent("CELL", "Снимок обновлён; доступных наблюдений: ${result.cells.size}")
                                         cellFindings = CellularRiskAnalyzer.evaluate(
                                             current = result.cells.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
                                             previous = previous.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) }
@@ -400,6 +430,7 @@ private fun SentinelApp() {
                                     openCellIdBusy = true
                                     openCellIdStatus = "Запрос отправляется в OpenCellID…"
                                     scope.launch {
+                                        recordEvent("NETWORK", "Пользователь запросил внешнюю сверку OpenCellID")
                                         val result = OpenCellIdLookup.lookup(submittedKey, cell)
                                         openCellIdResult = result
                                         openCellIdStatus = result.message
@@ -442,7 +473,23 @@ private fun SentinelApp() {
                             }
                         }
                     }
-                    StatusCard("Event log", "Локальный журнал", "Журнал будет храниться в зашифрованном хранилище; пока запись аудио отключена.")
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Event Journal", style = MaterialTheme.typography.titleMedium)
+                            Text(journalStatus, style = MaterialTheme.typography.bodySmall)
+                            if (journalEvents.isEmpty()) {
+                                Text("Пока нет записей.", style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                journalEvents.takeLast(20).asReversed().forEach { event ->
+                                    val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                                        .format(java.util.Date(event.timestampMs))
+                                    Text("$time · ${event.category}", style = MaterialTheme.typography.labelLarge)
+                                    Text(event.message, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            Text("История хранится локально в AES-GCM vault. Сырые аудиоданные, PIN, API-ключи и идентификаторы сот в журнал не записываются.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     Text("Ограничение: измерение показывает сигнал с доступного аудиовхода. Оно не доказывает прослушивание и не может надёжно выявить физическую переделку динамика.", style = MaterialTheme.typography.bodySmall)
                 }
             }
