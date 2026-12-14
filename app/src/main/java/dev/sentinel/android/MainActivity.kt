@@ -75,24 +75,24 @@ private fun SentinelApp() {
     var cellGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
     }
-    var cellStatus by remember { mutableStateOf("Сведения о сотовой сети ещё не запрошены") }
+    var cellStatus by remember { mutableStateOf(UiText.get(context, "Сведения о сотовой сети ещё не запрошены")) }
     var cellObservations by remember { mutableStateOf(emptyList<CellularDiagnostics.CellObservation>()) }
     var cellFindings by remember { mutableStateOf(emptyList<CellularRiskAnalyzer.Finding>()) }
     var openCellIdKey by remember { mutableStateOf("") }
-    var openCellIdStatus by remember { mutableStateOf("Внешняя проверка выключена до явного запроса.") }
+    var openCellIdStatus by remember { mutableStateOf(UiText.get(context, "Внешняя проверка выключена до явного запроса.")) }
     var openCellIdResult by remember { mutableStateOf<OpenCellIdLookup.Result?>(null) }
     var openCellIdBusy by remember { mutableStateOf(false) }
     var micGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
     var captureJob by remember { mutableStateOf<Job?>(null) }
-    var audioStatus by remember { mutableStateOf("Измерение не запущено") }
+    var audioStatus by remember { mutableStateOf(UiText.get(context, "Измерение не запущено")) }
     var audioDb by remember { mutableStateOf<Double?>(null) }
     var audioSampleRate by remember { mutableStateOf(16_000) }
     var spectrum by remember { mutableStateOf(List(7) { -120.0 }) }
     var deviceProfile by remember { mutableStateOf(DeviceCapabilityProfile.inspect(context)) }
     var journalEvents by remember { mutableStateOf(emptyList<EventLogger.Event>()) }
-    var journalStatus by remember { mutableStateOf("Зашифрованный локальный журнал") }
+    var journalStatus by remember { mutableStateOf(UiText.get(context, "Зашифрованный локальный журнал")) }
 
     fun recordEvent(category: String, message: String) {
         scope.launch {
@@ -104,9 +104,9 @@ private fun SentinelApp() {
             }
             result.onSuccess {
                 journalEvents = it
-                journalStatus = "Запись сохранена в зашифрованном журнале"
+                journalStatus = UiText.get(context, "Запись сохранена в зашифрованном журнале")
             }.onFailure {
-                journalStatus = "Ошибка журнала: ${it.message ?: "не удалось сохранить событие"}"
+                journalStatus = "Ошибка журнала: ${it.message ?: UiText.get(context, "не удалось сохранить событие")}"
             }
         }
     }
@@ -114,7 +114,7 @@ private fun SentinelApp() {
     LaunchedEffect(eventLogger) {
         val result = withContext(Dispatchers.IO) { runCatching { eventLogger.snapshot() } }
         result.onSuccess { journalEvents = it }
-            .onFailure { journalStatus = "Журнал недоступен: ${it.message ?: "ошибка чтения"}" }
+            .onFailure { journalStatus = "Журнал недоступен: ${it.message ?: UiText.get(context, "ошибка чтения")}" }
     }
 
     val processLifecycle = remember { ProcessLifecycleOwner.get().lifecycle }
@@ -126,7 +126,7 @@ private fun SentinelApp() {
                     if (lockStore.stopMicOnBackground) {
                         captureJob?.cancel()
                         captureJob = null
-                        if (audioStatus.startsWith("Микрофон активен")) audioStatus = "Измерение остановлено при сворачивании"
+                        if (audioStatus.startsWith("Микрофон активен")) audioStatus = UiText.get(context, "Измерение остановлено при сворачивании")
                     }
                     pin = ""
                     confirmation = ""
@@ -166,15 +166,15 @@ private fun SentinelApp() {
         } else {
             val approximateGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
             cellStatus = if (approximateGranted) {
-                "Предоставлена только приблизительная геолокация. Для чтения доступных сведений о сотах требуется точная геолокация."
+                UiText.get(context, "Предоставлена только приблизительная геолокация. Для чтения доступных сведений о сотах требуется точная геолокация.")
             } else {
-                "Разрешение не предоставлено. Сведения о сотах недоступны."
+                UiText.get(context, "Разрешение не предоставлено. Сведения о сотах недоступны.")
             }
         }
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micGranted = granted
-        if (!granted) audioStatus = "Доступ к микрофону не предоставлен"
+        if (!granted) audioStatus = UiText.get(context, "Доступ к микрофону не предоставлен")
     }
 
     MaterialTheme {
@@ -182,11 +182,11 @@ private fun SentinelApp() {
             if (!unlocked) {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("SENTINEL", style = MaterialTheme.typography.headlineMedium)
-                    Text("Разблокировка", style = MaterialTheme.typography.titleLarge)
+                    Text(UiText.get(context, "Разблокировка"), style = MaterialTheme.typography.titleLarge)
                     OutlinedTextField(
                         value = pin,
                         onValueChange = { pin = it.filter(Char::isDigit).take(AppLockStore.MAX_PIN_LENGTH) },
-                        label = { Text("PIN-код") }, singleLine = true,
+                        label = { Text(UiText.get(context, "PIN-код")) }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         enabled = !busy, modifier = Modifier.fillMaxWidth()
@@ -199,55 +199,55 @@ private fun SentinelApp() {
                             when (result) {
                                 AppLockStore.VerifyResult.Success -> { unlocked = true; message = "" }
                                 is AppLockStore.VerifyResult.RateLimited -> message = "Слишком много попыток. Подождите ${(result.retryAfterMs + 999) / 1000} сек."
-                                AppLockStore.VerifyResult.Invalid -> message = "Неверный PIN-код."
-                                else -> message = "Не удалось проверить PIN-код."
+                                AppLockStore.VerifyResult.Invalid -> message = UiText.get(context, "Неверный PIN-код.")
+                                else -> message = UiText.get(context, "Не удалось проверить PIN-код.")
                             }
                             busy = false
                         }
                     }, enabled = !busy && pin.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
-                        Text(if (busy) "Проверка…" else "Разблокировать")
+                        Text(if (busy) UiText.get(context, "Проверка…") else UiText.get(context, "Разблокировать"))
                     }
                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
                 }
             } else if (setupMode) {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("Настройка защиты", style = MaterialTheme.typography.headlineSmall)
-                    Text("Создайте PIN из 6–12 цифр. Он защищает только Sentinel и не заменяет блокировку Android.")
+                    Text(UiText.get(context, "Настройка защиты"), style = MaterialTheme.typography.headlineSmall)
+                    Text(UiText.get(context, "Создайте PIN из 6–12 цифр. Он защищает только Sentinel и не заменяет блокировку Android."))
                     OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(AppLockStore.MAX_PIN_LENGTH) },
-                        label = { Text("Новый PIN") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(UiText.get(context, "Новый PIN")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), enabled = !busy,
                         modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = confirmation, onValueChange = { confirmation = it.filter(Char::isDigit).take(AppLockStore.MAX_PIN_LENGTH) },
-                        label = { Text("Повторите PIN") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(UiText.get(context, "Повторите PIN")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), enabled = !busy,
                         modifier = Modifier.fillMaxWidth())
                     Button(onClick = {
                         if (pin.length < AppLockStore.MIN_PIN_LENGTH || pin != confirmation) {
-                            message = "Нужно минимум 6 цифр; оба PIN должны совпадать."
+                            message = UiText.get(context, "Нужно минимум 6 цифр; оба PIN должны совпадать.")
                         } else {
                             val submittedPin = pin.toCharArray()
                             pin = ""; confirmation = ""; busy = true
                             scope.launch {
                                 val configured = withContext(Dispatchers.Default) { lockStore.configure(submittedPin) }
-                                message = if (configured) "" else "Не удалось включить PIN-защиту."
+                                message = if (configured) "" else UiText.get(context, "Не удалось включить PIN-защиту.")
                                 busy = false
                                 if (configured) setupMode = false
                             }
                         }
-                    }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Настройка…" else "Включить PIN-защиту") }
-                    Button(onClick = { setupMode = false; pin = ""; confirmation = ""; message = "" }, enabled = !busy) { Text("Отмена") }
+                    }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) UiText.get(context, "Настройка…") else UiText.get(context, "Включить PIN-защиту")) }
+                    Button(onClick = { setupMode = false; pin = ""; confirmation = ""; message = "" }, enabled = !busy) { Text(UiText.get(context, "Отмена")) }
                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
                 }
             } else {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("SENTINEL", style = MaterialTheme.typography.headlineMedium)
-                    Text("Локальная диагностика приватности", style = MaterialTheme.typography.bodyLarge)
+                    Text(UiText.get(context, "Локальная диагностика приватности"), style = MaterialTheme.typography.bodyLarge)
                     if (lockStore.isEnabled) {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Защита приложения", style = MaterialTheme.typography.titleMedium)
+                                Text(UiText.get(context, "Защита приложения"), style = MaterialTheme.typography.titleMedium)
                                 RowSwitch(
-                                    label = "Автоблокировка PIN",
+                                    label = UiText.get(context, "Автоблокировка PIN"),
                                     checked = autoLockEnabled,
                                     onCheckedChange = { enabled ->
                                         autoLockEnabled = enabled
@@ -255,7 +255,7 @@ private fun SentinelApp() {
                                         if (!enabled) lockStore.clearBackgroundTimestamp()
                                     }
                                 )
-                                Text("Блокировать после ухода из приложения", style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "Блокировать после ухода из приложения"), style = MaterialTheme.typography.bodySmall)
                                 Button(
                                     onClick = {
                                         val options = AppLockStore.AUTO_LOCK_TIMEOUTS_MS
@@ -267,16 +267,16 @@ private fun SentinelApp() {
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text("Интервал: " + when (autoLockTimeoutMs) {
-                                        0L -> "сразу"
-                                        60_000L -> "1 минута"
-                                        300_000L -> "5 минут"
-                                        900_000L -> "15 минут"
-                                        1_800_000L -> "30 минут"
-                                        else -> "1 час"
-                                    } + " · изменить")
+                                        0L -> UiText.get(context, "сразу")
+                                        60_000L -> UiText.get(context, "1 минута")
+                                        300_000L -> UiText.get(context, "5 минут")
+                                        900_000L -> UiText.get(context, "15 минут")
+                                        1_800_000L -> UiText.get(context, "30 минут")
+                                        else -> UiText.get(context, "1 час")
+                                    } + UiText.get(context, " · изменить"))
                                 }
                                 RowSwitch(
-                                    label = "Останавливать микрофон при сворачивании",
+                                    label = UiText.get(context, "Останавливать микрофон при сворачивании"),
                                     checked = stopMicOnBackground,
                                     onCheckedChange = { enabled ->
                                         stopMicOnBackground = enabled
@@ -284,7 +284,7 @@ private fun SentinelApp() {
                                     }
                                 )
                                 Text(
-                                    "Если автоблокировка выключена, PIN всё ещё можно запросить вручную. При включённой защите новый запуск приложения блокируется, если период ожидания истёк.",
+                                    UiText.get(context, "Если автоблокировка выключена, PIN всё ещё можно запросить вручную. При включённой защите новый запуск приложения блокируется, если период ожидания истёк."),
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Button(onClick = {
@@ -293,36 +293,36 @@ private fun SentinelApp() {
                                     unlocked = false
                                     lockStore.clearBackgroundTimestamp()
                                 }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("Заблокировать сейчас")
+                                    Text(UiText.get(context, "Заблокировать сейчас"))
                                 }
                             }
                         }
                     } else {
                         Button(onClick = { setupMode = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Настроить PIN-защиту")
+                            Text(UiText.get(context, "Настроить PIN-защиту"))
                         }
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Device Capability Profile", style = MaterialTheme.typography.titleMedium)
                             Text("Android ${deviceProfile.androidVersion} · API ${deviceProfile.apiLevel}")
-                            Text("Устройство: ${deviceProfile.deviceName}", style = MaterialTheme.typography.bodySmall)
-                            Text("Телефония: ${if (deviceProfile.hasTelephony) "доступна" else "не обнаружена"} · микрофон: ${if (deviceProfile.hasMicrophone) "есть" else "не обнаружен"}", style = MaterialTheme.typography.bodySmall)
-                            Text("Разрешения: микрофон ${if (deviceProfile.microphonePermission) "выдано" else "не выдано"} · точная геолокация ${if (deviceProfile.fineLocationPermission) "выдана" else "не выдана"}", style = MaterialTheme.typography.bodySmall)
-                            Text("AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} кГц" }.ifBlank { "нет подтверждённых частот" }}", style = MaterialTheme.typography.bodySmall)
-                            Text("Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "доступен" else "недоступен"}", style = MaterialTheme.typography.bodySmall)
-                            Text("Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона.", style = MaterialTheme.typography.bodySmall)
-                            Button(onClick = { deviceProfile = DeviceCapabilityProfile.inspect(context) }, modifier = Modifier.fillMaxWidth()) { Text("Обновить профиль устройства") }
+                            Text(UiText.get(context, "Устройство: ${deviceProfile.deviceName}", "Device: ${deviceProfile.deviceName}"), style = MaterialTheme.typography.bodySmall)
+                            Text("Телефония: ${if (deviceProfile.hasTelephony) UiText.get(context, "доступна") else "не обнаружена"} · микрофон: ${if (deviceProfile.hasMicrophone) UiText.get(context, "есть") else UiText.get(context, "не обнаружен")}", style = MaterialTheme.typography.bodySmall)
+                            Text("Разрешения: микрофон ${if (deviceProfile.microphonePermission) UiText.get(context, "выдано") else UiText.get(context, "не выдано")} · точная геолокация ${if (deviceProfile.fineLocationPermission) UiText.get(context, "выдана") else "не выдана"}", style = MaterialTheme.typography.bodySmall)
+                            Text("AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} кГц" }.ifBlank { UiText.get(context, "нет подтверждённых частот") }}", style = MaterialTheme.typography.bodySmall)
+                            Text("Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) UiText.get(context, "доступен") else UiText.get(context, "недоступен")}", style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона."), style = MaterialTheme.typography.bodySmall)
+                            Button(onClick = { deviceProfile = DeviceCapabilityProfile.inspect(context) }, modifier = Modifier.fillMaxWidth()) { Text(UiText.get(context, "Обновить профиль устройства")) }
                         }
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Acoustic Shield", style = MaterialTheme.typography.titleMedium)
                             Text(audioStatus)
-                            Text(audioDb?.let { "Уровень сигнала: %.1f dBFS".format(it) } ?: "Аудиоданные не записываются и не сохраняются.")
-                            Text("Частота дискретизации: ${"%.1f".format(audioSampleRate / 1_000.0)} кГц", style = MaterialTheme.typography.bodySmall)
-                            Text("Спектр частот (80 Гц – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} кГц)", style = MaterialTheme.typography.labelLarge)
-                            Text("Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку.", style = MaterialTheme.typography.bodySmall)
+                            Text(audioDb?.let { UiText.get(context, "Уровень сигнала: %.1f dBFS", "Signal level: %.1f dBFS").format(it) } ?: UiText.get(context, "Аудиоданные не записываются и не сохраняются."))
+                            Text(UiText.get(context, "Частота дискретизации: ${"%.1f".format(audioSampleRate / 1_000.0)} кГц", "Sample rate: ${"%.1f".format(audioSampleRate / 1_000.0)} kHz"), style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Спектр частот (80 Гц – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} кГц)", "Frequency spectrum (80 Hz – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} kHz)"), style = MaterialTheme.typography.labelLarge)
+                            Text(UiText.get(context, "Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку."), style = MaterialTheme.typography.bodySmall)
                             SpectrumAnalyzer.bandLabels(audioSampleRate).zip(spectrum).forEach { (band, level) ->
                                 Text("$band Гц: ${"%.0f".format(level)} dBFS", style = MaterialTheme.typography.bodySmall)
                             }
@@ -330,13 +330,13 @@ private fun SentinelApp() {
                                 if (captureJob != null) {
                                     captureJob?.cancel()
                                     captureJob = null
-                                    audioStatus = "Измерение остановлено"
-                                    recordEvent("AUDIO", "Измерение остановлено пользователем")
+                                    audioStatus = UiText.get(context, "Измерение остановлено")
+                                    recordEvent("AUDIO", UiText.get(context, "Измерение остановлено пользователем"))
                                 } else if (!micGranted) {
                                     micPermission.launch(Manifest.permission.RECORD_AUDIO)
                                 } else {
-                                    audioStatus = "Микрофон активен — измерение в реальном времени"
-                                    recordEvent("AUDIO", "Пользователь запустил измерение")
+                                    audioStatus = UiText.get(context, "Микрофон активен — измерение в реальном времени")
+                                    recordEvent("AUDIO", UiText.get(context, "Пользователь запустил измерение"))
                                     captureJob = scope.launch {
                                         try {
                                             AudioDiagnostics.capture(context) { sample ->
@@ -345,15 +345,15 @@ private fun SentinelApp() {
                                             spectrum = sample.spectrumDbfs
                                         }
                                         } catch (e: Exception) {
-                                            if (e !is kotlinx.coroutines.CancellationException) audioStatus = "Ошибка аудио: ${e.message ?: "неизвестная ошибка"}"
+                                            if (e !is kotlinx.coroutines.CancellationException) audioStatus = "Ошибка аудио: ${e.message ?: UiText.get(context, "неизвестная ошибка")}"
                                         } finally {
                                             captureJob = null
-                                            if (audioStatus.startsWith("Микрофон активен")) audioStatus = "Измерение завершено"
+                                            if (audioStatus.startsWith("Микрофон активен")) audioStatus = UiText.get(context, "Измерение завершено")
                                         }
                                     }
                                 }
                             }, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (captureJob != null) "Остановить измерение" else if (!micGranted) "Разрешить микрофон" else "Начать измерение")
+                                Text(if (captureJob != null) UiText.get(context, "Остановить измерение") else if (!micGranted) UiText.get(context, "Разрешить микрофон") else UiText.get(context, "Начать измерение"))
                             }
                         }
                     }
@@ -361,7 +361,7 @@ private fun SentinelApp() {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Cellular Security", style = MaterialTheme.typography.titleMedium)
                             Text(cellStatus, style = MaterialTheme.typography.bodySmall)
-                            Text("Снимок доступных serving/neighbor cell metadata. Никакого сканирования диапазонов и сетевой передачи данных.", style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Снимок доступных serving/neighbor cell metadata. Никакого сканирования диапазонов и сетевой передачи данных."), style = MaterialTheme.typography.bodySmall)
                             cellFindings.forEach { finding ->
                                 Text("${finding.severity}: ${finding.title}", style = MaterialTheme.typography.labelLarge)
                                 Text(finding.explanation, style = MaterialTheme.typography.bodySmall)
@@ -369,15 +369,15 @@ private fun SentinelApp() {
                             cellObservations.forEachIndexed { index, cell ->
                                 Text("${if (cell.registered) "Serving" else "Observed"} #${index + 1} · ${cell.technology}", style = MaterialTheme.typography.labelLarge)
                                 Text(cell.identity, style = MaterialTheme.typography.bodySmall)
-                                Text("Сигнал: ${cell.signalDbm} dBm · timestamp: ${cell.timestampNanos} ns", style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "Сигнал: ${cell.signalDbm} dBm · timestamp: ${cell.timestampNanos} ns", "Signal: ${cell.signalDbm} dBm · timestamp: ${cell.timestampNanos} ns"), style = MaterialTheme.typography.bodySmall)
                             }
                             Button(onClick = {
                                 if (!cellGranted) {
                                     cellPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
                                 } else {
                                     scope.launch {
-                                        cellStatus = "Чтение сведений о сотах…"
-                                        recordEvent("CELL", "Запрошено обновление снимка сотовой сети")
+                                        cellStatus = UiText.get(context, "Чтение сведений о сотах…")
+                                        recordEvent("CELL", UiText.get(context, "Запрошено обновление снимка сотовой сети"))
                                         val previous = cellObservations
                                         val result = CellularDiagnostics.read(context)
                                         cellStatus = result.status
@@ -390,19 +390,19 @@ private fun SentinelApp() {
                                     }
                                 }
                             }, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (cellGranted) "Обновить сведения о сотах" else "Разрешить доступ к параметрам соты")
+                                Text(if (cellGranted) UiText.get(context, "Обновить сведения о сотах") else UiText.get(context, "Разрешить доступ к параметрам соты"))
                             }
-                            Text("Android относит доступ к идентификаторам сот к разрешению точного местоположения. Sentinel не запрашивает GPS, не запускает сканирование и не отправляет эти данные наружу.", style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Android относит доступ к идентификаторам сот к разрешению точного местоположения. Sentinel не запрашивает GPS, не запускает сканирование и не отправляет эти данные наружу."), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("OpenCellID · внешняя сверка", style = MaterialTheme.typography.titleMedium)
+                            Text(UiText.get(context, "OpenCellID · внешняя сверка"), style = MaterialTheme.typography.titleMedium)
                             Text(openCellIdStatus, style = MaterialTheme.typography.bodySmall)
                             OutlinedTextField(
                                 value = openCellIdKey,
                                 onValueChange = { openCellIdKey = it.take(256) },
-                                label = { Text("API-ключ OpenCellID") },
+                                label = { Text(UiText.get(context, "API-ключ OpenCellID")) },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
                                 enabled = !openCellIdBusy,
@@ -410,9 +410,9 @@ private fun SentinelApp() {
                             )
                             openCellIdResult?.let { result ->
                                 if (result.latitude != null && result.longitude != null) {
-                                    Text("Координаты из базы: ${result.latitude}, ${result.longitude}")
-                                    Text("Оценочный радиус: ${result.rangeMeters ?: "не указан"} м · наблюдений: ${result.samples ?: "неизвестно"}")
-                                    Text("Радиотехнология: ${result.radio ?: "не указана"} · ${if (result.fromCache) "кэш" else "сеть"}")
+                                    Text(UiText.get(context, "Координаты из базы: ${result.latitude}, ${result.longitude}", "Database coordinates: ${result.latitude}, ${result.longitude}"))
+                                    Text("Оценочный радиус: ${result.rangeMeters ?: UiText.get(context, "не указан")} м · наблюдений: ${result.samples ?: UiText.get(context, "неизвестно")}")
+                                    Text("Радиотехнология: ${result.radio ?: "не указана"} · ${if (result.fromCache) UiText.get(context, "кэш") else UiText.get(context, "сеть")}")
                                 }
                             }
                             Button(onClick = {
@@ -421,14 +421,14 @@ private fun SentinelApp() {
                                         it.areaCode != null && it.cellId != null && it.databaseRadio != null
                                 }
                                 if (cell == null) {
-                                    openCellIdStatus = "Нет зарегистрированной соты с полным набором идентификаторов для запроса."
+                                    openCellIdStatus = UiText.get(context, "Нет зарегистрированной соты с полным набором идентификаторов для запроса.")
                                 } else {
                                     val submittedKey = openCellIdKey
                                     openCellIdKey = ""
                                     openCellIdBusy = true
-                                    openCellIdStatus = "Запрос отправляется в OpenCellID…"
+                                    openCellIdStatus = UiText.get(context, "Запрос отправляется в OpenCellID…")
                                     scope.launch {
-                                        recordEvent("NETWORK", "Пользователь запросил внешнюю сверку OpenCellID")
+                                        recordEvent("NETWORK", UiText.get(context, "Пользователь запросил внешнюю сверку OpenCellID"))
                                         val result = OpenCellIdLookup.lookup(submittedKey, cell)
                                         openCellIdResult = result
                                         openCellIdStatus = result.message
@@ -436,30 +436,30 @@ private fun SentinelApp() {
                                     }
                                 }
                             }, enabled = !openCellIdBusy && openCellIdKey.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                                Text(if (openCellIdBusy) "Проверка…" else "Сверить serving cell с OpenCellID")
+                                Text(if (openCellIdBusy) UiText.get(context, "Проверка…") else UiText.get(context, "Сверить serving cell с OpenCellID"))
                             }
-                            Text("Только после нажатия отправляются MCC/MNC, TAC/LAC, Cell ID, тип сети и API-ключ в OpenCellID. GPS-координаты не отправляются. Ключ не сохраняется и очищается из поля после запроса.", style = MaterialTheme.typography.bodySmall)
-                            Text("Источник данных: OpenCellID · CC BY-SA 4.0 · https://opencellid.org", style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Только после нажатия отправляются MCC/MNC, TAC/LAC, Cell ID, тип сети и API-ключ в OpenCellID. GPS-координаты не отправляются. Ключ не сохраняется и очищается из поля после запроса."), style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Источник данных: OpenCellID · CC BY-SA 4.0 · https://opencellid.org"), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Privacy Inspector", style = MaterialTheme.typography.titleMedium)
-                            Text("Разрешения самого Sentinel", style = MaterialTheme.typography.labelLarge)
+                            Text(UiText.get(context, "Разрешения самого Sentinel"), style = MaterialTheme.typography.labelLarge)
                             PrivacyInspector.snapshot(context).forEach { entry ->
                                 val state = when {
-                                    !entry.requested -> "Не запрашивается"
-                                    entry.granted -> "Разрешено"
-                                    else -> "Не разрешено"
+                                    !entry.requested -> UiText.get(context, "Не запрашивается")
+                                    entry.granted -> UiText.get(context, "Разрешено")
+                                    else -> UiText.get(context, "Не разрешено")
                                 }
                                 Text("${entry.label}: $state", style = MaterialTheme.typography.bodySmall)
                             }
-                            Text("Этот экран проверяет разрешения Sentinel. Обзор остальных приложений ограничен Android; для полного списка используйте системную панель конфиденциальности.", style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Этот экран проверяет разрешения Sentinel. Обзор остальных приложений ограничен Android; для полного списка используйте системную панель конфиденциальности."), style = MaterialTheme.typography.bodySmall)
                             Button(onClick = {
                                 val intent = Intent(Settings.ACTION_PRIVACY_SETTINGS)
                                 runCatching { context.startActivity(intent) }
                             }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Открыть панель конфиденциальности Android")
+                                Text(UiText.get(context, "Открыть панель конфиденциальности Android"))
                             }
                             Button(onClick = {
                                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -467,7 +467,7 @@ private fun SentinelApp() {
                                 }
                                 context.startActivity(intent)
                             }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Настройки разрешений Sentinel")
+                                Text(UiText.get(context, "Настройки разрешений Sentinel"))
                             }
                         }
                     }
@@ -476,7 +476,7 @@ private fun SentinelApp() {
                             Text("Event Journal", style = MaterialTheme.typography.titleMedium)
                             Text(journalStatus, style = MaterialTheme.typography.bodySmall)
                             if (journalEvents.isEmpty()) {
-                                Text("Пока нет записей.", style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "Пока нет записей."), style = MaterialTheme.typography.bodySmall)
                             } else {
                                 journalEvents.takeLast(20).asReversed().forEach { event ->
                                     val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
@@ -485,10 +485,10 @@ private fun SentinelApp() {
                                     Text(event.message, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
-                            Text("История хранится локально в AES-GCM vault. Сырые аудиоданные, PIN, API-ключи и идентификаторы сот в журнал не записываются.", style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "История хранится локально в AES-GCM vault. Сырые аудиоданные, PIN, API-ключи и идентификаторы сот в журнал не записываются."), style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    Text("Ограничение: измерение показывает сигнал с доступного аудиовхода. Оно не доказывает прослушивание и не может надёжно выявить физическую переделку динамика.", style = MaterialTheme.typography.bodySmall)
+                    Text(UiText.get(context, "Ограничение: измерение показывает сигнал с доступного аудиовхода. Оно не доказывает прослушивание и не может надёжно выявить физическую переделку динамика."), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

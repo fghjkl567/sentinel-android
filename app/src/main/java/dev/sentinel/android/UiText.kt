@@ -4,13 +4,112 @@ import android.content.Context
 import android.os.Build
 
 object UiText {
-    fun get(context: Context, russian: String, english: String): String {
+    private val translations = mapOf(
+        "Сведения о сотовой сети ещё не запрошены" to "Cellular information has not been requested yet",
+        "Внешняя проверка выключена до явного запроса." to "External lookup is disabled until explicitly requested.",
+        "Измерение не запущено" to "Measurement is not running",
+        "Зашифрованный локальный журнал" to "Encrypted local journal",
+        "Запись сохранена в зашифрованном журнале" to "Event saved to the encrypted journal",
+        "не удалось сохранить событие" to "could not save event",
+        "ошибка чтения" to "read error",
+        "Измерение остановлено при сворачивании" to "Measurement stopped when the app went to the background",
+        "Предоставлена только приблизительная геолокация. Для чтения доступных сведений о сотах требуется точная геолокация." to "Only approximate location was granted. Precise location is required to read available cell information.",
+        "Разрешение не предоставлено. Сведения о сотах недоступны." to "Permission was not granted. Cellular information is unavailable.",
+        "Доступ к микрофону не предоставлен" to "Microphone permission was not granted",
+        "Разблокировка" to "Unlock",
+        "PIN-код" to "PIN",
+        "Неверный PIN-код." to "Incorrect PIN.",
+        "Не удалось проверить PIN-код." to "Could not verify the PIN.",
+        "Проверка…" to "Checking…",
+        "Разблокировать" to "Unlock",
+        "Настройка защиты" to "Security setup",
+        "Создайте PIN из 6–12 цифр. Он защищает только Sentinel и не заменяет блокировку Android." to "Create a PIN with 6–12 digits. It protects Sentinel only and does not replace the Android screen lock.",
+        "Новый PIN" to "New PIN",
+        "Повторите PIN" to "Confirm PIN",
+        "Нужно минимум 6 цифр; оба PIN должны совпадать." to "The PIN must contain at least 6 digits and both entries must match.",
+        "Не удалось включить PIN-защиту." to "Could not enable PIN protection.",
+        "Настройка…" to "Setting up…",
+        "Включить PIN-защиту" to "Enable PIN protection",
+        "Отмена" to "Cancel",
+        "Локальная диагностика приватности" to "Local privacy diagnostics",
+        "Защита приложения" to "App protection",
+        "Автоблокировка PIN" to "PIN auto-lock",
+        "Блокировать после ухода из приложения" to "Lock after leaving the app",
+        "сразу" to "immediately",
+        "1 минута" to "1 minute",
+        "5 минут" to "5 minutes",
+        "15 минут" to "15 minutes",
+        "30 минут" to "30 minutes",
+        "1 час" to "1 hour",
+        " · изменить" to " · change",
+        "Останавливать микрофон при сворачивании" to "Stop microphone when app goes to background",
+        "Если автоблокировка выключена, PIN всё ещё можно запросить вручную. При включённой защите новый запуск приложения блокируется, если период ожидания истёк." to "If auto-lock is disabled, you can still lock the app manually. When protection is enabled, a new app launch is locked if the grace period has expired.",
+        "Заблокировать сейчас" to "Lock now",
+        "Настроить PIN-защиту" to "Set up PIN protection",
+        "доступна" to "available",
+        "есть" to "present",
+        "не обнаружен" to "not detected",
+        "выдано" to "granted",
+        "не выдано" to "not granted",
+        "выдана" to "granted",
+        "нет подтверждённых частот" to "no confirmed rates",
+        "доступен" to "available",
+        "недоступен" to "unavailable",
+        "Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона." to "This check is local. Sample rates show that an input stream can be opened, not that the microphone is calibrated.",
+        "Обновить профиль устройства" to "Refresh device profile",
+        "Аудиоданные не записываются и не сохраняются." to "Audio is not recorded or stored.",
+        "Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку." to "The upper limit depends on the microphone and audio path; 48 kHz does not guarantee ultrasonic sensitivity.",
+        "Измерение остановлено" to "Measurement stopped",
+        "Измерение остановлено пользователем" to "Measurement stopped by user",
+        "Микрофон активен — измерение в реальном времени" to "Microphone active — measuring in real time",
+        "Пользователь запустил измерение" to "User started a measurement",
+        "неизвестная ошибка" to "unknown error",
+        "Измерение завершено" to "Measurement completed",
+        "Остановить измерение" to "Stop measurement",
+        "Разрешить микрофон" to "Grant microphone access",
+        "Начать измерение" to "Start measurement",
+        "Снимок доступных serving/neighbor cell metadata. Никакого сканирования диапазонов и сетевой передачи данных." to "Snapshot of serving/neighbor cell metadata exposed by Android. No band scanning or network transfer.",
+        "Чтение сведений о сотах…" to "Reading cell information…",
+        "Запрошено обновление снимка сотовой сети" to "Cell snapshot refresh requested",
+        "Обновить сведения о сотах" to "Refresh cell information",
+        "Разрешить доступ к параметрам соты" to "Grant access to cell information",
+        "Android относит доступ к идентификаторам сот к разрешению точного местоположения. Sentinel не запрашивает GPS, не запускает сканирование и не отправляет эти данные наружу." to "Android requires precise-location permission to access cell identifiers. Sentinel does not request GPS, scan radio bands or transmit this data.",
+        "OpenCellID · внешняя сверка" to "OpenCellID · external lookup",
+        "API-ключ OpenCellID" to "OpenCellID API key",
+        "не указан" to "not provided",
+        "неизвестно" to "unknown",
+        "кэш" to "cache",
+        "сеть" to "network",
+        "Нет зарегистрированной соты с полным набором идентификаторов для запроса." to "No registered cell has the complete set of identifiers required for a lookup.",
+        "Запрос отправляется в OpenCellID…" to "Sending request to OpenCellID…",
+        "Пользователь запросил внешнюю сверку OpenCellID" to "User requested an external OpenCellID lookup",
+        "Сверить serving cell с OpenCellID" to "Look up serving cell in OpenCellID",
+        "Только после нажатия отправляются MCC/MNC, TAC/LAC, Cell ID, тип сети и API-ключ в OpenCellID. GPS-координаты не отправляются. Ключ не сохраняется и очищается из поля после запроса." to "Only after you tap the button are MCC/MNC, TAC/LAC, Cell ID, radio type and API key sent to OpenCellID. GPS coordinates are not sent. The key is not stored and is cleared from the field after the request.",
+        "Источник данных: OpenCellID · CC BY-SA 4.0 · https://opencellid.org" to "Data source: OpenCellID · CC BY-SA 4.0 · https://opencellid.org",
+        "Разрешения самого Sentinel" to "Sentinel permissions",
+        "Не запрашивается" to "Not requested",
+        "Разрешено" to "Granted",
+        "Не разрешено" to "Not granted",
+        "Этот экран проверяет разрешения Sentinel. Обзор остальных приложений ограничен Android; для полного списка используйте системную панель конфиденциальности." to "This screen checks Sentinel permissions. Android restricts visibility into other apps; use the system privacy dashboard for a broader overview.",
+        "Открыть панель конфиденциальности Android" to "Open Android privacy dashboard",
+        "Настройки разрешений Sentinel" to "Sentinel permission settings",
+        "Пока нет записей." to "No events yet.",
+        "История хранится локально в AES-GCM vault. Сырые аудиоданные, PIN, API-ключи и идентификаторы сот в журнал не записываются." to "History is stored locally in an AES-GCM vault. Raw audio, PINs, API keys and cell identifiers are not written to the journal.",
+        "Ограничение: измерение показывает сигнал с доступного аудиовхода. Оно не доказывает прослушивание и не может надёжно выявить физическую переделку динамика." to "Limitation: the measurement shows the signal from the available audio input. It does not prove eavesdropping or reliably detect a physical loudspeaker modification."
+    )
+
+    fun get(context: Context, russian: String): String {
         val language = if (Build.VERSION.SDK_INT >= 24) {
             context.resources.configuration.locales[0]?.language
         } else {
             @Suppress("DEPRECATION")
             context.resources.configuration.locale?.language
         }
-        return if (language == "ru") russian else english
+        return if (language == "ru") russian else translations[russian] ?: russian
     }
+
+    fun get(context: Context, russian: String, english: String): String =
+        if (isRussian(context)) russian else english
+
+    fun isRussian(context: Context): Boolean = get(context, "ru", "en") == "ru"
 }
