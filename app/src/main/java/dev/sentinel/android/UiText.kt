@@ -112,4 +112,7 @@ object UiText {
         if (isRussian(context)) russian else english
 
     fun isRussian(context: Context): Boolean = get(context, "ru", "en") == "ru"
+
+    fun get(isRussian: Boolean, russian: String, english: String): String =
+        if (isRussian) russian else english
 }

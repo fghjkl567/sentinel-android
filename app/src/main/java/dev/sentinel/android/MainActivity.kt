@@ -106,7 +106,7 @@ private fun SentinelApp() {
                 journalEvents = it
                 journalStatus = UiText.get(context, "Запись сохранена в зашифрованном журнале")
             }.onFailure {
-                journalStatus = "Ошибка журнала: ${it.message ?: UiText.get(context, "не удалось сохранить событие")}"
+                journalStatus = UiText.get(context, "Ошибка журнала: ${it.message ?: "не удалось сохранить событие"}", "Journal error: ${it.message ?: "could not save event"}")
             }
         }
     }
@@ -114,7 +114,7 @@ private fun SentinelApp() {
     LaunchedEffect(eventLogger) {
         val result = withContext(Dispatchers.IO) { runCatching { eventLogger.snapshot() } }
         result.onSuccess { journalEvents = it }
-            .onFailure { journalStatus = "Журнал недоступен: ${it.message ?: UiText.get(context, "ошибка чтения")}" }
+            .onFailure { journalStatus = UiText.get(context, "Журнал недоступен: ${it.message ?: "ошибка чтения"}", "Journal unavailable: ${it.message ?: "read error"}") }
     }
 
     val processLifecycle = remember { ProcessLifecycleOwner.get().lifecycle }
@@ -126,7 +126,7 @@ private fun SentinelApp() {
                     if (lockStore.stopMicOnBackground) {
                         captureJob?.cancel()
                         captureJob = null
-                        if (audioStatus.startsWith("Микрофон активен")) audioStatus = UiText.get(context, "Измерение остановлено при сворачивании")
+                        if (captureJob != null) audioStatus = UiText.get(context, "Измерение остановлено при сворачивании")
                     }
                     pin = ""
                     confirmation = ""
@@ -199,7 +199,7 @@ private fun SentinelApp() {
                             val result = withContext(Dispatchers.Default) { lockStore.verify(submittedPin) }
                             when (result) {
                                 AppLockStore.VerifyResult.Success -> { unlocked = true; message = "" }
-                                is AppLockStore.VerifyResult.RateLimited -> message = "Слишком много попыток. Подождите ${(result.retryAfterMs + 999) / 1000} сек."
+                                is AppLockStore.VerifyResult.RateLimited -> message = UiText.get(context, "Слишком много попыток. Подождите ${(result.retryAfterMs + 999) / 1000} сек.", "Too many attempts. Wait ${(result.retryAfterMs + 999) / 1000} sec.")
                                 AppLockStore.VerifyResult.Invalid -> message = UiText.get(context, "Неверный PIN-код.")
                                 else -> message = UiText.get(context, "Не удалось проверить PIN-код.")
                             }
@@ -267,7 +267,7 @@ private fun SentinelApp() {
                                     enabled = autoLockEnabled,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("Интервал: " + when (autoLockTimeoutMs) {
+                                    Text(UiText.get(context, "Интервал: ", "Interval: ") + when (autoLockTimeoutMs) {
                                         0L -> UiText.get(context, "сразу")
                                         60_000L -> UiText.get(context, "1 минута")
                                         300_000L -> UiText.get(context, "5 минут")
@@ -308,9 +308,9 @@ private fun SentinelApp() {
                             Text("Device Capability Profile", style = MaterialTheme.typography.titleMedium)
                             Text("Android ${deviceProfile.androidVersion} · API ${deviceProfile.apiLevel}")
                             Text(UiText.get(context, "Устройство: ${deviceProfile.deviceName}", "Device: ${deviceProfile.deviceName}"), style = MaterialTheme.typography.bodySmall)
-                            Text("Телефония: ${if (deviceProfile.hasTelephony) UiText.get(context, "доступна") else "не обнаружена"} · микрофон: ${if (deviceProfile.hasMicrophone) UiText.get(context, "есть") else UiText.get(context, "не обнаружен")}", style = MaterialTheme.typography.bodySmall)
-                            Text("Разрешения: микрофон ${if (deviceProfile.microphonePermission) UiText.get(context, "выдано") else UiText.get(context, "не выдано")} · точная геолокация ${if (deviceProfile.fineLocationPermission) UiText.get(context, "выдана") else "не выдана"}", style = MaterialTheme.typography.bodySmall)
-                            Text("AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} кГц" }.ifBlank { UiText.get(context, "нет подтверждённых частот") }}", style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Телефония: ${if (deviceProfile.hasTelephony) "доступна" else "не обнаружена"} · микрофон: ${if (deviceProfile.hasMicrophone) "есть" else "не обнаружен"}", "Telephony: ${if (deviceProfile.hasTelephony) "available" else "not detected"} · microphone: ${if (deviceProfile.hasMicrophone) "present" else "not detected"}"), style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Разрешения: микрофон ${if (deviceProfile.microphonePermission) "выдано" else "не выдано"} · точная геолокация ${if (deviceProfile.fineLocationPermission) "выдана" else "не выдана"}", "Permissions: microphone ${if (deviceProfile.microphonePermission) "granted" else "not granted"} · precise location ${if (deviceProfile.fineLocationPermission) "granted" else "not granted"}"), style = MaterialTheme.typography.bodySmall)
+                            Text("AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { UiText.get(context, "${it / 1000} кГц", "${it / 1000} kHz") }.ifBlank { UiText.get(context, "нет подтверждённых частот") }}", style = MaterialTheme.typography.bodySmall)
                             Text("Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) UiText.get(context, "доступен") else UiText.get(context, "недоступен")}", style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона."), style = MaterialTheme.typography.bodySmall)
                             Button(onClick = { deviceProfile = DeviceCapabilityProfile.inspect(context) }, modifier = Modifier.fillMaxWidth()) { Text(UiText.get(context, "Обновить профиль устройства")) }
@@ -346,10 +346,10 @@ private fun SentinelApp() {
                                             spectrum = sample.spectrumDbfs
                                         }
                                         } catch (e: Exception) {
-                                            if (e !is kotlinx.coroutines.CancellationException) audioStatus = "Ошибка аудио: ${e.message ?: UiText.get(context, "неизвестная ошибка")}"
+                                            if (e !is kotlinx.coroutines.CancellationException) audioStatus = UiText.get(context, "Ошибка аудио: ${e.message ?: "неизвестная ошибка"}", "Audio error: ${e.message ?: "unknown error"}")
                                         } finally {
                                             captureJob = null
-                                            if (audioStatus.startsWith("Микрофон активен")) audioStatus = UiText.get(context, "Измерение завершено")
+                                            if (audioStatus == UiText.get(context, "Микрофон активен — измерение в реальном времени")) audioStatus = UiText.get(context, "Измерение завершено")
                                         }
                                     }
                                 }
@@ -383,7 +383,7 @@ private fun SentinelApp() {
                                         val result = CellularDiagnostics.read(context)
                                         cellStatus = result.status
                                         cellObservations = result.cells
-                                        recordEvent("CELL", "Снимок обновлён; доступных наблюдений: ${result.cells.size}")
+                                        recordEvent("CELL", UiText.get(context, "Снимок обновлён; доступных наблюдений: ${result.cells.size}", "Cell snapshot updated; observations available: ${result.cells.size}"))
                                         cellFindings = CellularRiskAnalyzer.evaluate(
                                             current = result.cells.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
                                             previous = previous.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
