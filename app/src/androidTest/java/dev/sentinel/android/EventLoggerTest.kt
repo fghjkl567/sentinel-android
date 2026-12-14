@@ -52,6 +52,19 @@ class EventLoggerTest {
     }
 
     @Test
+    fun destroyAllStoredDataRevokesVaultAndRemovesLegacyJournal() {
+        logger.append("SECURITY", "sensitive journal entry")
+        legacyFile.writeText("1730000000000 [LEGACY] sensitive plaintext", Charsets.UTF_8)
+
+        assertTrue(logger.destroyAllStoredData())
+
+        assertFalse(vault.containsCiphertext())
+        assertFalse(legacyFile.exists())
+        assertTrue(logger.snapshot().isEmpty())
+        assertTrue(logger.destroyAllStoredData())
+    }
+
+    @Test
     fun migratesLegacyPlaintextOnlyAfterVaultVerification() {
         legacyFile.writeText(
             "1730000000000 [AUDIO] Measurement started\n" +

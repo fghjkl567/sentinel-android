@@ -35,6 +35,15 @@ class EventLogger(context: Context) {
         loadEvents().toList()
     }
 
+    @Throws(Exception::class)
+    fun destroyAllStoredData(): Boolean = synchronized(LOCK) {
+        val vaultRemoved = runCatching { vault.destroy() }.getOrDefault(false)
+        val legacyRemoved = runCatching {
+            !legacyFile.exists() || legacyFile.delete() || !legacyFile.exists()
+        }.getOrDefault(false)
+        vaultRemoved && legacyRemoved
+    }
+
     private fun loadEvents(): List<Event> {
         val encrypted = vault.read()
         if (encrypted != null) {
