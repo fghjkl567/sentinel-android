@@ -233,7 +233,7 @@ private fun SentinelApp() {
             } else if (setupMode) {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(UiText.get(context, "Настройка защиты"), style = MaterialTheme.typography.headlineSmall)
-                    Text(UiText.get(context, "Создайте PIN из 6–12 цифр. Он защищает только Sentinel и не заменяет блокировку Android."))
+                    Text(UiText.get(context, "Создайте PIN из 6–12 цифр. Он ограничивает доступ к интерфейсу Sentinel и не заменяет блокировку Android. В текущей версии PIN ещё не связан с ключом шифрования журнала.", "Create a 6–12 digit PIN. It restricts access to the Sentinel interface and does not replace Android device lock. In this version, the PIN is not yet bound to the journal encryption key."))
                     OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(AppLockStore.MAX_PIN_LENGTH) },
                         label = { Text(UiText.get(context, "Новый PIN")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), enabled = !busy,
