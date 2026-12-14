@@ -6,7 +6,7 @@
 ![Android 6.0+](https://img.shields.io/badge/Android-6.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white)
 
-[Русский](README.md) · [Documentation index](docs/README.md) · [Roadmap](docs/ROADMAP.md)
+[Русский](README.md) · [Documentation index](docs/README.en.md) · [Roadmap](docs/ROADMAP.en.md)
 
 Sentinel helps users inspect selected privacy and device signals on Android: microphone spectrum, exposed cellular metadata, the app's own sensitive permissions, and optional PIN-gated access.
 
@@ -28,7 +28,7 @@ A normal third-party Android app cannot reliably prove that an IMSI-catcher or r
 
 Sentinel uses public Android APIs and requests runtime access when needed. The current manifest declares microphone, fine-location, and Internet permissions. Cellular fields vary by Android version, OEM, modem, carrier, and granted permissions. OpenCellID requests disclose the required cell fields only after the user initiates a lookup.
 
-Sentinel does not intercept calls, SMS, cellular traffic, or other subscribers' identifiers. See [the privacy model](docs/PRIVACY.md).
+Sentinel does not intercept calls, SMS, cellular traffic, or other subscribers' identifiers. See [the privacy model](docs/PRIVACY.en.md).
 
 ## Build
 
@@ -44,6 +44,6 @@ CI builds a debug APK and runs JVM unit tests and Android Lint. A debug artifact
 
 ## Documentation
 
-Start with the [English documentation index](docs/README.en.md) or [Russian documentation index](docs/README.md). Core documents are maintained in both languages.
+Start with the [English documentation index](docs/README.en.md) or [Russian documentation index](docs/README.en.md). Core documents are maintained in both languages.
 
 Sentinel is early-stage software. The local event journal is encrypted with AES-256-GCM using an Android Keystore key. The PIN is not yet cryptographically bound to vault access. Duress PIN, extended network diagnostics, broad device validation, and the first signed production release are not complete.

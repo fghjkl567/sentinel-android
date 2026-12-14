@@ -7,10 +7,10 @@ Read in this order:
 2. [Architecture](ARCHITECTURE.en.md)
 3. [Privacy](PRIVACY.en.md)
 4. [App lock security](APP_LOCK_SECURITY.en.md)
-5. [Cellular security](CELLULAR_SECURITY_DESIGN.md)
+5. [Cellular security](CELLULAR_SECURITY_DESIGN.en.md)
 6. [Roadmap](ROADMAP.en.md)
 7. [Development](DEVELOPMENT.en.md)
-8. [Release guide](RELEASING.md)
+8. [Release guide](RELEASING.en.md)
 
 | Goal | Document |
 |---|---|
