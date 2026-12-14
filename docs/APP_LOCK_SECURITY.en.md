@@ -30,6 +30,6 @@ Compose text inputs expose immutable `String` values. They cannot be reliably ov
 
 `EventLogger` uses this vault for the local event journal. Legacy plaintext data is migrated only after the encrypted copy is written and read back successfully. The journal is bounded to the latest 1,000 events and excludes raw audio, PINs, API keys, cell identifiers and precise location.
 
-The PIN gate is **not yet cryptographically bound to vault access**. Unlocking the UI does not derive or unlock the vault key. The journal is encrypted at rest, but this does not protect it from a running, unlocked or compromised Sentinel process.
+The PIN gate is **not yet cryptographically bound to vault access**. Unlocking the UI does not derive or unlock the vault key. The UI now loads journal entries only after unlock and clears them from UI state when locked; this reduces incidental exposure but is not a cryptographic boundary. The vault remains accessible to the running Sentinel process, and its key does not require the PIN.
 
 `destroy()` first deletes the vault key from Android Keystore and then deletes the app-owned ciphertext file. This is key revocation plus best-effort file deletion, not a promise of physical flash overwrite. Duress Mode is not implemented.
