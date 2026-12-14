@@ -110,7 +110,12 @@ object UiText {
         "Обнаруженная #1" to "Observed #1",
         "Информация" to "Info",
         "Низкий" to "Low",
-        "Умеренный" to "Moderate"
+        "Умеренный" to "Moderate",
+        "Основной вид" to "Overview",
+        "Подробный вид" to "Detailed",
+        "Тема: Светлая" to "Theme: Light",
+        "Тема: Тёмная" to "Theme: Dark",
+        "Тема: Системная" to "Theme: System"
     )
 
     fun get(context: Context, russian: String): String {

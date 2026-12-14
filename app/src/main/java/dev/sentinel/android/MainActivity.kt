@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -35,7 +38,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -90,6 +97,9 @@ private fun SentinelApp() {
     var audioDb by remember { mutableStateOf<Double?>(null) }
     var audioSampleRate by remember { mutableStateOf(16_000) }
     var spectrum by remember { mutableStateOf(List(7) { -120.0 }) }
+    val appearancePrefs = remember(context) { context.getSharedPreferences("sentinel_appearance", Context.MODE_PRIVATE) }
+    var themeMode by remember(appearancePrefs) { mutableStateOf(appearancePrefs.getString("theme_mode", "system") ?: "system") }
+    var detailedView by remember(appearancePrefs) { mutableStateOf(appearancePrefs.getBoolean("detailed_view", false)) }
     var deviceProfile by remember { mutableStateOf(DeviceCapabilityProfile.inspect(context)) }
     var journalEvents by remember { mutableStateOf(emptyList<EventLogger.Event>()) }
     var journalStatus by remember { mutableStateOf(UiText.get(context, "Зашифрованный локальный журнал")) }
@@ -186,7 +196,8 @@ private fun SentinelApp() {
         if (!granted) audioStatus = UiText.get(context, "Доступ к микрофону не предоставлен")
     }
 
-    MaterialTheme {
+    val darkTheme = when (themeMode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+    MaterialTheme(colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()) {
         Surface(modifier = Modifier.fillMaxSize()) {
             if (!unlocked) {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -251,6 +262,30 @@ private fun SentinelApp() {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("SENTINEL", style = MaterialTheme.typography.headlineMedium)
                     Text(UiText.get(context, "Локальная диагностика приватности"), style = MaterialTheme.typography.bodyLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = {
+                                detailedView = !detailedView
+                                appearancePrefs.edit().putBoolean("detailed_view", detailedView).apply()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (detailedView) UiText.get(context, "Подробный вид", "Detailed") else UiText.get(context, "Основной вид", "Overview"))
+                        }
+                        Button(
+                            onClick = {
+                                themeMode = when (themeMode) { "system" -> "light"; "light" -> "dark"; else -> "system" }
+                                appearancePrefs.edit().putString("theme_mode", themeMode).apply()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(when (themeMode) {
+                                "light" -> UiText.get(context, "Тема: Светлая", "Theme: Light")
+                                "dark" -> UiText.get(context, "Тема: Тёмная", "Theme: Dark")
+                                else -> UiText.get(context, "Тема: Системная", "Theme: System")
+                            })
+                        }
+                    }
                     if (lockStore.isEnabled) {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -316,10 +351,12 @@ private fun SentinelApp() {
                             Text(UiText.get(context, "Профиль возможностей устройства", "Device capability profile"), style = MaterialTheme.typography.titleMedium)
                             Text(UiText.get(context, "Android ${deviceProfile.androidVersion} · API ${deviceProfile.apiLevel}", "Android ${deviceProfile.androidVersion} · API ${deviceProfile.apiLevel}"))
                             Text(UiText.get(context, "Устройство: ${deviceProfile.deviceName}", "Device: ${deviceProfile.deviceName}"), style = MaterialTheme.typography.bodySmall)
-                            Text(UiText.get(context, "Телефония: ${if (deviceProfile.hasTelephony) "доступна" else "не обнаружена"} · микрофон: ${if (deviceProfile.hasMicrophone) "есть" else "не обнаружен"}", "Telephony: ${if (deviceProfile.hasTelephony) "available" else "not detected"} · microphone: ${if (deviceProfile.hasMicrophone) "present" else "not detected"}"), style = MaterialTheme.typography.bodySmall)
-                            Text(UiText.get(context, "Разрешения: микрофон ${if (deviceProfile.microphonePermission) "выдано" else "не выдано"} · точная геолокация ${if (deviceProfile.fineLocationPermission) "выдана" else "не выдана"}", "Permissions: microphone ${if (deviceProfile.microphonePermission) "granted" else "not granted"} · precise location ${if (deviceProfile.fineLocationPermission) "granted" else "not granted"}"), style = MaterialTheme.typography.bodySmall)
-                            Text(UiText.get(context, "AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} кГц" }.ifBlank { "нет подтверждённых частот" }}", "AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} kHz" }.ifBlank { "no confirmed rates" }}"), style = MaterialTheme.typography.bodySmall)
-                            Text(UiText.get(context, "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "доступен" else "недоступен"}", "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "available" else "unavailable"}"), style = MaterialTheme.typography.bodySmall)
+                            if (detailedView) {
+                                Text(UiText.get(context, "Телефония: ${if (deviceProfile.hasTelephony) "доступна" else "не обнаружена"} · микрофон: ${if (deviceProfile.hasMicrophone) "есть" else "не обнаружен"}", "Telephony: ${if (deviceProfile.hasTelephony) "available" else "not detected"} · microphone: ${if (deviceProfile.hasMicrophone) "present" else "not detected"}"), style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "Разрешения: микрофон ${if (deviceProfile.microphonePermission) "выдано" else "не выдано"} · точная геолокация ${if (deviceProfile.fineLocationPermission) "выдана" else "не выдана"}", "Permissions: microphone ${if (deviceProfile.microphonePermission) "granted" else "not granted"} · precise location ${if (deviceProfile.fineLocationPermission) "granted" else "not granted"}"), style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} кГц" }.ifBlank { "нет подтверждённых частот" }}", "AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} kHz" }.ifBlank { "no confirmed rates" }}"), style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "доступен" else "недоступен"}", "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "available" else "unavailable"}"), style = MaterialTheme.typography.bodySmall)
+                            }
                             Text(UiText.get(context, "Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона."), style = MaterialTheme.typography.bodySmall)
                             Button(onClick = { deviceProfile = DeviceCapabilityProfile.inspect(context) }, modifier = Modifier.fillMaxWidth()) { Text(UiText.get(context, "Обновить профиль устройства")) }
                         }
@@ -331,9 +368,14 @@ private fun SentinelApp() {
                             Text(audioDb?.let { UiText.get(context, "Уровень сигнала: %.1f dBFS", "Signal level: %.1f dBFS").format(if (UiText.isRussian(context)) java.util.Locale("ru", "RU") else java.util.Locale.US, it) } ?: UiText.get(context, "Аудиоданные не записываются и не сохраняются."))
                             Text(UiText.get(context, "Частота дискретизации: ${"%.1f".format(java.util.Locale("ru", "RU"), audioSampleRate / 1_000.0)} кГц", "Sample rate: ${"%.1f".format(java.util.Locale.US, audioSampleRate / 1_000.0)} kHz"), style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Спектр частот (80 Гц – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} кГц)", "Frequency spectrum (80 Hz – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} kHz)"), style = MaterialTheme.typography.labelLarge)
-                            Text(UiText.get(context, "Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку."), style = MaterialTheme.typography.bodySmall)
-                            SpectrumAnalyzer.bandLabels(audioSampleRate).zip(spectrum).forEach { (band, level) ->
-                                Text(UiText.get(context, "$band Гц: ${"%.0f".format(level)} dBFS", "$band Hz: ${"%.0f".format(level)} dBFS"), style = MaterialTheme.typography.bodySmall)
+                            SpectrumBars(spectrum)
+                            if (detailedView) {
+                                Text(UiText.get(context, "Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку."), style = MaterialTheme.typography.bodySmall)
+                                SpectrumAnalyzer.bandLabels(audioSampleRate).zip(spectrum).forEach { (band, level) ->
+                                    Text(UiText.get(context, "$band Гц: ${"%.0f".format(level)} dBFS", "$band Hz: ${"%.0f".format(level)} dBFS"), style = MaterialTheme.typography.bodySmall)
+                                }
+                            } else {
+                                Text(UiText.get(context, "Основной обзор · технические данные доступны в подробном режиме.", "Overview · technical data is available in detailed mode."), style = MaterialTheme.typography.bodySmall)
                             }
                             Button(onClick = {
                                 if (captureJob != null) {
@@ -382,8 +424,11 @@ private fun SentinelApp() {
                             }
                             cellObservations.forEachIndexed { index, cell ->
                                 Text(UiText.get(context, "${if (cell.registered) "Обслуживающая" else "Обнаруженная"} #${index + 1} · ${cell.technology}", "${if (cell.registered) "Serving" else "Observed"} #${index + 1} · ${cell.technology}"), style = MaterialTheme.typography.labelLarge)
-                                Text(cell.identity, style = MaterialTheme.typography.bodySmall)
-                                Text(UiText.get(context, "Сигнал: ${cell.signalDbm} dBm · время измерения: ${cell.timestampNanos} ns", "Signal: ${cell.signalDbm} dBm · timestamp: ${cell.timestampNanos} ns"), style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "Сигнал: ${cell.signalDbm} dBm", "Signal: ${cell.signalDbm} dBm"), style = MaterialTheme.typography.bodySmall)
+                                if (detailedView) {
+                                    Text(cell.identity, style = MaterialTheme.typography.bodySmall)
+                                    Text(UiText.get(context, "Время измерения: ${cell.timestampNanos} ns", "Observation timestamp: ${cell.timestampNanos} ns"), style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                             Button(onClick = {
                                 if (!cellGranted) {
@@ -506,6 +551,27 @@ private fun SentinelApp() {
                     Text(UiText.get(context, "Ограничение: измерение показывает сигнал с доступного аудиовхода. Оно не доказывает прослушивание и не может надёжно выявить физическую переделку динамика."), style = MaterialTheme.typography.bodySmall)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SpectrumBars(values: List<Double>) {
+    val barColor = MaterialTheme.colorScheme.primary
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    Canvas(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).then(Modifier)) {
+        if (values.isEmpty()) return@Canvas
+        drawRect(color = trackColor, size = size)
+        val gap = size.width * 0.012f
+        val barWidth = (size.width - gap * (values.size - 1)) / values.size
+        values.forEachIndexed { index, dbfs ->
+            val normalized = ((dbfs + 100.0) / 100.0).coerceIn(0.03, 1.0).toFloat()
+            val barHeight = size.height * normalized
+            drawRect(
+                color = barColor,
+                topLeft = Offset(x = index * (barWidth + gap), y = size.height - barHeight),
+                size = Size(width = barWidth, height = barHeight)
+            )
         }
     }
 }
