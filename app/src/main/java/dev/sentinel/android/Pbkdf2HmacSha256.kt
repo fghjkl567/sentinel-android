@@ -49,8 +49,8 @@ internal object Pbkdf2HmacSha256 {
             }
         val mac = Mac.getInstance("HmacSHA256")
         val block = ByteArray(salt.size + 4)
-        var u: ByteArray? = null
-        var accumulator: ByteArray? = null
+        var uToWipe: ByteArray? = null
+        var accumulatorToWipe: ByteArray? = null
         val output = ByteArray(outputBytes)
         try {
             mac.init(SecretKeySpec(passwordBytes, "HmacSHA256"))
@@ -64,22 +64,27 @@ internal object Pbkdf2HmacSha256 {
                 block[blockSize - 2] = (blockIndex ushr 8).toByte()
                 block[blockSize - 1] = blockIndex.toByte()
 
-                u = mac.doFinal(block)
-                accumulator = u.copyOf()
+                var currentU = mac.doFinal(block)
+                uToWipe = currentU
+                val blockAccumulator = currentU.copyOf()
+                accumulatorToWipe = blockAccumulator
                 for (round in 1 until iterations) {
-                    val next = mac.doFinal(u)
-                    u.fill(0)
-                    u = next
-                    for (i in accumulator.indices) accumulator[i] =
-                        (accumulator[i].toInt() xor u[i].toInt()).toByte()
+                    val next = mac.doFinal(currentU)
+                    currentU.fill(0)
+                    currentU = next
+                    uToWipe = currentU
+                    for (i in blockAccumulator.indices) {
+                        blockAccumulator[i] =
+                            (blockAccumulator[i].toInt() xor currentU[i].toInt()).toByte()
+                    }
                 }
-                val count = minOf(accumulator.size, outputBytes - outputOffset)
-                accumulator.copyInto(output, outputOffset, 0, count)
+                val count = minOf(blockAccumulator.size, outputBytes - outputOffset)
+                blockAccumulator.copyInto(output, outputOffset, 0, count)
                 outputOffset += count
-                u.fill(0)
-                u = null
-                accumulator.fill(0)
-                accumulator = null
+                currentU.fill(0)
+                uToWipe = null
+                blockAccumulator.fill(0)
+                accumulatorToWipe = null
                 blockIndex++
             }
             return output
@@ -89,8 +94,8 @@ internal object Pbkdf2HmacSha256 {
         } finally {
             passwordBytes.fill(0)
             block.fill(0)
-            u?.fill(0)
-            accumulator?.fill(0)
+            uToWipe?.fill(0)
+            accumulatorToWipe?.fill(0)
         }
     }
 }
