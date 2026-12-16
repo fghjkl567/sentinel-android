@@ -100,9 +100,11 @@
 - [x] Add standalone AES-256-GCM vault storage primitive backed by a dedicated Android Keystore key (not yet wired to event history or UI)
 - [x] Integrate EventLogger with authenticated AES-256-GCM vault; migrate legacy plaintext log only after read-back verification
 - [ ] Implement a distinct Duress PIN with an irreversible, explicitly documented emergency flow; never activate destructive behavior during setup or verification
-- [ ] Bind the primary PIN to vault access using a random data-encryption key (DEK), a PIN-derived wrapping key and a Keystore-held pepper; never derive the vault AES key directly from a short PIN
-- [ ] Test every migration interruption point: before/after temporary ciphertext write, wrapped-key write, manifest switch and old-key deletion; recovery must choose one complete format and never silently discard the only decryptable copy
-- [ ] Test wrong PIN, corrupted wrapper, missing Keystore pepper, tampered ciphertext, process restart and device reboot; all failures must remain fail-closed
+- [x] Add a PIN-wrapped random 256-bit DEK primitive using PBKDF2-HMAC-SHA-256 and a separate Android Keystore HMAC pepper (not yet connected to EventLogger)
+- [x] Add an isolated AES-256-GCM PIN-session store using the unwrapped DEK, AtomicFile, bounded payloads and the persistent destruction marker (not yet connected to EventLogger)
+- [ ] Bind the primary PIN to the active EventLogger vault through a crash-safe migration; never derive the vault AES key directly from a short PIN
+- [ ] Implement a persistent migration manifest/state machine and recovery for interruption before/after temporary ciphertext write, wrapped-key write, manifest switch and old-key deletion; never silently discard the only decryptable copy
+- [ ] Test wrong PIN, corrupted wrapper, missing Keystore pepper, tampered ciphertext, process restart and device reboot across the integrated migration; all failures must remain fail-closed
 - [ ] Keep the unwrapped DEK only in a short-lived in-memory session; clear session references on Emergency Lock, auto-lock, process background timeout and app exit
 
 - [ ] Add Duress handling that revokes/destroys the wrapped vault key first, verifies the vault is no longer decryptable, then performs best-effort ciphertext/file cleanup
@@ -111,7 +113,7 @@
 - [ ] Add a non-destructive Emergency Lock distinct from Duress; it clears sensitive UI/session state without deleting keys or history
 - [ ] Define recovery, re-enrollment and accidental-trigger safeguards; after confirmed Duress activation, ordinary unlock must not restore destroyed data
 - [ ] Test process death, interrupted erasure, Keystore key invalidation, storage-full conditions, notification failure and repeated activation
-- [x] Add Android instrumentation tests for vault round-trip, tamper detection, key revocation and event-journal migration (emulator CI currently blocked by hosted emulator startup; runtime tests still need a working device/emulator run)
+- [x] Add Android instrumentation tests for legacy vault round-trip, tamper detection, key revocation, event-journal migration and isolated PIN-session store round-trip / closed-session / tamper / destruction-marker behavior (27 tests passed on Android API 29 emulator in CI)
 - [ ] Verify data backup/restore exclusions
 
 ## 0.45 — emergency security and storage discipline
