@@ -61,6 +61,22 @@ class EncryptedVaultStoreTest {
     }
 
     @Test
+    fun openReadRestoresAtomicFileBackupWhenBaseFileIsMissing() {
+        val payload = "recover legacy backup".toByteArray(Charsets.UTF_8)
+        store.write(payload)
+        val backup = File(vaultFile.path + ".bak")
+        assertTrue(vaultFile.renameTo(backup))
+
+        val restored = store.read()
+
+        assertArrayEquals(payload, restored)
+        assertTrue(vaultFile.exists())
+        assertFalse(backup.exists())
+        payload.fill(0)
+        restored?.fill(0)
+    }
+
+    @Test
     fun modifiedCiphertextIsRejected() {
         store.write("integrity".toByteArray(Charsets.UTF_8))
         val envelope = vaultFile.readBytes()

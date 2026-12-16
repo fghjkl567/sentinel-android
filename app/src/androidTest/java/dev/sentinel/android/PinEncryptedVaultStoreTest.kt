@@ -53,6 +53,22 @@ class PinEncryptedVaultStoreTest {
     }
 
     @Test
+    fun openReadRestoresAtomicFileBackupWhenBaseFileIsMissing() {
+        val payload = "recover PIN vault backup".toByteArray()
+        unlock().use { store.write(payload, it) }
+        val backup = File(vaultFile.path + ".bak")
+        assertTrue(vaultFile.renameTo(backup))
+
+        val restored = unlock().use { store.read(it) }
+
+        assertArrayEquals(payload, restored)
+        assertTrue(vaultFile.exists())
+        assertFalse(backup.exists())
+        payload.fill(0)
+        restored?.fill(0)
+    }
+
+    @Test
     fun closedSessionCannotReadOrWrite() {
         val session = unlock()
         store.write(byteArrayOf(1, 2, 3), session)

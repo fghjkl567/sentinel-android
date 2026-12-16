@@ -104,6 +104,21 @@ class VaultMigrationCoordinatorTest {
     }
 
     @Test
+    fun interruptionAfterLegacyDestructionRecoversPinVaultWithoutLegacyFallback() {
+        manager.initialize("123456".toCharArray())
+        val interrupted = coordinator(VaultMigrationCoordinator.Checkpoint.AFTER_LEGACY_DESTRUCTION)
+        manager.unlock("123456".toCharArray()).use { session ->
+            assertThrows(IOException::class.java) { interrupted.migrateToPin(session) }
+            assertFalse(legacyFile.exists())
+            assertTrue(pinFile.exists())
+            assertEquals(VaultMigrationCoordinator.State.PIN_ACTIVE, coordinator().recover(session))
+            val restored = pinStore.read(session)
+            assertArrayEquals(original, restored)
+            restored?.fill(0)
+        }
+    }
+
+    @Test
     fun wrongPinAfterManifestDoesNotFallBackOrDeleteLegacyArtifacts() {
         manager.initialize("123456".toCharArray())
         val interrupted = coordinator(VaultMigrationCoordinator.Checkpoint.AFTER_MANIFEST_COMMIT)

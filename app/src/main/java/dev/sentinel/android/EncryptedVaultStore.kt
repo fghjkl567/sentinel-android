@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
@@ -67,8 +68,8 @@ class EncryptedVaultStore(context: Context) {
     @Throws(GeneralSecurityException::class, IOException::class)
     fun read(): ByteArray? {
         ensureAvailable()
-        if (!atomicFile.baseFile.exists()) return null
-        val envelope = atomicFile.openRead().use { input ->
+        val envelope = try {
+            atomicFile.openRead().use { input ->
             val output = WipingByteArrayOutputStream()
             val buffer = ByteArray(8_192)
             var total = 0
@@ -85,6 +86,8 @@ class EncryptedVaultStore(context: Context) {
                 buffer.fill(0)
                 output.wipe()
             }
+        } catch (_: FileNotFoundException) {
+            return null
         }
 
         var nonce: ByteArray? = null
