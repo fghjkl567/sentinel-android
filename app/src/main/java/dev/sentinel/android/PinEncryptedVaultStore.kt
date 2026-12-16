@@ -96,6 +96,7 @@ class PinEncryptedVaultStore(context: Context) {
                 buffer.fill(0)
                 output.wipe()
             }
+            }
         } catch (_: FileNotFoundException) {
             return null
         }
