@@ -1,6 +1,7 @@
 package dev.sentinel.android
 
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.log10
 import kotlin.math.sin
@@ -23,6 +24,7 @@ object SpectrumAnalyzer {
         return bands.indices.filter { bands[it].endInclusive <= nyquist }
     }
 
+    /** One-sided band RMS in dBFS, referenced to full-scale PCM, with a -120 dB floor. */
     fun analyze(samples: ShortArray, count: Int, sampleRate: Int): List<Double> {
         require(count > 0 && count <= samples.size)
         require(sampleRate > 0)
@@ -32,8 +34,10 @@ object SpectrumAnalyzer {
         require(fftSize >= 2)
         val real = DoubleArray(fftSize)
         val imag = DoubleArray(fftSize)
+        var windowEnergy = 0.0
         for (i in 0 until fftSize) {
             val window = 0.5 - 0.5 * cos(2.0 * PI * i / (fftSize - 1))
+            windowEnergy += window * window
             real[i] = samples[i].toDouble() / 32768.0 * window
         }
 
@@ -72,18 +76,21 @@ object SpectrumAnalyzer {
             length = length shl 1
         }
 
-        return activeBandIndices(sampleRate).map { bandIndex ->
+        val active = activeBandIndices(sampleRate)
+        return active.map { bandIndex ->
             val range = bands[bandIndex]
-            val first = (range.start * fftSize / sampleRate).toInt().coerceAtLeast(1)
-            val last = (range.endInclusive * fftSize / sampleRate).toInt().coerceAtMost(fftSize / 2)
-            if (last < first) return@map -120.0
+            // Adjacent bands are half-open. Include the final displayed upper endpoint once.
+            val first = ceil(range.start * fftSize / sampleRate).toInt().coerceAtLeast(1)
+            val upper = range.endInclusive * fftSize / sampleRate
+            val last = if (bandIndex == active.last()) upper.toInt() else ceil(upper).toInt() - 1
+            if (last < first || windowEnergy == 0.0) return@map -120.0
             var power = 0.0
-            var bins = 0
             for (bin in first..last) {
-                power += real[bin] * real[bin] + imag[bin] * imag[bin]
-                bins++
+                val weight = if (bin == fftSize / 2) 1.0 else 2.0
+                power += weight * (real[bin] * real[bin] + imag[bin] * imag[bin])
             }
-            val magnitude = if (bins == 0) 0.0 else sqrt(power / bins) / fftSize
+            // Parseval normalization compensates the Hann window, independent of band width.
+            val magnitude = sqrt(power / (fftSize * windowEnergy))
             if (magnitude <= 1e-6) -120.0 else (20.0 * log10(magnitude)).coerceIn(-120.0, 0.0)
         }
     }
