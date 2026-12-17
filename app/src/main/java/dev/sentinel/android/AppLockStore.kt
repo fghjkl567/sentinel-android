@@ -26,9 +26,11 @@ class AppLockStore(context: Context) {
             if (!isEnabled) return false
             if (prefs.getBoolean(KEY_MANUAL_LOCKED, false)) return true
             if (!autoLockEnabled) return false
-            val backgroundedAt = backgroundedAtMs
-            if (backgroundedAt <= 0L) return true
-            return System.currentTimeMillis() - backgroundedAt >= autoLockTimeoutMs
+            val wall = backgroundedAtMs
+            val monotonic = prefs.getLong(KEY_BACKGROUND_ELAPSED, 0L)
+            // A reversed clock or missing monotonic timestamp cannot extend an unlocked session.
+            return graceExpired(wall, System.currentTimeMillis(), autoLockTimeoutMs) ||
+                graceExpired(monotonic, android.os.SystemClock.elapsedRealtime(), autoLockTimeoutMs)
         }
 
     fun setAutoLockEnabled(enabled: Boolean) {
@@ -49,11 +51,12 @@ class AppLockStore(context: Context) {
         prefs.edit().putBoolean(KEY_MANUAL_LOCKED, true).commit()
 
     fun markBackgrounded() {
-        prefs.edit().putLong(KEY_BACKGROUND_AT, System.currentTimeMillis()).commit()
+        prefs.edit().putLong(KEY_BACKGROUND_AT, System.currentTimeMillis())
+            .putLong(KEY_BACKGROUND_ELAPSED, android.os.SystemClock.elapsedRealtime()).commit()
     }
 
     fun clearBackgroundTimestamp() {
-        prefs.edit().putLong(KEY_BACKGROUND_AT, 0L).commit()
+        prefs.edit().remove(KEY_BACKGROUND_AT).remove(KEY_BACKGROUND_ELAPSED).commit()
     }
 
     fun configure(pin: CharArray): Boolean {
@@ -192,6 +195,10 @@ class AppLockStore(context: Context) {
         private const val KEY_AUTO_LOCK = "auto_lock_enabled"
         private const val KEY_AUTO_LOCK_TIMEOUT = "auto_lock_timeout_ms"
         private const val KEY_STOP_MIC = "stop_mic_on_background"
+        internal fun graceExpired(start: Long, now: Long, timeout: Long): Boolean =
+            start <= 0L || now < start || now - start >= timeout
+
+        private const val KEY_BACKGROUND_ELAPSED = "backgrounded_elapsed_ms"
         private const val KEY_BACKGROUND_AT = "backgrounded_at_ms"
         private const val KEY_MANUAL_LOCKED = "manual_locked"
     }

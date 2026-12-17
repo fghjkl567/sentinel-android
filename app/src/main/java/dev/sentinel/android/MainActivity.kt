@@ -141,7 +141,8 @@ private fun SentinelApp() {
     }
 
     val processLifecycle = remember { ProcessLifecycleOwner.get().lifecycle }
-    DisposableEffect(processLifecycle, lockStore.isEnabled, autoLockEnabled, autoLockTimeoutMs, stopMicOnBackground) {
+    // Re-registering an observer on a settings toggle replays ON_START while still foregrounded.
+    DisposableEffect(processLifecycle, lockStore) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
@@ -159,12 +160,7 @@ private fun SentinelApp() {
                     }
                 }
                 Lifecycle.Event.ON_START -> {
-                    if (lockStore.isEnabled && lockStore.autoLockEnabled) {
-                        val backgroundedAt = lockStore.backgroundedAtMs
-                        val expired = backgroundedAt <= 0L ||
-                            System.currentTimeMillis() - backgroundedAt >= lockStore.autoLockTimeoutMs
-                        if (expired) unlocked = false
-                    }
+                    if (lockStore.shouldLockOnLaunch) unlocked = false
                     lockStore.clearBackgroundTimestamp()
                 }
                 else -> Unit
