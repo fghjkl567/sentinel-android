@@ -84,7 +84,7 @@ References: PilferShush separates passive capture and NUHF playback (F-Droid des
 | M36 | P2 | [MODIFIED] | Incident Reports | User reports, sources and limitations, safe export. |
 | M37 | P0 | [MODIFIED] | Device Lab | Physical devices, calls, routes, screen, battery and API 23–36. |
 | M38 | P0 | [ADDED] | Security Regression | IPC, permissions, backup, dependency audit, negative tests; map applicable OWASP MASVS controls to MASTG test evidence.; [security acceptance](SECURITY_ACCEPTANCE.en.md) |
-| M39 | P0 | [MODIFIED] | Release Hardening | Signing, SHA-256, SBOM, R8 with regression, CI secrets. |
+| M39 | P0 | [MODIFIED] | Release hardening | [CI/CD rollout and signing gates](CI_CD.en.md); exact master CI, signature identity, SHA-256, SBOM, R8 regression, secrets. |
 | M40 | P0 | [MODIFIED] | Release Candidate | Verified matrix, changelog, privacy; manual approval. |
 
 ## [ADDED] Chat handoff

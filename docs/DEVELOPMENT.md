@@ -16,7 +16,7 @@ Android 4.4 (API 19) не входит в текущую матрицу: для 
 Из корня репозитория:
 
 ```bash
-gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
+gradle --no-daemon --build-cache --parallel :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 
 Проверки соответствуют основному CI workflow:
@@ -63,3 +63,7 @@ CI публикует APK как временный artifact. Он не подп
 ## Актуальные ветки и доказательства тестов
 
 CI содержит изменения SDK cache и branch-local warm cache; точные SHA и результаты в [приёмке релиза](RELEASE_ACCEPTANCE.md). Использовать Gradle-вызов, доступный на выбранной ветке; не переносить wrapper-инструкции RC на ревизию без wrapper. Cache hit и debug build PASS не доказывают release/device/security acceptance. API36 Google APIs quick smoke RC 018e19a прошёл, полная матрица — нет. См. [руководство](USER_GUIDE.md) и [сообщение об ошибке](REPORTING.md) для закрытого тестирования.
+
+## CI/CD rollout
+
+[Архитектура и эксплуатация CI/CD](CI_CD.md) — workflows по веткам, SDK/Gradle caches, единая загрузка эмулятора, проверка точного артефакта и текущие результаты. В hardened integration использовать проверенный Gradle Wrapper 8.9 (`./gradlew` с `--no-configuration-cache`), не установленный Gradle; текущие dev/internal используют установленный Gradle. Не переносить release/cache настройки между ветками без ревью различий.

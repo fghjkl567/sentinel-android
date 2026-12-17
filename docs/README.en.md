@@ -53,3 +53,4 @@ M01–M03 and M10 remain defined in the acoustic roadmap; M37–M40 are recurrin
 
 - [User guide](USER_GUIDE.en.md) — first launch, practical diagnostics, interpretation and limitations.
 - [Reporting bugs and vulnerabilities](REPORTING.en.md) — safe evidence and closed-testing handoff.
+- [CI/CD architecture and operations](CI_CD.en.md) — rollout, Gradle/SDK caching, emulator jobs, exact release gates.

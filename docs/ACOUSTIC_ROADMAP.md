@@ -84,7 +84,7 @@
 | M36 | P2 | [MODIFIED] | Incident Reports | Пользовательские отчёты, источники и ограничения, безопасный экспорт. |
 | M37 | P0 | [MODIFIED] | Device Lab | Физические устройства, звонки, маршруты, экран, батарея и API 23–36. |
 | M38 | P0 | [ADDED] | Security Regression | IPC, permissions, backup, dependency audit, негативные тесты; сопоставить применимые контроли OWASP MASVS с тестами MASTG.; [приёмка безопасности](SECURITY_ACCEPTANCE.md) |
-| M39 | P0 | [MODIFIED] | Release Hardening | Подпись, SHA-256, SBOM, R8 с регрессией, CI secrets. |
+| M39 | P0 | [MODIFIED] | Release Hardening | [CI/CD rollout и signing gates](CI_CD.md); exact master CI, идентичность подписи, SHA-256, SBOM, R8 с регрессией, secrets. |
 | M40 | P0 | [MODIFIED] | Release Candidate | Подтверждённая матрица, changelog, privacy; ручное утверждение. |
 
 ## [ADDED] Передача между чатами

@@ -108,3 +108,7 @@ RC candidate **master 018e19a**, не последние integration e52b110 и�
 CI-only: dev 091d3d1 (SDK cache, #15), [50181433824](https://github.com/fghjkl567/sentinel-android/actions/runs/50181433824) все три jobs PASS; dev c21844e (#16, warm Gradle caches/single emulator boot), [50183890698](https://github.com/fghjkl567/sentinel-android/actions/runs/50183890698) выполнялся при проверке. Integration e52b110 [50183910658](https://github.com/fghjkl567/sentinel-android/actions/runs/50183910658) и internal 5a68d9b [50183880640](https://github.com/fghjkl567/sentinel-android/actions/runs/50183880640) выполнялись; предыдущие heads успешны, но не доказательство новых. main d87f8c4 не изменён. #11–13 остаются draft. Документационный поток не менял приложение.
 
 [Руководство пользователя](USER_GUIDE.md) и [порядок сообщения об ошибках](REPORTING.md) уточняют R07 и закрытое тестирование; не являются выполненными тестами приёмки.
+
+## M39 — эксплуатационная документация CI/CD
+
+[Архитектура и эксплуатация CI/CD](CI_CD.md) — актуальная точка контроля rollout. Разделяет dev/internal/main-rollout и hardened integration e52b110, описывает точный master-tip release gate; исторические записи runs выше сохраняются. Новая production-подпись, полный rollout и R06 пока не подтверждены.

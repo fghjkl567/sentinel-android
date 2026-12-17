@@ -1,5 +1,7 @@
 # Building and publishing a signed release
 
+> **Do not publish using this guide before rollout approval.** Current branches contain different release.yml variants. Hardened integration requires a stable tag on current master tip and latest successful master push CI with all four mandatory jobs. See [CI/CD](CI_CD.en.md) and [acceptance](RELEASE_ACCEPTANCE.en.md). Legacy workflow does not enforce these gates.
+
 The repository has a tag-triggered workflow at `.github/workflows/release.yml`. Pushing a tag such as `v0.1.0` runs unit tests, Android Lint, and produces a signed APK and AAB before creating a GitHub Release.
 
 ## One-time signing setup
@@ -36,10 +38,7 @@ The workflow decodes the keystore into the ephemeral runner's temporary director
 
 After the signing secrets are configured and verified, push a version tag:
 
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
+After approved hardened workflow integration, full acceptance of the exact SHA, protected-ref verification and explicit owner approval, the tag must match versionName and point to the verified current master tip. Do not create a tag prematurely; publication commands are intentionally not presented as an automatic next step.
 
 The workflow runs `testReleaseUnitTest`, `lintRelease`, `assembleRelease` and `bundleRelease`. It then attaches the signed APK and AAB to the GitHub Release.
 

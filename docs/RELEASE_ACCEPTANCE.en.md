@@ -108,3 +108,7 @@ Earlier 50173320686 also passed API36 Google APIs quick smoke with a different r
 CI-only changes: dev 091d3d1 (SDK cache, #15), [50181433824](https://github.com/fghjkl567/sentinel-android/actions/runs/50181433824) all three jobs PASS; dev c21844e (#16, warm Gradle caches/single emulator boot), [50183890698](https://github.com/fghjkl567/sentinel-android/actions/runs/50183890698) running at inspection. Integration e52b110 [50183910658](https://github.com/fghjkl567/sentinel-android/actions/runs/50183910658) and internal 5a68d9b [50183880640](https://github.com/fghjkl567/sentinel-android/actions/runs/50183880640) running; previous heads have success, not evidence for latest. main d87f8c4 unchanged. #11–13 remain drafts. No new app implementation from this documentation workstream.
 
 [User guide](USER_GUIDE.en.md) and [reporting procedure](REPORTING.en.md) refine R07 and closed testing; do not count as executed acceptance tests.
+
+## M39 — CI/CD operational reference
+
+[CI/CD architecture and operations](CI_CD.en.md) is the authoritative documentation checkpoint for the current rollout. It distinguishes dev/internal/main-rollout from hardened integration e52b110 and describes the exact master-tip release gate; historical run records above are not overwritten. New production signing, full rollout and R06 remain unverified.

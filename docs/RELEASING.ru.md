@@ -1,5 +1,7 @@
 # Сборка и публикация подписанного релиза
 
+> **Не запускать публикацию по этой инструкции до согласования rollout.** Текущие ветки содержат разные release.yml. Hardened integration требует stable tag на текущем master tip и последний успешный master push CI со всеми четырьмя обязательными jobs. См. [CI/CD](CI_CD.md) и [приёмку](RELEASE_ACCEPTANCE.md). Старый workflow не обеспечивает эти gates.
+
 Workflow `.github/workflows/release.yml` запускается при отправке тега, например `v0.1.0`. Он выполняет unit-тесты, Android Lint, собирает подписанные APK/AAB и создаёт GitHub Release.
 
 ## Настройка подписи
@@ -31,10 +33,7 @@ Workflow декодирует keystore во временную директор�
 
 ## Публикация
 
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
+После согласованной интеграции hardened workflow, полной приёмки конкретного SHA, проверки protected refs и явного разрешения владельца, тег должен совпасть с versionName и указывать на проверенный текущий master tip. Не создавать тег заранее; команды публикации намеренно не приводятся как автоматический следующий шаг.
 
 Workflow запускает `testReleaseUnitTest`, `lintRelease`, `assembleRelease` и `bundleRelease`, затем прикрепляет APK/AAB к GitHub Release.
 

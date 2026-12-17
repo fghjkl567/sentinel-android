@@ -13,7 +13,7 @@ The app minimum is Android API 23 (Android 6.0). Android 4.4 (API 19) is not in 
 From the repository root:
 
 ```bash
-gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
+gradle --no-daemon --build-cache --parallel :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 
 The primary CI workflow runs JVM unit tests, builds a debug APK and runs Android Lint.
@@ -52,3 +52,7 @@ Follow [M01–M40](ACOUSTIC_ROADMAP.en.md): one logical change/PR, exact baselin
 ## Current branch and test evidence
 
 CI now has SDK-cache and branch-local warm-cache changes; see exact SHAs and results in [release acceptance](RELEASE_ACCEPTANCE.en.md). Use the Gradle invocation actually available on the selected branch; do not copy wrapper instructions from RC into a revision without wrapper. Cache hit and debug build success are not proof of release/device/security acceptance. API36 Google APIs quick smoke for RC 018e19a passed, but the complete matrix did not. See [user guide](USER_GUIDE.en.md) and [reporting](REPORTING.en.md) for closed testing.
+
+## CI/CD rollout
+
+See [CI/CD architecture and operations](CI_CD.en.md) for branch-specific workflows, SDK and Gradle caches, single emulator boot, exact artifact verification and current run evidence. In hardened integration use the checked Gradle 8.9 wrapper (`./gradlew` with `--no-configuration-cache`), not installed Gradle; current dev/internal still use installed Gradle. Do not copy release or cache settings across branches without reviewing differences.
