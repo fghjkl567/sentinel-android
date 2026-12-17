@@ -104,3 +104,7 @@ At start read actual HEAD/SHA, Roadmap, Architecture, Privacy, tests and open PR
 - [UltraSound Detector (Google Play)](https://play.google.com/store/apps/details?id=com.microcadsystems.serge.ultrasounddetector)
 - [Micro Guard (vendor)](https://www.protectstar.com/en/products/micro-guard)
 - [Privacy Flip (F-Droid)](https://f-droid.org/packages/io.github.dorumrr.privacyflip/)
+
+## [ADDED] M04–M09 implementation contract
+
+[Acoustic session contract](AUDIO_SESSION_CONTRACT.en.md) — source review at e5bbb19, ARCH-01–06, transitions, PIN/Stop priorities, A01–A10 acceptance. CI [50152075582](https://github.com/fghjkl567/sentinel-android/actions/runs/50152075582) for fff45a5: build/vault-instrumented PASS; audio-api23/internal-smoke SKIPPED. PR #7 mergeable/clean at checked base. P2 d4b0107 is separate Gradle Wrapper/CI/signing work; reconcile DEVELOPMENT RU/EN overlap, do not duplicate.

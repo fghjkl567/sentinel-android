@@ -104,3 +104,7 @@
 - [UltraSound Detector (Google Play)](https://play.google.com/store/apps/details?id=com.microcadsystems.serge.ultrasounddetector)
 - [Micro Guard (vendor)](https://www.protectstar.com/en/products/micro-guard)
 - [Privacy Flip (F-Droid)](https://f-droid.org/packages/io.github.dorumrr.privacyflip/)
+
+## [ADDED] Контракт реализации M04–M09
+
+[Контракт акустической сессии](AUDIO_SESSION_CONTRACT.md) — анализ существующего кода e5bbb19, ARCH-01–06, переходы, приоритеты PIN и Stop, критерии A01–A10. CI [50152075582](https://github.com/fghjkl567/sentinel-android/actions/runs/50152075582) для fff45a5: build/vault-instrumented PASS; audio-api23/internal-smoke SKIPPED. PR #7 mergeable/clean на проверенной базе. P2 d4b0107 — отдельная работа по Gradle Wrapper, CI и подписи; пересечение DEVELOPMENT RU/EN согласовать, не дублировать.
