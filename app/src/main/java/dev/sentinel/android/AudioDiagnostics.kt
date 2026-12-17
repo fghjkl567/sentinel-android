@@ -35,11 +35,17 @@ object AudioDiagnostics {
         val (recorder, sampleRate) = createStartedRecorder()
         val frameSize = if (sampleRate >= 44_100) 4_096 else 2_048
         val buffer = ShortArray(frameSize)
+        var filled = 0
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
-                if (count > 0) {
+                val read = recorder.read(buffer, filled, buffer.size - filled, AudioRecord.READ_NON_BLOCKING)
+                if (read > 0) {
+                    // Non-blocking reads may return even a single sample. Analyze complete frames only.
+                    filled += read
+                    if (filled < buffer.size) continue
+                    val count = filled
+                    filled = 0
                     var sumSquares = 0.0
                     var peak = 0
                     for (i in 0 until count) {
@@ -60,10 +66,10 @@ object AudioDiagnostics {
                             spectrumDbfs = SpectrumAnalyzer.analyze(buffer, count, sampleRate)
                         )
                     )
-                } else if (count == 0) {
+                } else if (read == 0) {
                     delay(20)
                 } else {
-                    error("AudioRecord read failed: $count")
+                    error("AudioRecord read failed: $read")
                 }
             }
         } finally {
