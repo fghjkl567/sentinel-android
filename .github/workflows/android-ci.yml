@@ -124,6 +124,17 @@ jobs:
             printf '%s  %s\n' "$EXPECTED_TEST_SHA" ci-apks/app-debug-androidTest.apk | sha256sum --check --strict
           fi
 
+      - name: Ensure free disk space for Android SDK and AVD
+        shell: bash
+        run: |
+          df -h "$ANDROID_HOME" "$HOME"
+          available="$(df -Pk "$ANDROID_HOME" | awk 'NR==2 {print $4}')"
+          if (( available < 15 * 1024 * 1024 )); then
+            # These hosted-runner toolchains are not used by emulator jobs.
+            sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          fi
+          df -h "$ANDROID_HOME" "$HOME"
+
       - name: Enable KVM when needed
         id: kvm
         shell: bash
@@ -148,14 +159,18 @@ jobs:
 
       - name: Restore clean AVD snapshot
         id: avd-cache
-        if: steps.kvm.outputs.enabled == 'true'
+        if: env.API_LEVEL == '23' && steps.kvm.outputs.enabled == 'true'
         uses: actions/cache/restore@v5
         with:
           path: ~/.android/avd
           key: avd-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.kvm.outputs.image }}-${{ steps.kvm.outputs.cpu }}-api${{ env.API_LEVEL }}-${{ env.AVD_ARCH }}-pixel2-2c-2048M-512M-4096M-novulkan
 
+      # Quick Boot failed on API 29 even on the same host; use one cold boot.
       - name: Generate clean AVD snapshot
+        id: generate-avd
+        continue-on-error: true
         if: >-
+          env.API_LEVEL == '23' &&
           steps.kvm.outputs.enabled == 'true' &&
           steps.avd-cache.outputs.cache-hit != 'true' &&
           github.event_name == 'push' &&
@@ -178,8 +193,18 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -noaudio -no-boot-anim
           script: echo 'Clean AVD snapshot ready'
 
+      - name: Discard incomplete optional snapshot
+        if: steps.generate-avd.outcome == 'failure'
+        shell: bash
+        run: |
+          echo '::warning::Optional snapshot creation failed; retry SDK setup and cold boot for mandatory tests'
+          rm -rf -- "$HOME/.android/avd/test.avd"
+          rm -f -- "$HOME/.android/avd/test.ini"
+
       - name: Save clean AVD before installing APKs
         if: >-
+          env.API_LEVEL == '23' &&
+          steps.generate-avd.outcome == 'success' &&
           steps.kvm.outputs.enabled == 'true' &&
           steps.avd-cache.outputs.cache-hit != 'true' &&
           github.event_name == 'push' &&
@@ -266,7 +291,10 @@ jobs:
           disable-linux-hw-accel: auto
           disable-animations: true
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -noaudio -no-boot-anim -no-snapshot-save
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -feature -Vulkan
+            -camera-back none -camera-front none -noaudio -no-boot-anim
+            ${{ env.API_LEVEL == '23' && (steps.avd-cache.outputs.cache-hit == 'true' || steps.generate-avd.outcome == 'success') && '-no-snapshot-save' || '-no-snapshot' }}
           script: bash "$RUNNER_TEMP/sentinel-emulator-tests.sh"
 
       - name: Upload test diagnostics
