@@ -114,8 +114,21 @@ class VaultMigrationCoordinator internal constructor(
     private fun finishPinActive(session: VaultKeyManager.VaultSession) {
         val payload = pinStore.read(session)
             ?: throw IOException("PIN-active vault is missing its ciphertext")
-        payload.fill(0)
-        destroyLegacyOrThrow()
+        try {
+            // A crash can occur after committing the manifest and before the second comparison.
+            // If cleanup has already removed the key, do not require a legacy decryption.
+            if (legacyStore.containsCiphertext() && legacyStore.hasKey()) {
+                val legacy = legacyStore.read() ?: throw IOException("Legacy vault changed during recovery")
+                try {
+                    if (!legacy.contentEquals(payload)) throw IOException("Vault copies differ during recovery")
+                } finally {
+                    legacy.fill(0)
+                }
+            }
+            destroyLegacyOrThrow()
+        } finally {
+            payload.fill(0)
+        }
     }
 
     private fun verifyPinPayload(expected: ByteArray, session: VaultKeyManager.VaultSession) {
