@@ -384,10 +384,11 @@ private fun SentinelApp() {
                             if (detailedView) {
                                 Text(UiText.get(context, "Телефония: ${if (deviceProfile.hasTelephony) "доступна" else "не обнаружена"} · микрофон: ${if (deviceProfile.hasMicrophone) "есть" else "не обнаружен"}", "Telephony: ${if (deviceProfile.hasTelephony) "available" else "not detected"} · microphone: ${if (deviceProfile.hasMicrophone) "present" else "not detected"}"), style = MaterialTheme.typography.bodySmall)
                                 Text(UiText.get(context, "Разрешения: микрофон ${if (deviceProfile.microphonePermission) "выдано" else "не выдано"} · точная геолокация ${if (deviceProfile.fineLocationPermission) "выдана" else "не выдана"}", "Permissions: microphone ${if (deviceProfile.microphonePermission) "granted" else "not granted"} · precise location ${if (deviceProfile.fineLocationPermission) "granted" else "not granted"}"), style = MaterialTheme.typography.bodySmall)
-                                Text(UiText.get(context, "AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} кГц" }.ifBlank { "нет подтверждённых частот" }}", "AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} kHz" }.ifBlank { "no confirmed rates" }}"), style = MaterialTheme.typography.bodySmall)
+                                val rates = deviceProfile.supportedSampleRates.joinToString { DiagnosticsDisplay.rate(it, UiText.isRussian(context)) }
+                                Text(UiText.get(context, "AudioRecord: ${rates.ifBlank { "нет доступных частот" }}", "AudioRecord: ${rates.ifBlank { "no available rates" }}"), style = MaterialTheme.typography.bodySmall)
                                 Text(UiText.get(context, "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "доступен" else "недоступен"}", "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "available" else "unavailable"}"), style = MaterialTheme.typography.bodySmall)
                             }
-                            Text(UiText.get(context, "Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона."), style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Частоты оценены по размеру буфера AudioRecord. Открытие потока и чувствительность микрофона не проверялись.", "Rates are estimated from AudioRecord buffer sizes. Stream startup and microphone response were not tested."), style = MaterialTheme.typography.bodySmall)
                             Button(onClick = { deviceProfile = DeviceCapabilityProfile.inspect(context) }, modifier = Modifier.fillMaxWidth()) { Text(UiText.get(context, "Обновить профиль устройства")) }
                         }
                     }
@@ -485,7 +486,7 @@ private fun SentinelApp() {
                             }
                             cellObservations.forEachIndexed { index, cell ->
                                 Text(UiText.get(context, "${if (cell.registered) "Обслуживающая" else "Обнаруженная"} #${index + 1} · ${cell.technology}", "${if (cell.registered) "Serving" else "Observed"} #${index + 1} · ${cell.technology}"), style = MaterialTheme.typography.labelLarge)
-                                Text(UiText.get(context, "Сигнал: ${cell.signalDbm} dBm", "Signal: ${cell.signalDbm} dBm"), style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "Сигнал: ${DiagnosticsDisplay.signal(cell.signalDbm)}", "Signal: ${DiagnosticsDisplay.signal(cell.signalDbm)}"), style = MaterialTheme.typography.bodySmall)
                                 if (detailedView) {
                                     Text(cell.identity, style = MaterialTheme.typography.bodySmall)
                                     Text(UiText.get(context, "Время измерения: ${cell.timestampNanos} ns", "Observation timestamp: ${cell.timestampNanos} ns"), style = MaterialTheme.typography.bodySmall)
