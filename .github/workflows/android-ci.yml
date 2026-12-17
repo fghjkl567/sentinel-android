@@ -161,7 +161,8 @@ jobs:
         id: kvm
         shell: bash
         run: |
-          if [[ -e /dev/kvm && ( ! -r /dev/kvm || ! -w /dev/kvm ) ]]; then
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
             echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
             sudo udevadm control --reload-rules
             sudo udevadm trigger --name-match=kvm
@@ -170,9 +171,8 @@ jobs:
           if [[ -r /dev/kvm && -w /dev/kvm ]]; then
             echo 'enabled=true' >> "$GITHUB_OUTPUT"
           else
-            echo 'enabled=false' >> "$GITHUB_OUTPUT"
-            echo 'ANDROID_I_WANT_MY_TCG=yes' >> "$GITHUB_ENV"
-            echo '::warning::KVM unavailable; falling back to software emulation'
+            echo '::error::KVM unavailable; refusing slow software emulation'
+            exit 1
           fi
           echo "image=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
           cores=$(nproc)
@@ -202,6 +202,7 @@ jobs:
         id: avd-cache
         if: inputs.avd_cache && env.API_LEVEL == '23' && steps.kvm.outputs.enabled == 'true' && steps.kvm.outputs.image != 'unknown'
         uses: actions/cache/restore@v5
+        continue-on-error: true
         with:
           path: ~/.android/avd
           key: avd-budget-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.kvm.outputs.image }}-${{ steps.kvm.outputs.cpu }}-api${{ env.API_LEVEL }}-${{ env.AVD_ARCH }}-pixel2-${{ steps.kvm.outputs.cores }}c-${{ steps.kvm.outputs.ram }}-512M-4096M-audio-novulkan
@@ -227,17 +228,17 @@ jobs:
           heap-size: 512M
           disk-size: 4096M
           force-avd-creation: false
-          disable-linux-hw-accel: auto
+          disable-linux-hw-accel: false
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -no-boot-anim
           script: echo 'Clean AVD snapshot ready'
 
       - name: Discard incomplete optional snapshot
-        if: steps.generate-avd.outcome == 'failure'
+        if: steps.avd-cache.outcome == 'failure' || steps.generate-avd.outcome == 'failure'
         shell: bash
         run: |
-          echo '::warning::Optional snapshot creation failed; retry SDK setup and cold boot for mandatory tests'
+          echo '::warning::Optional snapshot restore or creation failed; use a clean boot for mandatory tests'
           rm -rf -- "$HOME/.android/avd/test.avd"
           rm -f -- "$HOME/.android/avd/test.ini"
 
@@ -250,6 +251,7 @@ jobs:
           github.event_name == 'workflow_dispatch' &&
           (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         uses: actions/cache/save@v5
+        continue-on-error: true
         with:
           path: ~/.android/avd
           key: ${{ steps.avd-cache.outputs.cache-primary-key }}
@@ -312,7 +314,7 @@ jobs:
           completed="$(grep -Ec '^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*$' ci-results/instrumentation.txt)"
           [[ "$count" =~ ^[1-9][0-9]*$ && "$completed" == "$count" ]]
           if [[ "$API_LEVEL" != 23 && "$count" -lt 45 ]]; then
-            echo '::error::API 29 instrumentation coverage below audited 45-test baseline'
+            echo "::error::API $API_LEVEL instrumentation coverage below audited 45-test baseline"
             exit 1
           fi
           SCRIPT
@@ -329,13 +331,13 @@ jobs:
           heap-size: 512M
           disk-size: 4096M
           force-avd-creation: false
-          disable-linux-hw-accel: auto
+          disable-linux-hw-accel: false
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -feature -Vulkan
             -camera-back none -camera-front none -no-boot-anim
-            ${{ env.API_LEVEL == '23' && (steps.avd-cache.outputs.cache-hit == 'true' || steps.generate-avd.outcome == 'success') && '-no-snapshot-save' || '-no-snapshot' }}
+            ${{ env.API_LEVEL == '23' && ((steps.avd-cache.outcome == 'success' && steps.avd-cache.outputs.cache-hit == 'true') || (steps.avd-cache.outcome != 'failure' && steps.generate-avd.outcome == 'success')) && '-no-snapshot-save' || '-no-snapshot' }}
           script: bash "$RUNNER_TEMP/sentinel-emulator-tests.sh"
 
       - name: Save exact SDK system image (opt-in)
@@ -433,3 +435,9 @@ jobs:
             -alias "$ANDROID_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 365 \
             -dname 'CN=Sentinel CI only'
           bash tools/build_signed_release.sh
+      - name: Always remove ephemeral signing key
+        if: always()
+        shell: bash
+        run: |
+          rm -f -- "$RUNNER_TEMP/sentinel-ci-only.jks"
+          test ! -e "$RUNNER_TEMP/sentinel-ci-only.jks"
