@@ -112,3 +112,7 @@ At start read actual HEAD/SHA, Roadmap, Architecture, Privacy, tests and open PR
 ## [ADDED] M11–M16 DSP contract
 
 [DSP and ultrasonic observation contract](DSP_CONTRACT.en.md) — e5bbb19 source review, DSP-01–05, normalization, coverage/calibration, bounded resources and D01–D12. CI [50154120757](https://github.com/fghjkl567/sentinel-android/actions/runs/50154120757) for prior head 3c6805a: build/vault-instrumented PASS; audio-api23/internal-smoke SKIPPED. Implementation and hardware validation not performed. P2 and ci/optimize-android-pipeline remain separate work.
+
+## [ADDED] M17–M22 active privacy contract
+
+[Playback, profiles, TileService and automation](PLAYBACK_AUTOMATION_CONTRACT.en.md) — routing API 23–36, focus/FGS, safe Stop, SAF, bounded scheduling and P01–P13. CI [50158953927](https://github.com/fghjkl567/sentinel-android/actions/runs/50158953927) for c210636: build/vault-instrumented PASS, audio-api23/internal-smoke SKIPPED. PR #5 includes P2 at 6898262; ci/optimize-android-pipeline and integration/ci-p2-optimized remain separate, do not modify. NUHF lab optional until safety established.

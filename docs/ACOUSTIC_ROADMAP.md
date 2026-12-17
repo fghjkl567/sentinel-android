@@ -112,3 +112,7 @@
 ## [ADDED] Контракт DSP M11–M16
 
 [Контракт DSP и ультразвукового наблюдения](DSP_CONTRACT.md) — исходники e5bbb19, DSP-01–05, нормализация, покрытие/калибровка, ограниченные ресурсы и D01–D12. CI [50154120757](https://github.com/fghjkl567/sentinel-android/actions/runs/50154120757) для предыдущего head 3c6805a: build/vault-instrumented PASS; audio-api23/internal-smoke SKIPPED. Реализация и аппаратная проверка не выполнены. P2 и ci/optimize-android-pipeline остаются отдельными работами.
+
+## [ADDED] Контракт активной приватности M17–M22
+
+[Playback, профили, TileService и автоматизация](PLAYBACK_AUTOMATION_CONTRACT.md) — маршруты API 23–36, focus/FGS, безопасный Stop, SAF, ограниченное расписание и P01–P13. CI [50158953927](https://github.com/fghjkl567/sentinel-android/actions/runs/50158953927) для c210636: build/vault-instrumented PASS, audio-api23/internal-smoke SKIPPED. PR #5 включает P2 на 6898262; ci/optimize-android-pipeline и integration/ci-p2-optimized отдельно, не менять. NUHF lab необязателен до доказанной безопасности.
