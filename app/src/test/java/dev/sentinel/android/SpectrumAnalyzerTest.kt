@@ -61,4 +61,22 @@ class SpectrumAnalyzerTest {
     fun rejectsEmptySampleCount() {
         SpectrumAnalyzer.analyze(ShortArray(16), 0, 16_000)
     }
+
+    @Test
+    fun boundaryToneBelongsToUpperBandAndIsNotCountedTwice() {
+        val samples = ShortArray(2048) { (16000 * sin(2 * PI * 1250 * it / 16000)).toInt().toShort() }
+        val levels = SpectrumAnalyzer.analyze(samples, samples.size, 16000)
+        // The Hann side lobe remains in the lower band, but the center bin must be unique.
+        assertTrue("levels=$levels", levels[4] > levels[3] + 5.0)
+    }
+
+    @Test
+    fun equallyLoudBinAlignedTonesHaveEqualBandLevels() {
+        for ((band, frequency) in listOf(0 to 125, 3 to 1000, 5 to 4000, 8 to 12000)) {
+            val samples = ShortArray(4096) { (16384 * sin(2 * PI * frequency * it / 32000)).toInt().toShort() }
+            val levels = SpectrumAnalyzer.analyze(samples, samples.size, 32000)
+            // A half-scale sine has RMS 0.5 / sqrt(2), independent of bandwidth.
+            assertEquals(-9.031, levels[band], 0.03)
+        }
+    }
 }
