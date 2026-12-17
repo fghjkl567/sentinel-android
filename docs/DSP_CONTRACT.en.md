@@ -77,3 +77,15 @@ D01–D08: JVM fixtures + fake capture; D09–D11: physical lab, compare baselin
 - [Android AudioFormat](https://developer.android.com/reference/android/media/AudioFormat)
 - [SciPy periodogram: scaling](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.periodogram.html)
 - [SciPy Welch: overlapping segments](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.welch.html)
+
+## [MODIFIED] M06/M13/M29 refinement: hardware profile and self-test (2026-12-18)
+
+Add to D03–D05/D11, no new milestone. Android AudioManager.getProperty: PROPERTY_SUPPORT_MIC_NEAR_ULTRASOUND and PROPERTY_SUPPORT_SPEAKER_NEAR_ULTRASOUND (API 23+; separate default paths), PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED (API 24+), PROPERTY_OUTPUT_SAMPLE_RATE/FRAMES_PER_BUFFER. Tri-state REPORTED_SUPPORTED/REPORTED_UNSUPPORTED/UNKNOWN; null/unrecognized is not false. OEM declarations, not measurements of actual route, SPL or protection. Android API describes 18–21 kHz; CDD near-ultrasound tests 18.5–20 kHz conditionally on declaration. Do not extrapolate to 21–24 kHz. Nyquist 24 kHz at 48k; higher rate is not proof of physical bandwidth.
+
+M06: select UNPROCESSED only API24+ with support; fallback VOICE_RECOGNITION (Android documents no AGC/NS), then MIC with explicit PROCESSING_UNKNOWN if source unavailable. No guaranteed hardware bypass: AudioEffect AEC/NS/AGC only on own session, check isAvailable/hasControl/enabled, errors and release; OEM/HAL processing may remain. No global setting changes or mute/permission bypass. Record source, requested/actual sample rate, route epoch and quality in Capability Profile; separate declaration/stream/calibrated.
+
+M13: offline PCM fixtures and passive spectrum first; explicit foreground self-test with ordinary audible limited-level test signal is a separate lab gate after M04–M09/M17, no background duplex. Relative loopback check (latency, gaps, clipping, repeatability) is not absolute calibration: speaker, room and microphone all affect the result. Absolute response/SPL requires external calibrated instrumentation; never infer from dBFS or volume percentage. No active high-frequency sweeps on user devices; M18 remains research-only. Reset on route change, Lock/Stop, errors and deadline.
+
+First small implementation PR (after baseline agreement): pure Kotlin tri-state parser + read-only DeviceCapabilityProfile flags, RU/EN labels, unit tests for true/false/null/unrecognized and API23 guard; instrumentation without recording, no new permissions. Preserve existing fields/rate candidates. No FGS, noise generator or Vault change in that PR. Then separate M06 source selection and D03–D05 normalization regression.
+
+References: [AudioManager](https://developer.android.com/reference/android/media/AudioManager), [MediaRecorder overview](https://developer.android.com/media/platform/mediarecorder), [Android 16 CDD](https://source.android.com/docs/compatibility/16/android-16-cdd), [AOSP preprocessing](https://source.android.com/docs/core/audio/implement-pre-processing), [audio latency](https://developer.android.com/ndk/guides/audio/audio-latency).
