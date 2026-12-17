@@ -204,7 +204,7 @@ class VaultMigrationCoordinatorTest {
     @Test
     fun missingManifestAfterIntentNeverFallsBackToLegacy() {
         manager.initialize("123456".toCharArray())
-        val interrupted = coordinator(VaultMigrationCoordinator.Checkpoint.AFTER_FIRST_PIN_VERIFICATION)
+        val interrupted = coordinator(VaultMigrationCoordinator.Checkpoint.AFTER_MANIFEST_COMMIT)
         manager.unlock("123456".toCharArray()).use { session ->
             assertThrows(IOException::class.java) { interrupted.migrateToPin(session) }
             assertTrue(intentFile.exists())
