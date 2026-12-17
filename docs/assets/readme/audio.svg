@@ -1,1 +1,56 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300" viewBox="0 0 480 300" role="img" aria-labelledby="title desc"><title id="title">Sound observation</title><desc id="desc">Conceptual sound waves and frequency graph; not measured data.</desc><rect width="480" height="300" rx="24" fill="#101e2b"/><g fill="none" stroke="#8eb1bb" opacity=".09"><path d="M40 0v300"/><path d="M80 0v300"/><path d="M120 0v300"/><path d="M160 0v300"/><path d="M200 0v300"/><path d="M240 0v300"/><path d="M280 0v300"/><path d="M320 0v300"/><path d="M360 0v300"/><path d="M400 0v300"/><path d="M440 0v300"/><path d="M0 30h480"/><path d="M0 70h480"/><path d="M0 110h480"/><path d="M0 150h480"/><path d="M0 190h480"/><path d="M0 230h480"/><path d="M0 270h480"/></g><circle cx="240" cy="150" r="112" fill="#19313e" opacity=".8"/><g fill="none" stroke="#63e3c9" stroke-width="3" stroke-linecap="round"><path d="M113 88c-24 15-24 47 0 62M98 73c-38 24-38 69 0 93M83 58c-53 34-53 89 0 123"/><rect x="135" y="70" width="44" height="84" rx="22" fill="#183946"/><path d="M120 123v15a37 37 0 0 0 74 0v-15M157 175v25M140 200h34"/></g><rect x="215" y="61" width="207" height="176" rx="14" fill="#0b1722" stroke="#526f7c" stroke-width="2"/><g stroke="#345160" fill="none"><path d="M233 93h170M233 121h170M233 149h170M233 177h170M233 205h170"/></g><g fill="#65e6cb"><rect x="237" y="184" width="8" height="21" rx="2" opacity="0.95"/><rect x="249" y="166" width="8" height="39" rx="2" opacity="0.65"/><rect x="261" y="143" width="8" height="62" rx="2" opacity="0.65"/><rect x="273" y="98" width="8" height="107" rx="2" opacity="0.95"/><rect x="285" y="130" width="8" height="75" rx="2" opacity="0.65"/><rect x="297" y="162" width="8" height="43" rx="2" opacity="0.65"/><rect x="309" y="122" width="8" height="83" rx="2" opacity="0.95"/><rect x="321" y="149" width="8" height="56" rx="2" opacity="0.65"/><rect x="333" y="175" width="8" height="30" rx="2" opacity="0.65"/><rect x="345" y="187" width="8" height="18" rx="2" opacity="0.95"/><rect x="357" y="161" width="8" height="44" rx="2" opacity="0.65"/><rect x="369" y="176" width="8" height="29" rx="2" opacity="0.65"/><rect x="381" y="191" width="8" height="14" rx="2" opacity="0.95"/></g><path d="M26 273h40" stroke="#63e3c9" stroke-width="4" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420" role="img" aria-labelledby="title desc">
+  <title id="title">Observe the sounds around you</title>
+  <desc id="desc">A person speaking in a room, sound waves reaching a phone, and an illustrative spectrum. No recording or detection claim.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b1621"/><stop offset="1" stop-color="#203b46"/></linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0.7" y2="1"><stop stop-color="#1b3643"/><stop offset="1" stop-color="#0a1823"/></linearGradient>
+    <linearGradient id="surface" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#476570"/><stop offset="1" stop-color="#223b46"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#59e5ca" stop-opacity=".15"/><stop offset="1" stop-color="#59e5ca" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" stroke="#92b9c3" stroke-opacity=".065" fill="none"/></pattern>
+    <clipPath id="frame"><rect width="640" height="420" rx="26"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="640" height="420" fill="url(#background)"/>
+    <rect width="640" height="420" fill="url(#grid)"/>
+    
+    <circle cx="450" cy="170" r="220" fill="url(#glow)"/>
+    <!-- A real-world setting: window, table, a person speaking -->
+    <rect x="34" y="34" width="195" height="161" rx="11" fill="#132a35" stroke="#42616d" stroke-width="2"/>
+    <path d="M131 35v159M35 113h193" stroke="#42616d" stroke-width="2"/>
+    <circle cx="179" cy="77" r="25" fill="#365561"/>
+    <path d="M37 178l43-40 41 26 44-33 62 45v18H37Z" fill="#254552"/>
+    <path d="M0 315h640v105H0Z" fill="#0c1a25" opacity=".8"/>
+    <ellipse cx="153" cy="344" rx="109" ry="17" fill="#07131c" opacity=".5"/>
+    <!-- profile and body, facing phone -->
+    <path d="M53 311v-26c0-48 38-79 84-79 48 0 84 32 84 79v26" fill="#284d5b" stroke="#6b9099" stroke-width="2.5"/>
+    <path d="M112 216v-30h42v30l-21 22Z" fill="#a5aab1"/>
+    <path d="M107 110c25-25 76-16 87 17 4 12 3 23 0 34l11 15-12 5-2 16c-4 12-17 16-33 13l-21-9c-24-11-40-32-40-60 0-12 3-23 10-31Z" fill="#c6b7a9" stroke="#e0cfc0" stroke-width="2"/>
+    <path d="M98 150c-7-39 13-65 45-68 25-2 42 13 48 33-14-6-27-13-38-22-9 22-28 32-55 38Z" fill="#132b39"/>
+    <path d="M172 151h5m8 39h9" stroke="#3b5358" stroke-width="3"/>
+    <path d="M160 257l42 35 71-9" fill="none" stroke="#c6b7a9" stroke-width="17"/>
+    <path d="M0 319h640v13H0Z" fill="#45636b"/>
+    <path d="M39 332v43m552-43v43" stroke="#35515d" stroke-width="8"/>
+    <!-- Sound travels to phone, not a blocking effect -->
+    <g fill="none" stroke="#65e6cb" stroke-width="3"><path d="M218 162q24 15 0 30"/><path d="M236 145q44 32 0 63" opacity=".8"/><path d="M257 126q66 51 0 102" opacity=".55"/></g>
+    <path d="M294 176h34" stroke="#65e6cb" stroke-width="2" stroke-dasharray="3 7" opacity=".6"/>
+    <!-- Phone with stylized analysis -->
+    <ellipse cx="451" cy="321" rx="97" ry="13" fill="#07131c" opacity=".65"/>
+    <g transform="translate(356 40) rotate(5 96 138)">
+      <rect width="192" height="280" rx="24" fill="#09141e" stroke="#91b1b8" stroke-width="2.7"/>
+      <rect x="9" y="9" width="174" height="262" rx="17" fill="url(#screen)"/>
+      <rect x="74" y="15" width="44" height="5" rx="2.5" fill="#91b1b8"/>
+      <circle cx="28" cy="40" r="4" fill="#65e6cb"/><path d="M40 40h48" stroke="#8baeb5" stroke-width="3"/>
+      <rect x="21" y="58" width="150" height="75" rx="8" fill="#0c1b27" stroke="#3a5b67"/>
+      <g stroke="#3a5b67" stroke-width="1"><path d="M30 78h132M30 96h132M30 114h132"/></g>
+      <path d="M30 99l8-5 8 8 8-20 8 29 8-37 8 42 8-26 8 15 8-30 8 36 8-19 8 10 8-7 8 4 12-3" stroke="#65e6cb" stroke-width="2.5" fill="none"/>
+      <rect x="21" y="145" width="150" height="86" rx="8" fill="#0c1b27" stroke="#3a5b67"/>
+      <g fill="#65e6cb"><rect x="30" y="206" width="7" height="14" rx="2" opacity="0.64"/><rect x="41" y="194" width="7" height="26" rx="2" opacity="0.64"/><rect x="52" y="182" width="7" height="38" rx="2" opacity="0.64"/><rect x="63" y="159" width="7" height="61" rx="2" opacity="1"/><rect x="74" y="175" width="7" height="45" rx="2" opacity="0.64"/><rect x="85" y="191" width="7" height="29" rx="2" opacity="0.64"/><rect x="96" y="167" width="7" height="53" rx="2" opacity="1"/><rect x="107" y="185" width="7" height="35" rx="2" opacity="0.64"/><rect x="118" y="201" width="7" height="19" rx="2" opacity="0.64"/><rect x="129" y="208" width="7" height="12" rx="2" opacity="0.64"/><rect x="140" y="198" width="7" height="22" rx="2" opacity="0.64"/><rect x="151" y="210" width="7" height="10" rx="2" opacity="0.64"/></g>
+      <rect x="45" y="241" width="102" height="13" rx="6.5" fill="#32635e"/>
+      <path d="M75 263h42" stroke="#829ea8" stroke-width="3"/>
+    </g>
+    <circle cx="573" cy="76" r="18" fill="#142b36" stroke="#65e6cb" stroke-opacity=".65"/>
+    <path d="M566 76l5 5 10-12" stroke="#65e6cb" stroke-width="2.5" fill="none"/>
+
+    <path d="M28 389h40" stroke="#65e6cb" stroke-width="4"/>
+  </g>
+</svg>

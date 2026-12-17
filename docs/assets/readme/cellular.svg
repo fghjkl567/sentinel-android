@@ -1,1 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300" viewBox="0 0 480 300" role="img" aria-labelledby="title desc"><title id="title">Cellular observations</title><desc id="desc">A phone and nearby cellular towers, connected with dashed observation links.</desc><rect width="480" height="300" rx="24" fill="#101e2b"/><g fill="none" stroke="#8eb1bb" opacity=".09"><path d="M40 0v300"/><path d="M80 0v300"/><path d="M120 0v300"/><path d="M160 0v300"/><path d="M200 0v300"/><path d="M240 0v300"/><path d="M280 0v300"/><path d="M320 0v300"/><path d="M360 0v300"/><path d="M400 0v300"/><path d="M440 0v300"/><path d="M0 30h480"/><path d="M0 70h480"/><path d="M0 110h480"/><path d="M0 150h480"/><path d="M0 190h480"/><path d="M0 230h480"/><path d="M0 270h480"/></g><circle cx="240" cy="150" r="112" fill="#19313e" opacity=".8"/><g fill="none" stroke="#7193a0" stroke-width="2" stroke-dasharray="5 6"><path d="M116 139L207 191M365 139L273 191"/></g><g fill="none" stroke="#a2c5ca" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"><path d="M93 198l24-115 24 115M99 171h36M104 146h26M109 121h16M78 198h78M343 198l24-115 24 115M349 171h36M354 146h26M359 121h16M328 198h78"/></g><g fill="none" stroke="#64e3c9" stroke-width="3" stroke-linecap="round"><path d="M101 68a23 23 0 0 0 0 34M91 57a39 39 0 0 0 0 56M133 68a23 23 0 0 1 0 34M143 57a39 39 0 0 1 0 56M351 68a23 23 0 0 0 0 34M341 57a39 39 0 0 0 0 56M383 68a23 23 0 0 1 0 34M393 57a39 39 0 0 1 0 56"/></g><rect x="200" y="118" width="80" height="124" rx="13" fill="#0a1823" stroke="#66e5cc" stroke-width="3"/><path d="M223 133h34M228 227h24" stroke="#8cb4bc" stroke-width="3" stroke-linecap="round"/><g fill="#66e5cc"><rect x="216" y="188" width="9" height="18" rx="2"/><rect x="229" y="178" width="9" height="28" rx="2"/><rect x="242" y="166" width="9" height="40" rx="2"/><rect x="255" y="151" width="9" height="55" rx="2"/></g><path d="M26 273h40" stroke="#63e3c9" stroke-width="4" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420" role="img" aria-labelledby="title desc">
+  <title id="title">Understand your mobile network</title>
+  <desc id="desc">A city street, two cellular sites, a person with a phone and symbolic cell observations. Not a map, precise location, or surveillance detection.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b1621"/><stop offset="1" stop-color="#203b46"/></linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0.7" y2="1"><stop stop-color="#1b3643"/><stop offset="1" stop-color="#0a1823"/></linearGradient>
+    <linearGradient id="surface" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#476570"/><stop offset="1" stop-color="#223b46"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#59e5ca" stop-opacity=".15"/><stop offset="1" stop-color="#59e5ca" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" stroke="#92b9c3" stroke-opacity=".065" fill="none"/></pattern>
+    <clipPath id="frame"><rect width="640" height="420" rx="26"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="640" height="420" fill="url(#background)"/>
+    <rect width="640" height="420" fill="url(#grid)"/>
+    
+    <circle cx="360" cy="132" r="238" fill="url(#glow)"/>
+    <!-- Skyline, in layers -->
+    <path d="M0 241V158h64v83h19V118h82v123h25V176h57v65h29V95h81v146h25v-86h70v86h22V126h83v115h83v65H0Z" fill="#203c49"/>
+    <path d="M0 271v-47h53v-46h72v93h31v-72h82v72h79v-88h61v88h30v-49h89v49h37v-65h106v116H0Z" fill="#152d3a" stroke="#34515e" stroke-width="1.5"/>
+    <g fill="#7fa5ae" opacity=".4"><rect x="12" y="234" width="8" height="11" rx="1"/><rect x="34" y="234" width="8" height="11" rx="1"/><rect x="67" y="197" width="8" height="11" rx="1"/><rect x="91" y="197" width="8" height="11" rx="1"/><rect x="67" y="219" width="8" height="11" rx="1"/><rect x="91" y="219" width="8" height="11" rx="1"/><rect x="171" y="215" width="8" height="11" rx="1"/><rect x="194" y="215" width="8" height="11" rx="1"/><rect x="171" y="239" width="8" height="11" rx="1"/><rect x="194" y="239" width="8" height="11" rx="1"/><rect x="329" y="201" width="8" height="11" rx="1"/><rect x="350" y="201" width="8" height="11" rx="1"/><rect x="329" y="225" width="8" height="11" rx="1"/><rect x="350" y="225" width="8" height="11" rx="1"/><rect x="424" y="239" width="8" height="11" rx="1"/><rect x="449" y="239" width="8" height="11" rx="1"/><rect x="474" y="239" width="8" height="11" rx="1"/><rect x="549" y="223" width="8" height="11" rx="1"/><rect x="576" y="223" width="8" height="11" rx="1"/><rect x="602" y="223" width="8" height="11" rx="1"/></g>
+    <path d="M0 310h640v110H0Z" fill="#0c1a25"/>
+    <path d="M0 322h640M0 377h640" stroke="#35515d" stroke-width="2"/>
+    <path d="M18 350h46m34 0h46m34 0h46m34 0h46m34 0h46m34 0h46m34 0h46m34 0h46" stroke="#688691" stroke-width="3" opacity=".6"/>
+    <!-- Two rooftop sites -->
+    <g stroke="#a2c2ca" fill="none" stroke-width="3"><path d="M97 118l27-80 27 80m-45-24h36m-30-23h24m-45 47h66"/><path d="M486 126l27-83 27 83m-45-23h36m-30-25h24m-45 48h66"/></g>
+    <g fill="#65e6cb"><circle cx="124" cy="41" r="4"/><circle cx="513" cy="46" r="4"/></g>
+    <g fill="none" stroke="#65e6cb" stroke-width="2.5"><path d="M110 31q-15 12 0 24m28-24q15 12 0 24M99 19q-30 24 0 48m50-48q30 24 0 48"/><path d="M499 36q-15 12 0 24m28-24q15 12 0 24m-39-36q-30 24 0 48m50-48q30 24 0 48" opacity=".55"/></g>
+    <!-- Observation paths, not a triangulation plot -->
+    <path d="M124 80Q180 98 246 178M513 85Q449 112 384 177" fill="none" stroke="#65e6cb" stroke-width="2" stroke-dasharray="4 8" opacity=".65"/>
+    <!-- Foreground phone, symbolic list of cell snapshots -->
+    <ellipse cx="319" cy="360" rx="127" ry="15" fill="#07131c" opacity=".8"/>
+    <g transform="translate(230 115) rotate(-5 88 122)">
+      <rect width="176" height="244" rx="22" fill="#09141e" stroke="#9ab7bf" stroke-width="3"/>
+      <rect x="9" y="9" width="158" height="226" rx="15" fill="url(#screen)"/>
+      <rect x="66" y="15" width="44" height="5" rx="2.5" fill="#8caab2"/>
+      <g fill="#65e6cb"><rect x="25" y="45" width="7" height="10" rx="2"/><rect x="36" y="39" width="7" height="16" rx="2"/><rect x="47" y="32" width="7" height="23" rx="2"/></g>
+      <path d="M70 42h56m-56 10h38" stroke="#8cb1ba" stroke-width="3"/>
+      <rect x="21" y="72" width="134" height="38" rx="7" fill="#112936" stroke="#65e6cb" stroke-width="1.3"/><circle cx="36" cy="91" r="5" fill="#65e6cb"/><path d="M49 86h35m-35 10h22" stroke="#a2c2ca" stroke-width="3"/><g fill="#65e6cb"><rect x="119" y="96" width="5" height="5" rx="1"/><rect x="127" y="90" width="5" height="11" rx="1"/><rect x="135" y="83" width="5" height="18" rx="1"/></g><rect x="21" y="118" width="134" height="38" rx="7" fill="#112936" stroke="#456570" stroke-width="1.3"/><circle cx="36" cy="137" r="5" fill="#7f9ba6"/><path d="M49 132h35m-35 10h22" stroke="#a2c2ca" stroke-width="3"/><g fill="#7896a0"><rect x="119" y="142" width="5" height="5" rx="1"/><rect x="127" y="136" width="5" height="11" rx="1"/><rect x="135" y="129" width="5" height="18" rx="1"/></g><rect x="21" y="164" width="134" height="38" rx="7" fill="#112936" stroke="#456570" stroke-width="1.3"/><circle cx="36" cy="183" r="5" fill="#7f9ba6"/><path d="M49 178h35m-35 10h22" stroke="#a2c2ca" stroke-width="3"/><g fill="#7896a0"><rect x="119" y="188" width="5" height="5" rx="1"/><rect x="127" y="182" width="5" height="11" rx="1"/><rect x="135" y="175" width="5" height="18" rx="1"/></g>
+      <rect x="47" y="218" width="82" height="5" rx="2.5" fill="#5c7e88"/>
+    </g>
+    <!-- Human scale: walker with phone, seen from rear -->
+    <g transform="translate(63 224)"><ellipse cx="40" cy="136" rx="37" ry="8" fill="#07131c" opacity=".6"/><path d="M21 87l-7 45m42-45 14 45" stroke="#6b8995" stroke-width="10"/><path d="M10 133h17m38 0h15" stroke="#9ab4bb" stroke-width="6"/><path d="M19 48q20-18 40 0l7 42H14Z" fill="#40616d" stroke="#74939d" stroke-width="2"/><circle cx="40" cy="23" r="19" fill="#bdada0"/><path d="M21 23C18-4 61-6 59 22" fill="#172e39"/><path d="M56 52l20 17 14-16" stroke="#bdada0" stroke-width="8" fill="none"/><rect x="85" y="38" width="13" height="23" rx="3" fill="#101e2b" stroke="#65e6cb" stroke-width="1.5"/></g>
+
+    <path d="M28 389h40" stroke="#65e6cb" stroke-width="4"/>
+  </g>
+</svg>

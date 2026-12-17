@@ -13,11 +13,11 @@ Your phone is always nearby: at home, at work and during private conversations. 
 ## Look beyond ordinary settings
 
 <table>
-<tr><td width="38%"><img src="docs/assets/readme/audio.svg" alt="Microphone and illustrative frequency spectrum" width="100%"></td><td>
+<tr><td width="46%"><img src="docs/assets/readme/audio.svg" alt="Microphone and illustrative frequency spectrum" width="100%"></td><td>
 
 ### Hear more
 
-An unfamiliar high-pitched sound? Unusual noise? See signal level, frequency spectrum and changes over time on your phone. The graphs help explore the acoustic environment; they do not identify who or what is recording a conversation.
+An unfamiliar high-pitched sound? Curious what your microphone hears? Explore sound levels, frequencies and changes over time. A peak is an observation, not proof of recording.
 
 **Now:** live signal analysis without saving raw audio recordings.
 
@@ -26,16 +26,16 @@ An unfamiliar high-pitched sound? Unusual noise? See signal level, frequency spe
 
 ### Understand your network
 
-See what cellular information your phone makes available and how it changes. Unusual observations are reasons to investigate circumstances, not evidence of surveillance.
+As you move through the city, your phone connects to different cells. See the available network details and compare changes. An unusual reading is not proof of surveillance.
 
 **Now:** local cell snapshots, change indicators and optional external OpenCellID lookup.
 
 </td></tr>
-<tr><td><img src="docs/assets/readme/privacy.svg" alt="Phone, permissions and a journal lock" width="100%"></td><td>
+<tr><td><img src="docs/assets/readme/privacy.svg" alt="A desk with a phone, permission controls and a separate encrypted journal" width="100%"></td><td>
 
 ### Manage your privacy
 
-Review Sentinel's permissions, open Android settings and optionally configure a PIN. Brief diagnostic events are stored in an encrypted local journal.
+See which permissions Sentinel has, review Android privacy settings and optionally set a PIN. Brief diagnostic events stay in an encrypted local journal.
 
 **Now:** the PIN gates interface access but is not yet bound to the journal encryption key.
 
