@@ -48,3 +48,7 @@ See [RELEASING.md](RELEASING.md) for signing details.
 
 ## Milestone handoff
 Follow [M01–M40](ACOUSTIC_ROADMAP.en.md): one logical change/PR, exact baseline SHA, tests and CI evidence, no unauthorized merge/tag. API 35 build requirements above describe the current branch; SDK 36 migration is separate. API 36 matrix run 50144904362 failed; do not claim verified compatibility.
+
+## Current branch and test evidence
+
+CI now has SDK-cache and branch-local warm-cache changes; see exact SHAs and results in [release acceptance](RELEASE_ACCEPTANCE.en.md). Use the Gradle invocation actually available on the selected branch; do not copy wrapper instructions from RC into a revision without wrapper. Cache hit and debug build success are not proof of release/device/security acceptance. API36 Google APIs quick smoke for RC 018e19a passed, but the complete matrix did not. See [user guide](USER_GUIDE.en.md) and [reporting](REPORTING.en.md) for closed testing.

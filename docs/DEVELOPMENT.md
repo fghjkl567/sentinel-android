@@ -59,3 +59,7 @@ CI публикует APK как временный artifact. Он не подп
 
 ## Передача этапов между чатами
 Следовать [M01–M40](ACOUSTIC_ROADMAP.md): один логический change/PR, точный baseline SHA, тесты и ссылки на CI, без неутверждённого merge/tag. SDK 35 выше описывает текущую ветку; переход на SDK 36 отдельно. API 36 matrix 50144904362 завершился ошибкой; не заявлять подтверждённую совместимость.
+
+## Актуальные ветки и доказательства тестов
+
+CI содержит изменения SDK cache и branch-local warm cache; точные SHA и результаты в [приёмке релиза](RELEASE_ACCEPTANCE.md). Использовать Gradle-вызов, доступный на выбранной ветке; не переносить wrapper-инструкции RC на ревизию без wrapper. Cache hit и debug build PASS не доказывают release/device/security acceptance. API36 Google APIs quick smoke RC 018e19a прошёл, полная матрица — нет. См. [руководство](USER_GUIDE.md) и [сообщение об ошибке](REPORTING.md) для закрытого тестирования.

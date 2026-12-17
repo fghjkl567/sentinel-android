@@ -48,7 +48,7 @@
 |---|---|---|---|---|
 | M01 | P0 | [MODIFIED] | Сверка интеграции и закрытого APK | PR #5/#6, сравнение с dev; проверить артефакты и регрессию без merge main. |
 | M02 | P0 | [ADDED] | Модель угроз и контракты | Границы no-root, ADR, состояния и источники доказательств.; [модель угроз](THREAT_MODEL.md) |
-| M03 | P0 | [MODIFIED] | Матрица Android и target SDK | RC API35/36 startup gate не пройден; см. [доказательства M03/M37](RELEASE_ACCEPTANCE.md#m03m37-modified-доказательства-rc-qa--2026-12-18). Проверить API 23/29/31/33/34/35/36; SDK 36 отдельно. |
+| M03 | P0 | [MODIFIED] | Матрица Android и target SDK | RC 018e19a: API36 Google APIs quick PASS; 3/4 профиля fail до install; полный R02 OPEN. [Доказательства](RELEASE_ACCEPTANCE.md). SDK 36 отдельно. |
 | M04 | P0 | [ADDED] | ProtectionController | Один владелец сессии, сериализация переходов; тесты гонок. |
 | M05 | P0 | [MODIFIED] | Разрешения и видимость | Отказ/отзыв, уведомления, Mic access, системный индикатор; без обхода. |
 | M06 | P0 | [MODIFIED] | AudioCaptureEngine | Развить AudioDiagnostics/PcmFrameBuffer; частичные чтения, отмена и release. |
