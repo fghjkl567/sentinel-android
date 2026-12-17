@@ -64,7 +64,7 @@ class VaultMigrationCoordinatorTest {
         manager.initialize("123456".toCharArray())
         manager.unlock("123456".toCharArray()).use { session ->
             assertEquals(VaultMigrationCoordinator.State.PIN_ACTIVE, coordinator.migrateToPin(session))
-            assertEquals(VaultMigrationCoordinator.State.PIN_ACTIVE, coordinator.currentState())
+            assertEquals(VaultMigrationCoordinator.State.PIN_ACTIVE, coordinator.currentState(session))
             assertFalse(legacyFile.exists())
             assertTrue(pinFile.exists())
             val restored = pinStore.read(session)
@@ -79,7 +79,7 @@ class VaultMigrationCoordinatorTest {
         val interrupted = coordinator(VaultMigrationCoordinator.Checkpoint.AFTER_FIRST_PIN_VERIFICATION)
         manager.unlock("123456".toCharArray()).use { session ->
             assertThrows(IOException::class.java) { interrupted.migrateToPin(session) }
-            assertEquals(VaultMigrationCoordinator.State.LEGACY_ACTIVE, coordinator().currentState())
+            assertEquals(VaultMigrationCoordinator.State.LEGACY_ACTIVE, coordinator().currentState(session))
             assertTrue(legacyFile.exists())
             assertTrue(pinFile.exists())
             assertEquals(
@@ -96,7 +96,7 @@ class VaultMigrationCoordinatorTest {
         val interrupted = coordinator(VaultMigrationCoordinator.Checkpoint.AFTER_MANIFEST_COMMIT)
         manager.unlock("123456".toCharArray()).use { session ->
             assertThrows(IOException::class.java) { interrupted.migrateToPin(session) }
-            assertEquals(VaultMigrationCoordinator.State.PIN_ACTIVE, coordinator().currentState())
+            assertEquals(VaultMigrationCoordinator.State.PIN_ACTIVE, coordinator().currentState(session))
             assertTrue(legacyFile.exists())
             assertEquals(VaultMigrationCoordinator.State.PIN_ACTIVE, coordinator().recover(session))
         }

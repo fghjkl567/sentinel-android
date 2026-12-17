@@ -244,9 +244,27 @@ class VaultMigrationCoordinator internal constructor(
         MANIFEST_MAGIC + byteArrayOf(MANIFEST_VERSION.toByte(), state.toByte())
 
     private fun intentExists(): Boolean {
-        if (!intent.baseFile.exists()) return false
         val bytes = try {
-            intent.openRead().use { it.readBytes() }
+            intent.openRead().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(32)
+                try {
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > INTENT_BYTES.size) throw IOException("Vault migration intent is too large")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                } finally {
+                    buffer.fill(0)
+                    output.reset()
+                }
+            }
+        } catch (_: FileNotFoundException) {
+            return false
         } catch (error: IOException) {
             throw IOException("Vault migration intent is unreadable", error)
         }
