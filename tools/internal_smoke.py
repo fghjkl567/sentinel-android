@@ -13,7 +13,21 @@ pkg = "dev.sentinel.android"
 activity = pkg + "/.MainActivity"
 
 def adb(*args):
-    return subprocess.check_output(["adb", *args], text=True, timeout=60).strip()
+    return subprocess.check_output(["adb", *args], text=True, timeout=90).strip()
+
+def report_failure(exc_type, exc, tb):
+    for args in [
+        ("shell", "dumpsys", "activity", "activities"),
+        ("logcat", "-d", "-b", "crash", "-t", "180"),
+        ("logcat", "-d", "-t", "300", "AndroidRuntime:E", "ActivityManager:W", "ActivityTaskManager:W", "*:S"),
+    ]:
+        try:
+            print("DIAGNOSTICS", args, adb(*args), flush=True)
+        except Exception as error:
+            print("Could not retrieve diagnostics:", error, flush=True)
+    sys.__excepthook__(exc_type, exc, tb)
+
+sys.excepthook = report_failure
 
 def dump():
     for _ in range(3):
@@ -52,10 +66,18 @@ print("Install:", adb("install", str(apk)), flush=True)
 adb("shell", "wm", "size", "1080x1920")
 adb("shell", "wm", "density", "420")
 adb("shell", "input", "keyevent", "82")
-print(adb("shell", "am", "start", "-W", "-n", activity), flush=True)
-time.sleep(3)
-nodes = dump()
-assert find(nodes, "SENTINEL"), "Main screen did not render"
+adb("logcat", "-c")
+print(adb("shell", "am", "start", "-n", activity), flush=True)
+for _ in range(12):
+    time.sleep(3)
+    nodes = dump()
+    if find(nodes, "SENTINEL"):
+        break
+    crash = adb("logcat", "-d", "-b", "crash")
+    if pkg in crash and "FATAL EXCEPTION" in crash:
+        raise AssertionError("Sentinel crashed during launch: " + crash)
+else:
+    raise AssertionError("Main screen did not render; visible app nodes: " + repr(nodes))
 assert find(nodes, "Device capability profile", "Профиль возможностей устройства"), "Profile not rendered"
 assert find(nodes, "API " + api), "Wrong or absent API in profile"
 tap(find(nodes, "Overview", "Основной вид"))

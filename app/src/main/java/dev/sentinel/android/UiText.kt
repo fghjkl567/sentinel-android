@@ -118,20 +118,21 @@ object UiText {
         "Тема: Системная" to "Theme: System"
     )
 
-    fun get(context: Context, russian: String): String {
+    fun get(context: Context, russian: String): String =
+        if (isRussian(context)) russian else translations[russian] ?: russian
+
+    fun get(context: Context, russian: String, english: String): String =
+        if (isRussian(context)) russian else english
+
+    fun isRussian(context: Context): Boolean {
         val language = if (Build.VERSION.SDK_INT >= 24) {
             context.resources.configuration.locales[0]?.language
         } else {
             @Suppress("DEPRECATION")
             context.resources.configuration.locale?.language
         }
-        return if (language == "ru") russian else translations[russian] ?: russian
+        return language == "ru"
     }
-
-    fun get(context: Context, russian: String, english: String): String =
-        if (isRussian(context)) russian else english
-
-    fun isRussian(context: Context): Boolean = get(context, "ru", "en") == "ru"
 
     fun get(isRussian: Boolean, russian: String, english: String): String =
         if (isRussian) russian else english
