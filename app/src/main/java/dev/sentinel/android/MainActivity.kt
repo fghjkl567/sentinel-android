@@ -393,6 +393,19 @@ private fun SentinelApp() {
                                 Text(UiText.get(context, "Разрешения: микрофон ${if (deviceProfile.microphonePermission) "выдано" else "не выдано"} · точная геолокация ${if (deviceProfile.fineLocationPermission) "выдана" else "не выдана"}", "Permissions: microphone ${if (deviceProfile.microphonePermission) "granted" else "not granted"} · precise location ${if (deviceProfile.fineLocationPermission) "granted" else "not granted"}"), style = MaterialTheme.typography.bodySmall)
                                 Text(UiText.get(context, "AudioRecord, кандидаты: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000.0} кГц" }.ifBlank { "нет данных" }}", "AudioRecord candidates: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000.0} kHz" }.ifBlank { "no data" }}"), style = MaterialTheme.typography.bodySmall)
                                 Text(UiText.get(context, "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "доступен" else "недоступен"}", "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "available" else "unavailable"}"), style = MaterialTheme.typography.bodySmall)
+                                val hardware = deviceProfile.audioHardware
+                                fun supportLabel(value: HardwareSupport): String = when (value) {
+                                    HardwareSupport.REPORTED_SUPPORTED -> UiText.get(context, "поддержка заявлена", "reported supported")
+                                    HardwareSupport.REPORTED_UNSUPPORTED -> UiText.get(context, "поддержка не заявлена", "reported unsupported")
+                                    HardwareSupport.UNKNOWN -> UiText.get(context, "неизвестно", "unknown")
+                                }
+                                Text(UiText.get(context, "Микрофон 18–21 кГц: ", "Microphone 18–21 kHz: ") + supportLabel(hardware.microphoneNearUltrasound), style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "Динамик 18–21 кГц: ", "Speaker 18–21 kHz: ") + supportLabel(hardware.speakerNearUltrasound), style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "Источник UNPROCESSED: ", "UNPROCESSED source: ") + supportLabel(hardware.unprocessedCapture), style = MaterialTheme.typography.bodySmall)
+                                val outputRate = hardware.preferredOutputSampleRate?.toString() ?: "—"
+                                val outputFrames = hardware.preferredFramesPerBuffer?.toString() ?: "—"
+                                Text(UiText.get(context, "Предпочтительный выход: $outputRate Гц · $outputFrames кадров/буфер", "Preferred output: $outputRate Hz · $outputFrames frames/buffer"), style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "Свойства заявлены системой для стандартного аудиотракта. Это не измерение частотного отклика, громкости или эффективности защиты.", "System-reported properties describe the default audio path, not measured frequency response, loudness or protection efficacy."), style = MaterialTheme.typography.bodySmall)
                             }
                             Text(UiText.get(context, "Проверка локальная. Частоты-кандидаты определены по минимальному размеру буфера; реальная частота подтверждается при измерении."), style = MaterialTheme.typography.bodySmall)
                             Button(onClick = { deviceProfile = DeviceCapabilityProfile.inspect(context) }, modifier = Modifier.fillMaxWidth()) { Text(UiText.get(context, "Обновить профиль устройства")) }

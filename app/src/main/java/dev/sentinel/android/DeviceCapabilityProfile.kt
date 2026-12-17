@@ -18,7 +18,8 @@ data class DeviceCapabilityProfile(
     val microphonePermission: Boolean,
     val fineLocationPermission: Boolean,
     val supportedSampleRates: List<Int>,
-    val androidKeystoreAvailable: Boolean
+    val androidKeystoreAvailable: Boolean,
+    val audioHardware: AudioHardwareCapabilities = AudioHardwareCapabilities()
 ) {
     companion object {
         private val sampleRateCandidates = listOf(48_000, 44_100, 32_000, 16_000)
@@ -38,7 +39,8 @@ data class DeviceCapabilityProfile(
                 microphonePermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
                 fineLocationPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED,
                 supportedSampleRates = rates,
-                androidKeystoreAvailable = keystoreAvailable
+                androidKeystoreAvailable = keystoreAvailable,
+                audioHardware = AudioHardwareCapabilities.inspect(context)
             )
         }
     }
