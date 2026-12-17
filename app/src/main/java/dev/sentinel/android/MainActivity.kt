@@ -65,12 +65,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        setContent { SentinelApp() }
+        setContent { SentinelApp(lifecycle) }
     }
 }
 
 @Composable
-private fun SentinelApp() {
+private fun SentinelApp(activityLifecycle: Lifecycle) {
     val context = LocalContext.current
     val lockStore = remember(context) { AppLockStore(context) }
     val eventLogger = remember(context) { EventLogger(context) }
@@ -213,6 +213,24 @@ private fun SentinelApp() {
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micGranted = granted
         if (!granted) audioStatus = UiText.get(context, "Доступ к микрофону не предоставлен")
+    }
+
+    // Android settings can change permissions without going through the launchers.
+    var permissions by remember(context) { mutableStateOf(PrivacyInspector.snapshot(context)) }
+    DisposableEffect(activityLifecycle, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissions = PrivacyInspector.snapshot(context)
+                micGranted = permissions.any { it.permission == Manifest.permission.RECORD_AUDIO && it.granted }
+                cellGranted = permissions.any { it.permission == Manifest.permission.ACCESS_FINE_LOCATION && it.granted }
+            }
+        }
+        activityLifecycle.addObserver(observer)
+        onDispose { activityLifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(micGranted, cellGranted) {
+        deviceProfile = deviceProfile.copy(microphonePermission = micGranted, fineLocationPermission = cellGranted)
+        permissions = PrivacyInspector.snapshot(context)
     }
 
     val darkTheme = when (themeMode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
@@ -556,7 +574,7 @@ private fun SentinelApp() {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(UiText.get(context, "Проверка приватности", "Privacy inspector"), style = MaterialTheme.typography.titleMedium)
                             Text(UiText.get(context, "Разрешения самого Sentinel"), style = MaterialTheme.typography.labelLarge)
-                            PrivacyInspector.snapshot(context).forEach { entry ->
+                            permissions.forEach { entry ->
                                 val state = when {
                                     !entry.requested -> UiText.get(context, "Не запрашивается")
                                     entry.granted -> UiText.get(context, "Разрешено")
