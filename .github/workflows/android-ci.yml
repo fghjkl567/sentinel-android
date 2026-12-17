@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main, master, 'test/0.1.0-internal', 'dev/0.2-diagnostics', 'ci/optimize-android-pipeline']
+    branches: [main, master, 'test/0.1.0-internal', 'dev/0.2-diagnostics']
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
@@ -44,7 +44,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
-          cache-read-only: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) && github.ref != 'refs/heads/ci/optimize-android-pipeline' }}
+          cache-read-only: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
       - name: Detect test suites in this revision
         id: features
