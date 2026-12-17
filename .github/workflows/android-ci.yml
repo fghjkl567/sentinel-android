@@ -138,9 +138,11 @@ jobs:
           cpu="$( { grep -m1 "^vendor_id" /proc/cpuinfo; grep -m1 "^model name" /proc/cpuinfo; grep -m1 "^flags" /proc/cpuinfo; } | sha256sum | cut -c1-16 )"
           echo "cpu=$cpu" >> "$GITHUB_OUTPUT"
 
+      # API 29 rejects Quick Boot snapshots on the hosted emulator even on the
+      # same runner. Cold boot it once instead of paying for two boots.
       - name: Restore clean AVD snapshot
         id: avd-cache
-        if: steps.kvm.outputs.enabled == 'true'
+        if: env.API_LEVEL == '23' && steps.kvm.outputs.enabled == 'true'
         uses: actions/cache/restore@v5
         with:
           path: ~/.android/avd
@@ -148,6 +150,7 @@ jobs:
 
       - name: Generate clean AVD snapshot
         if: >-
+          env.API_LEVEL == '23' &&
           steps.kvm.outputs.enabled == 'true' &&
           steps.avd-cache.outputs.cache-hit != 'true' &&
           github.event_name != 'pull_request'
@@ -170,6 +173,7 @@ jobs:
 
       - name: Save clean AVD before installing APKs
         if: >-
+          env.API_LEVEL == '23' &&
           steps.kvm.outputs.enabled == 'true' &&
           steps.avd-cache.outputs.cache-hit != 'true' &&
           github.event_name != 'pull_request'
@@ -244,7 +248,10 @@ jobs:
           disable-linux-hw-accel: auto
           disable-animations: true
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -noaudio -no-boot-anim -no-snapshot-save
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -feature -Vulkan
+            -camera-back none -camera-front none -noaudio -no-boot-anim
+            ${{ env.API_LEVEL == '23' && '-no-snapshot-save' || '-no-snapshot' }}
           script: bash "$RUNNER_TEMP/sentinel-emulator-tests.sh"
 
       - name: Upload test diagnostics
