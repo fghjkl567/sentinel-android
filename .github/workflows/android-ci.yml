@@ -44,7 +44,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
-          cache-read-only: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+          # Seed branch-local build caches on trusted pushes; PRs and releases only read.
+          cache-read-only: >-
+            ${{ github.event_name != 'push' ||
+                (github.ref != format('refs/heads/{0}', github.event.repository.default_branch) &&
+                 !contains(fromJSON('["refs/heads/master","refs/heads/dev/0.2-diagnostics","refs/heads/test/0.1.0-internal","refs/heads/integration/0.1.0-audit","refs/heads/integration/ci-p2-optimized"]'), github.ref)) }}
 
       - name: Detect test suites in this revision
         id: features
@@ -145,9 +149,6 @@ jobs:
             echo '::warning::KVM unavailable; falling back to software emulation'
           fi
           echo "image=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
-          # Snapshots are sensitive to host CPU features as well as AVD settings.
-          cpu="$( { grep -m1 "^vendor_id" /proc/cpuinfo; grep -m1 "^model name" /proc/cpuinfo; grep -m1 "^flags" /proc/cpuinfo; } | sha256sum | cut -c1-16 )"
-          echo "cpu=$cpu" >> "$GITHUB_OUTPUT"
 
       # Cache installed SDK packages, never AVD data, credentials or application APKs.
       - name: Identify Android SDK package cache
@@ -280,49 +281,8 @@ jobs:
             ${{ steps.sdk-meta.outputs.platform }}
           key: ${{ steps.sdk-image-cache.outputs.cache-primary-key }}
 
-      # API 29 rejects Quick Boot snapshots on the hosted emulator even on the
-      # same runner. Cold boot it once instead of paying for two boots.
-      - name: Restore clean AVD snapshot
-        id: avd-cache
-        if: env.API_LEVEL == '23' && steps.kvm.outputs.enabled == 'true'
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.android/avd
-          key: avd-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.kvm.outputs.image }}-${{ steps.kvm.outputs.cpu }}-api${{ env.API_LEVEL }}-${{ env.AVD_ARCH }}-pixel2-2c-2048M-512M-4096M-novulkan
-
-      - name: Generate clean AVD snapshot
-        if: >-
-          env.API_LEVEL == '23' &&
-          steps.kvm.outputs.enabled == 'true' &&
-          steps.avd-cache.outputs.cache-hit != 'true' &&
-          github.event_name != 'pull_request'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ env.API_LEVEL }}
-          arch: ${{ env.AVD_ARCH }}
-          target: default
-          profile: pixel_2
-          cores: 2
-          ram-size: 2048M
-          heap-size: 512M
-          disk-size: 4096M
-          force-avd-creation: false
-          disable-linux-hw-accel: auto
-          disable-animations: true
-          emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -noaudio -no-boot-anim
-          script: echo 'Clean AVD snapshot ready'
-
-      - name: Save clean AVD before installing APKs
-        if: >-
-          env.API_LEVEL == '23' &&
-          steps.kvm.outputs.enabled == 'true' &&
-          steps.avd-cache.outputs.cache-hit != 'true' &&
-          github.event_name != 'pull_request'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.android/avd
-          key: ${{ steps.avd-cache.outputs.cache-primary-key }}
+      # SDK packages are cached, but hosted-runner AVD snapshots are CPU-sensitive.
+      # Use one clean boot; no snapshot generation, upload or restore on the critical path.
 
       - name: Prepare emulator test script
         shell: bash
@@ -393,7 +353,7 @@ jobs:
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -feature -Vulkan
             -camera-back none -camera-front none -noaudio -no-boot-anim
-            ${{ env.API_LEVEL == '23' && '-no-snapshot-save' || '-no-snapshot' }}
+            -no-snapshot
           script: bash "$RUNNER_TEMP/sentinel-emulator-tests.sh"
 
       - name: Upload test diagnostics
