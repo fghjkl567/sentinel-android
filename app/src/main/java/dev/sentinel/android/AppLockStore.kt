@@ -59,15 +59,35 @@ class AppLockStore(context: Context) {
         prefs.edit().remove(KEY_BACKGROUND_AT).remove(KEY_BACKGROUND_ELAPSED).commit()
     }
 
-    fun configure(pin: CharArray): Boolean {
+    fun configure(pin: CharArray): Boolean = withPin(pin, false) { configureChecked(pin) }
+
+    fun verify(pin: CharArray): VerifyResult =
+        withPin<VerifyResult>(pin, VerifyResult.StorageError) { verifyChecked(pin) }
+
+    // Preference type errors and unavailable Keystore providers must leave the gate closed.
+    // Include metadata reads and random generation in the cleanup boundary.
+    private inline fun <T> withPin(pin: CharArray, failure: T, operation: () -> T): T = try {
+        operation()
+    } catch (_: java.security.GeneralSecurityException) {
+        failure
+    } catch (_: java.io.IOException) {
+        failure
+    } catch (_: java.security.ProviderException) {
+        failure
+    } catch (_: ClassCastException) {
+        failure
+    } finally {
+        pin.fill('\u0000')
+    }
+
+    private fun configureChecked(pin: CharArray): Boolean {
         if (pin.size < MIN_PIN_LENGTH || pin.size > MAX_PIN_LENGTH || pin.any { !it.isDigit() }) {
-            pin.fill('\u0000')
             return false
         }
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         var verifier: ByteArray? = null
         return try {
-            val computedVerifier = deriveVerifier(pin, salt)
+            val computedVerifier = deriveVerifier(pin, salt, createKey = true)
             verifier = computedVerifier
             prefs.edit()
                 .putString(KEY_SALT, salt.toHex())
@@ -77,21 +97,18 @@ class AppLockStore(context: Context) {
                 .putInt(KEY_FAILURES, 0)
                 .commit()
         } finally {
-            pin.fill('\u0000')
             salt.fill(0)
             verifier?.fill(0)
         }
     }
 
-    fun verify(pin: CharArray): VerifyResult {
+    private fun verifyChecked(pin: CharArray): VerifyResult {
         if (!isEnabled) {
-            pin.fill('\u0000')
             return VerifyResult.NotConfigured
         }
         val now = System.currentTimeMillis()
         val nextAllowed = prefs.getLong(KEY_NEXT_ALLOWED, 0L)
         if (now < nextAllowed) {
-            pin.fill('\u0000')
             return VerifyResult.RateLimited(nextAllowed - now)
         }
         val salt = prefs.getString(KEY_SALT, null)?.hexToBytes(SALT_BYTES)
@@ -99,14 +116,13 @@ class AppLockStore(context: Context) {
         if (salt == null || expected == null ||
             salt.size != SALT_BYTES || expected.size != DERIVED_BITS / 8
         ) {
-            pin.fill('\u0000')
             salt?.fill(0)
             expected?.fill(0)
             return VerifyResult.StorageError
         }
         var actual: ByteArray? = null
         try {
-            actual = deriveVerifier(pin, salt)
+            actual = deriveVerifier(pin, salt, createKey = false)
             val matches = MessageDigest.isEqual(expected, actual)
             if (matches) {
                 val editor = prefs.edit().putInt(KEY_FAILURES, 0).putLong(KEY_NEXT_ALLOWED, 0L)
@@ -135,27 +151,28 @@ class AppLockStore(context: Context) {
                 .apply()
             return VerifyResult.Invalid
         } finally {
-            pin.fill('\u0000')
             salt.fill(0)
             expected.fill(0)
             actual?.fill(0)
         }
     }
 
-    private fun deriveVerifier(pin: CharArray, salt: ByteArray): ByteArray {
+    private fun deriveVerifier(pin: CharArray, salt: ByteArray, createKey: Boolean): ByteArray {
+        val key = hmacKey(createKey)
         val derived = Pbkdf2HmacSha256.derive(pin, salt, PBKDF2_ITERATIONS, DERIVED_BITS / 8)
         return try {
             val mac = Mac.getInstance("HmacSHA256")
-            mac.init(getOrCreateHmacKey())
+            mac.init(key)
             mac.doFinal(derived)
         } finally {
             derived.fill(0)
         }
     }
 
-    private fun getOrCreateHmacKey(): SecretKey {
+    private fun hmacKey(create: Boolean): SecretKey {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        if (!create) throw java.security.GeneralSecurityException("PIN key unavailable")
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
