@@ -79,7 +79,7 @@ class VaultMigrationCoordinatorTest {
         val interrupted = coordinator(VaultMigrationCoordinator.Checkpoint.AFTER_FIRST_PIN_VERIFICATION)
         manager.unlock("123456".toCharArray()).use { session ->
             assertThrows(IOException::class.java) { interrupted.migrateToPin(session) }
-            assertEquals(VaultMigrationCoordinator.State.LEGACY_ACTIVE, coordinator().currentState(session))
+            assertEquals(VaultMigrationCoordinator.State.MIGRATION_PENDING, coordinator().currentState(session))
             assertTrue(legacyFile.exists())
             assertTrue(pinFile.exists())
             assertEquals(
@@ -183,6 +183,55 @@ class VaultMigrationCoordinatorTest {
             }
         }
         assertTrue(legacyFile.exists())
+    }
+
+
+    @Test
+    fun interruptionImmediatelyAfterIntentIsPendingAndCanBeResumed() {
+        manager.initialize("123456".toCharArray())
+        val interrupted = coordinator(VaultMigrationCoordinator.Checkpoint.AFTER_INTENT_COMMIT)
+        manager.unlock("123456".toCharArray()).use { session ->
+            assertThrows(IOException::class.java) { interrupted.migrateToPin(session) }
+            assertTrue(intentFile.exists())
+            assertEquals(VaultMigrationCoordinator.State.MIGRATION_PENDING, coordinator().currentState(session))
+            assertThrows(IOException::class.java) { coordinator().recover(session) }
+            assertTrue(legacyFile.exists())
+            assertEquals(VaultMigrationCoordinator.State.PIN_ACTIVE, coordinator().migrateToPin(session))
+        }
+        assertFalse(legacyFile.exists())
+    }
+
+    @Test
+    fun missingManifestAfterIntentNeverFallsBackToLegacy() {
+        manager.initialize("123456".toCharArray())
+        val interrupted = coordinator(VaultMigrationCoordinator.Checkpoint.AFTER_FIRST_PIN_VERIFICATION)
+        manager.unlock("123456".toCharArray()).use { session ->
+            assertThrows(IOException::class.java) { interrupted.migrateToPin(session) }
+            assertTrue(intentFile.exists())
+            assertTrue(manifestFile.delete())
+            assertEquals(VaultMigrationCoordinator.State.MIGRATION_PENDING, coordinator().currentState(session))
+            assertThrows(IOException::class.java) { coordinator().recover(session) }
+            assertTrue(legacyFile.exists())
+        }
+    }
+
+    @Test
+    fun modifiedManifestMacFailsClosedAndPreservesLegacy() {
+        manager.initialize("123456".toCharArray())
+        val interrupted = coordinator(VaultMigrationCoordinator.Checkpoint.AFTER_MANIFEST_COMMIT)
+        manager.unlock("123456".toCharArray()).use { session ->
+            assertThrows(IOException::class.java) { interrupted.migrateToPin(session) }
+        }
+        val bytes = manifestFile.readBytes()
+        bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
+        manifestFile.writeBytes(bytes)
+        bytes.fill(0)
+
+        manager.unlock("123456".toCharArray()).use { session ->
+            assertThrows(GeneralSecurityException::class.java) { coordinator().recover(session) }
+        }
+        assertTrue(legacyFile.exists())
+        assertTrue(pinFile.exists())
     }
 
     private fun coordinator(
