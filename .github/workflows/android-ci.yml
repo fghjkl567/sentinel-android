@@ -376,7 +376,10 @@ jobs:
     steps: *emulator_steps
 
   modern-android:
-    if: github.event_name == 'workflow_dispatch' && inputs.full_matrix
+    # Opt in on manual dispatch or a PR labelled before its next update.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.full_matrix) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci-full-matrix'))
     needs: build
     name: modern-api${{ matrix.api }}
     runs-on: ubuntu-24.04
