@@ -49,4 +49,16 @@ class SpectrumAnalyzerTest {
     fun rejectsInvalidSampleCount() {
         SpectrumAnalyzer.analyze(ShortArray(16), 17, 16_000)
     }
+
+    @Test
+    fun singleSampleDoesNotCrashAndHasNoResolvableSpectrum() {
+        val levels = SpectrumAnalyzer.analyze(shortArrayOf(1234), 1, 16_000)
+        assertEquals(7, levels.size)
+        assertTrue(levels.all { it == -120.0 })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsEmptySampleCount() {
+        SpectrumAnalyzer.analyze(ShortArray(16), 0, 16_000)
+    }
 }
