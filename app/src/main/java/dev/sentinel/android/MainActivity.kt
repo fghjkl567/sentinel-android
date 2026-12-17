@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
@@ -262,8 +265,11 @@ private fun SentinelApp() {
                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
                 }
             } else {
+                // Older Android versions may focus the first EditText and scroll to it on launch.
+                val headingFocus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { headingFocus.requestFocus() }
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("SENTINEL", style = MaterialTheme.typography.headlineMedium)
+                    Text("SENTINEL", modifier = Modifier.focusRequester(headingFocus).focusable(), style = MaterialTheme.typography.headlineMedium)
                     Text(UiText.get(context, "Локальная диагностика приватности"), style = MaterialTheme.typography.bodyLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(

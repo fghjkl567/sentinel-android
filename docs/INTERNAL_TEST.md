@@ -8,7 +8,7 @@
 
 Журнал зашифрован AES-256-GCM с ключом Android Keystore; PIN защищает только вход в интерфейс и пока не связан с ключом журнала. PIN-миграция и Duress не включены. Не используйте сборку для чувствительных данных. Нет гарантии обнаружения слежки или ультразвука.
 
-Проверки: unit, Lint и сборка в Android CI; smoke-тест устанавливает именно загруженный CI APK на чистые эмуляторы API 23 и 29. Статус и SHA-256 APK смотрите в соответствующем запуске Actions; наличие теста не означает, что он прошёл. Физические устройства не проверены.
+Проверки: unit, Lint и сборка в Android CI; smoke-тест устанавливает именно загруженный CI APK на чистые эмуляторы API 23 и 29. Проверяется состояние разрешения микрофона до и после выдачи через ADB, а также завершение локального запроса сотовых сведений. Это не проверка системного диалога разрешений, реального модема или записи звука. Статус и SHA-256 APK смотрите в соответствующем запуске Actions; наличие теста не означает, что он прошёл. Физические устройства не проверены.
 
 ## EN
 
@@ -18,4 +18,4 @@ Check startup, detailed device profile and refresh; scroll to acoustic, cellular
 
 The journal uses AES-256-GCM with an Android Keystore key; PIN protects UI access only, not the journal key. PIN migration and Duress are not enabled. Do not use this build for sensitive data. It cannot guarantee detection of surveillance or ultrasound.
 
-Unit tests, Lint and build run in Android CI; smoke tests install the downloaded CI APK on fresh API 23 and 29 emulators. See the run for actual results and APK SHA-256; a configured test is not a passed test. Physical devices have not been tested.
+Unit tests, Lint and build run in Android CI; smoke tests install the downloaded CI APK on fresh API 23 and 29 emulators. The smoke test checks microphone permission before and after an ADB grant and completion of a local cellular request. This does not cover the system permission dialog, a physical modem or audio capture. See the run for actual results and APK SHA-256; a configured test is not a passed test. Physical devices have not been tested.
