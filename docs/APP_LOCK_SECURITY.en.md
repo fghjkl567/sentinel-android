@@ -37,3 +37,5 @@ The PIN gate is **not yet cryptographically bound to vault access**. Unlocking t
 ## Evidence boundary (2026-12-18)
 
 The standalone authenticated migration coordinator exists, including persistent intent and v3 MAC; EventLogger remains on the independent AES key. Do not create a second coordinator. The [M26 contract](VAULT_EVENT_CONTRACT.en.md) controls integration, migration/recovery ordering and key revocation. Current lock cleanup and clock handling risks are tracked as SEC-03/04; review before claiming durable session protection.
+
+The existing coordinator/state machine must be integrated and tested, not reimplemented. The current [M26 contract](VAULT_EVENT_CONTRACT.en.md) supersedes any earlier design wording that suggests ordinary legacy access after durable migration intent.

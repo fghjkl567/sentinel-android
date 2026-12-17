@@ -50,3 +50,32 @@ For each applicable row: MASVS control, SEC/acceptance IDs, variant, source SHA,
 - https://mas.owasp.org/MASTG/
 - https://mas.owasp.org/news/2026/08/17/maswe-v100-release/
 - https://developer.android.com/identity/data/autobackup
+
+## M38/M39 — dependency and license baseline (2026-12-18)
+
+Source inspection ef59ab6, not a resolved SBOM or vulnerability scan. GitHub repository license metadata is null and no LICENSE/NOTICE/COPYING file was found in the inspected tree; do not select a Sentinel source license or change repository visibility without owner decision. No gradle.lockfile or verification-metadata.xml was found. The integration branch has separate wrapper/signing hardening; inspect final RC rather than extrapolate from dev.
+
+| Component | Declared version | Scope | Upstream license note (preliminary) |
+|---|---|---|---|
+| AGP | com.android.application 8.7.3 | build plugin | upstream Android build tools / exact artifact license review |
+| Kotlin / Compose plugin | 2.0.21 | build / runtime stdlib resolved | Apache-2.0 upstream; exact artifact review |
+| Compose BOM | 2024.12.01 | platform; resolved Compose versions not read | AndroidX upstream Apache-2.0; check each artifact |
+| Activity Compose | 1.10.0 | runtime | AndroidX upstream Apache-2.0 |
+| Compose UI / tooling-preview / Material3 | BOM-managed | runtime | AndroidX upstream Apache-2.0 |
+| Lifecycle runtime/process | 2.8.7 | runtime | AndroidX upstream Apache-2.0 |
+| Coroutines Android | 1.9.0 | runtime | Apache-2.0 upstream |
+| Compose ui-tooling | BOM-managed | debug only | AndroidX upstream Apache-2.0 |
+| JUnit | 4.13.2 | JVM test only | EPL-1.0 upstream |
+| AndroidX Test runner/rules/ext:junit | 1.6.2 / 1.6.1 / 1.2.1 | instrumentation only | Apache-2.0 upstream examples; exact artifacts verify |
+
+License labels above describe upstream projects, not a complete notice list for the final APK. Resolve releaseRuntimeClasspath, debug and androidTest separately; inventory coordinates/version/hash/source/license and transitive dependencies, generated/embedded assets and tooling. Verify per-artifact license/NOTICE and distribution obligations; SBOM and third-party notices must refer to exact release SHA/artifact. Obtain owner approval of project license and third-party obligations before external distribution; private/internal testing is a separate scope, not a legal conclusion. Review OpenCellID data terms separately from software licenses; do not copy competitor code/assets or vendor demos without permission/license review. Future maps, codecs, AI and native DSP libraries require a fresh dependency/privacy review. No dependency upgrade, lockfile, generated SBOM or license file created by this docs PR.
+
+Integrity checklist: pin/lock resolved versions where appropriate, verify trusted checksums/signatures from independently reviewed provenance (do not blindly trust generated metadata), scan known vulnerabilities on resolved graph, review workflow dependencies and trusted sources, then verify exact signed APK/AAB. A matching checksum is not proof of vulnerability-free code. R05/R06 remain OPEN.
+
+- [AndroidX upstream license](https://github.com/androidx/androidx/blob/androidx-main/LICENSE.txt)
+- [Kotlin upstream license](https://github.com/JetBrains/kotlin/blob/master/license/LICENSE.txt)
+- [Coroutines upstream license](https://github.com/Kotlin/kotlinx.coroutines/blob/master/LICENSE.txt)
+- [JUnit 4 license](https://junit.org/junit4/license.html)
+- [Android test runner source license header](https://github.com/android/android-test/blob/main/runner/android_junit_runner/java/androidx/test/runner/AndroidJUnitRunner.java)
+- [Gradle dependency verification](https://docs.gradle.org/current/userguide/dependency_verification.html)
+- [Gradle dependency locking](https://docs.gradle.org/current/userguide/dependency_locking.html)

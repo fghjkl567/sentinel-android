@@ -47,3 +47,4 @@ M01–M03 and M10 remain defined in the acoustic roadmap; M37–M40 are recurrin
 
 - [Threat model and data inventory (M02)](THREAT_MODEL.en.md) — current flows, trust boundaries, SEC-01–SEC-12 and implementation handoff.
 - [MASVS/MASTG acceptance mapping (M38)](SECURITY_ACCEPTANCE.en.md) — test evidence, scope and remaining gaps.
+- [Architecture decision register](ARCHITECTURE_DECISIONS.en.md) — proposed vs observed decisions, dependencies and change control.
