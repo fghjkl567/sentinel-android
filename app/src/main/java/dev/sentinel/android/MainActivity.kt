@@ -88,11 +88,12 @@ private fun SentinelApp() {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
     }
     var cellStatus by remember { mutableStateOf(UiText.get(context, "Сведения о сотовой сети ещё не запрошены")) }
-    var cellObservations by remember { mutableStateOf(emptyList<CellularDiagnostics.CellObservation>()) }
+    var cellSnapshot by remember { mutableStateOf(CellSnapshot()) }
+    var readingCells by remember { mutableStateOf(false) }
+    val cellObservations = cellSnapshot.cells
     var cellFindings by remember { mutableStateOf(emptyList<CellularRiskAnalyzer.Finding>()) }
     var openCellIdKey by remember { mutableStateOf("") }
     var openCellIdStatus by remember { mutableStateOf(UiText.get(context, "Внешняя проверка выключена до явного запроса.")) }
-    var openCellIdResult by remember { mutableStateOf<OpenCellIdLookup.Result?>(null) }
     var openCellIdBusy by remember { mutableStateOf(false) }
     var micGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -169,22 +170,39 @@ private fun SentinelApp() {
         processLifecycle.addObserver(observer)
         onDispose { processLifecycle.removeObserver(observer) }
     }
-    val cellPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
-        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
-        cellGranted = granted
-        if (granted) {
-            scope.launch {
-                val previous = cellObservations
+    fun refreshCells() {
+        if (readingCells) return
+        readingCells = true
+        scope.launch {
+            try {
+                cellStatus = UiText.get(context, "Чтение сведений о сотах…")
+                recordEvent("CELL", UiText.get(context, "Запрошено обновление снимка сотовой сети"))
+                val previous = cellSnapshot.cells
                 val result = CellularDiagnostics.read(context)
                 cellStatus = result.status
-                cellObservations = result.cells
+                cellSnapshot = CellSnapshot(result.cells)
+                openCellIdStatus = UiText.get(context, "Внешняя проверка выключена до явного запроса.")
+                recordEvent("CELL", UiText.get(context, "Снимок обновлён; доступных наблюдений: ${result.cells.size}", "Snapshot updated; available observations: ${result.cells.size}"))
                 cellFindings = CellularRiskAnalyzer.evaluate(
                     current = result.cells.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
                     previous = previous.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
                     isRussian = UiText.isRussian(context)
                 )
+            } finally {
+                readingCells = false
             }
+        }
+    }
+
+    val cellPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
+        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        cellGranted = granted
+        if (granted) {
+            refreshCells()
         } else {
+            cellSnapshot = CellSnapshot()
+            cellFindings = emptyList()
+            openCellIdStatus = UiText.get(context, "Внешняя проверка выключена до явного запроса.")
             val approximateGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
             cellStatus = if (approximateGranted) {
                 UiText.get(context, "Предоставлена только приблизительная геолокация. Для чтения доступных сведений о сотах требуется точная геолокация.")
@@ -469,22 +487,9 @@ private fun SentinelApp() {
                                 if (!cellGranted) {
                                     cellPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
                                 } else {
-                                    scope.launch {
-                                        cellStatus = UiText.get(context, "Чтение сведений о сотах…")
-                                        recordEvent("CELL", UiText.get(context, "Запрошено обновление снимка сотовой сети"))
-                                        val previous = cellObservations
-                                        val result = CellularDiagnostics.read(context)
-                                        cellStatus = result.status
-                                        cellObservations = result.cells
-                                        recordEvent("CELL", UiText.get(context, "Снимок обновлён; доступных наблюдений: ${result.cells.size}", "Cell snapshot updated; observations available: ${result.cells.size}"))
-                                        cellFindings = CellularRiskAnalyzer.evaluate(
-                                            current = result.cells.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
-                                            previous = previous.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
-                                            isRussian = UiText.isRussian(context)
-                                        )
-                                    }
+                                    refreshCells()
                                 }
-                            }, modifier = Modifier.fillMaxWidth()) {
+                            }, enabled = !readingCells, modifier = Modifier.fillMaxWidth()) {
                                 Text(if (cellGranted) UiText.get(context, "Обновить сведения о сотах") else UiText.get(context, "Разрешить доступ к параметрам соты"))
                             }
                             Text(UiText.get(context, "Android относит доступ к идентификаторам сот к разрешению точного местоположения. Sentinel не запрашивает GPS, не запускает сканирование и не отправляет эти данные наружу."), style = MaterialTheme.typography.bodySmall)
@@ -503,7 +508,7 @@ private fun SentinelApp() {
                                 enabled = !openCellIdBusy,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            openCellIdResult?.let { result ->
+                            cellSnapshot.result?.let { result ->
                                 if (result.latitude != null && result.longitude != null) {
                                     Text(UiText.get(context, "Координаты из базы: ${result.latitude}, ${result.longitude}", "Database coordinates: ${result.latitude}, ${result.longitude}"))
                                     Text(UiText.get(context, "Оценочный радиус: ${result.rangeMeters ?: "не указан"} м · наблюдений: ${result.samples ?: "неизвестно"}", "Estimated range: ${result.rangeMeters ?: "not specified"} m · samples: ${result.samples ?: "unknown"}"))
@@ -511,10 +516,8 @@ private fun SentinelApp() {
                                 }
                             }
                             Button(onClick = {
-                                val cell = cellObservations.firstOrNull {
-                                    it.registered && it.mcc != null && it.mnc != null &&
-                                        it.areaCode != null && it.cellId != null && it.databaseRadio != null
-                                }
+                                val request = cellSnapshot
+                                val cell = request.serving
                                 if (cell == null) {
                                     openCellIdStatus = UiText.get(context, "Нет зарегистрированной соты с полным набором идентификаторов для запроса.")
                                 } else {
@@ -524,13 +527,16 @@ private fun SentinelApp() {
                                     openCellIdStatus = UiText.get(context, "Запрос отправляется в OpenCellID…")
                                     scope.launch {
                                         recordEvent("NETWORK", UiText.get(context, "Пользователь запросил внешнюю сверку OpenCellID"))
-                                        val result = OpenCellIdLookup.lookup(context, submittedKey, cell)
-                                        openCellIdResult = result
-                                        openCellIdStatus = result.message
-                                        openCellIdBusy = false
+                                        try {
+                                            val result = OpenCellIdLookup.lookup(context, submittedKey, cell)
+                                            cellSnapshot = cellSnapshot.complete(request, result)
+                                            if (cellSnapshot.result === result) openCellIdStatus = result.message
+                                        } finally {
+                                            openCellIdBusy = false
+                                        }
                                     }
                                 }
-                            }, enabled = !openCellIdBusy && openCellIdKey.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                            }, enabled = !readingCells && !openCellIdBusy && openCellIdKey.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                                 Text(if (openCellIdBusy) UiText.get(context, "Проверка…") else UiText.get(context, "Сверить serving cell с OpenCellID"))
                             }
                             Text(UiText.get(context, "Только после нажатия отправляются MCC/MNC, TAC/LAC, Cell ID, тип сети и API-ключ в OpenCellID. GPS-координаты не отправляются. Ключ не сохраняется и очищается из поля после запроса."), style = MaterialTheme.typography.bodySmall)
