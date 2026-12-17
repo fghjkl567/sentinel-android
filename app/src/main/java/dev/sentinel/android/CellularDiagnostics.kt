@@ -187,7 +187,7 @@ object CellularDiagnostics {
     private fun timestampNanosApi30(info: CellInfo): Long = info.timestampMillis * 1_000_000L
 
     private fun safeInt(value: Int): Long? =
-        value.takeUnless { it == CellInfo.UNAVAILABLE || it < 0 }?.toLong()
+        value.takeUnless { it == Int.MAX_VALUE || it < 0 }?.toLong()
 
     @RequiresApi(29)
     private fun safeLong(value: Long): Long? =
