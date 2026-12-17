@@ -136,6 +136,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
+      - name: Regression-test signature report parsing
+        run: python3 tools/test_verify_release.py
       - name: Validate release build and signatures with ephemeral CI key
         shell: bash
         run: |
