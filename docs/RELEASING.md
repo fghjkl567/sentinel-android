@@ -34,7 +34,7 @@ The workflow decodes the keystore into the ephemeral runner's temporary director
 
 ## Publish
 
-Only after RC acceptance, physical-device and same-signature upgrade checks, verified production signing and explicit owner approval, create a version tag on the approved commit. The current workflow is triggered by any matching `v*` tag; it does not enforce master ancestry. Do not push a test tag to exercise CI. Example for an authorized future release:
+Only after RC acceptance, physical-device and same-signature upgrade checks, verified production signing and explicit owner approval, create a version tag on the approved commit. The workflow is triggered by matching `v*` tags, but the release ref gate requires a stable `vMAJOR.MINOR.PATCH` tag matching versionName, the exact current master tip and a successful latest master Android CI push run with all four required jobs. It checks these before signing secrets are read. This does not replace protected branches/tags or an approval-protected signing environment. Do not push a test tag to exercise CI. Example for an authorized future release:
 
 ```bash
 git tag v0.1.0
