@@ -80,7 +80,7 @@ jobs:
           script: gradle --no-daemon connectedDebugAndroidTest
 
   internal-smoke:
-    if: github.ref == 'refs/heads/test/0.1.0-internal'
+    if: github.ref == 'refs/heads/test/0.1.0-internal' || (github.event_name == 'pull_request' && github.head_ref == 'integration/0.1.0-audit')
     needs: build
     runs-on: ubuntu-24.04
     strategy:

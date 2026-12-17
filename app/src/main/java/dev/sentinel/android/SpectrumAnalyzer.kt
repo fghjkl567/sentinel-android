@@ -24,8 +24,10 @@ object SpectrumAnalyzer {
     }
 
     fun analyze(samples: ShortArray, count: Int, sampleRate: Int): List<Double> {
-        require(count > 1 && count <= samples.size)
+        require(count > 0 && count <= samples.size)
         require(sampleRate > 0)
+        // A single PCM sample has no resolvable frequency content.
+        if (count == 1) return activeBandIndices(sampleRate).map { -120.0 }
         val fftSize = Integer.highestOneBit(count)
         require(fftSize >= 2)
         val real = DoubleArray(fftSize)

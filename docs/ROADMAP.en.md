@@ -100,7 +100,10 @@
 - [x] Standalone AES-256-GCM vault primitive with dedicated Android Keystore key
 - [x] EventLogger integrated with authenticated AES-GCM vault; legacy migration requires read-back verification
 - [ ] Implement a distinct Duress PIN with an irreversible, clearly documented emergency flow; destructive behavior must never run during setup or verification
-- [ ] Bind the primary PIN to vault access using a random data-encryption key (DEK), a PIN-derived wrapping key and a Keystore-held pepper; never derive the vault AES key directly from a short PIN
+- [x] Implement isolated PIN-wrapped random 256-bit DEK and AES-256-GCM PIN-session store (not connected to EventLogger)
+- [x] Implement isolated `VaultMigrationCoordinator` with intent marker, authenticated manifest and read-back before legacy cleanup (not connected to EventLogger)
+- [x] Separate manifest authentication key in v3; retain v2 read compatibility (implementation present; CI verification tracked in Actions)
+- [ ] Bind the primary PIN to the active EventLogger vault through crash-safe migration; never derive the AES key directly from a short PIN
 - [ ] Test every migration interruption point: before/after temporary ciphertext write, wrapped-key write, manifest switch and old-key deletion; recovery must select one complete format and never silently discard the only decryptable copy
 - [ ] Test wrong PIN, corrupted wrapper, missing Keystore pepper, tampered ciphertext, process restart and device reboot; every failure must remain fail-closed
 - [ ] Keep the unwrapped DEK only in a short-lived in-memory session; clear session references on Emergency Lock, auto-lock, background timeout and app exit
@@ -111,7 +114,7 @@
 - [ ] Add a non-destructive Emergency Lock distinct from Duress; clear sensitive UI/session state without deleting keys or history
 - [ ] Define recovery, re-enrollment and accidental-trigger safeguards; confirmed Duress activation must not be reversible through ordinary unlock
 - [ ] Test process death, interrupted erasure, Keystore invalidation, storage-full conditions, notification failure and repeated activation
-- [x] Android instrumentation tests authored for vault round-trip, tamper detection, key revocation and journal migration; runtime execution on a working emulator/device remains to be confirmed
+- [x] Android instrumentation tests authored for vault round-trip, tamper detection, key revocation and journal migration; previous CI runs have passed on an API 29 emulator; integrated migration and physical-device validation remain pending
 - [ ] Verify backup/restore exclusions
 
 ## 0.45 — emergency security and storage discipline

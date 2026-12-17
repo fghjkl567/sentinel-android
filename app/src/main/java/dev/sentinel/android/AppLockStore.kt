@@ -23,7 +23,9 @@ class AppLockStore(context: Context) {
     
     val shouldLockOnLaunch: Boolean
         get() {
-            if (!isEnabled || !autoLockEnabled) return false
+            if (!isEnabled) return false
+            if (prefs.getBoolean(KEY_MANUAL_LOCKED, false)) return true
+            if (!autoLockEnabled) return false
             val backgroundedAt = backgroundedAtMs
             if (backgroundedAt <= 0L) return true
             return System.currentTimeMillis() - backgroundedAt >= autoLockTimeoutMs
@@ -41,6 +43,10 @@ class AppLockStore(context: Context) {
     fun setStopMicOnBackground(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_STOP_MIC, enabled).apply()
     }
+
+    // Explicit locking is independent of the automatic-lock timeout.
+    fun markManuallyLocked(): Boolean =
+        prefs.edit().putBoolean(KEY_MANUAL_LOCKED, true).commit()
 
     fun markBackgrounded() {
         prefs.edit().putLong(KEY_BACKGROUND_AT, System.currentTimeMillis()).commit()
@@ -100,7 +106,16 @@ class AppLockStore(context: Context) {
             actual = deriveVerifier(pin, salt)
             val matches = MessageDigest.isEqual(expected, actual)
             if (matches) {
-                prefs.edit().putInt(KEY_FAILURES, 0).putLong(KEY_NEXT_ALLOWED, 0L).apply()
+                val editor = prefs.edit().putInt(KEY_FAILURES, 0).putLong(KEY_NEXT_ALLOWED, 0L)
+                if (prefs.getBoolean(KEY_MANUAL_LOCKED, false)) {
+                    // Do not report unlock if the persistent latch could not be cleared.
+                    if (!editor.putBoolean(KEY_MANUAL_LOCKED, false).commit()) {
+                        prefs.edit().putBoolean(KEY_MANUAL_LOCKED, true).apply()
+                        return VerifyResult.StorageError
+                    }
+                } else {
+                    editor.apply()
+                }
                 return VerifyResult.Success
             }
             val failures = prefs.getInt(KEY_FAILURES, 0) + 1
@@ -178,5 +193,6 @@ class AppLockStore(context: Context) {
         private const val KEY_AUTO_LOCK_TIMEOUT = "auto_lock_timeout_ms"
         private const val KEY_STOP_MIC = "stop_mic_on_background"
         private const val KEY_BACKGROUND_AT = "backgrounded_at_ms"
+        private const val KEY_MANUAL_LOCKED = "manual_locked"
     }
 }

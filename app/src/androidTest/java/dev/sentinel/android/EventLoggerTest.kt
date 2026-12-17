@@ -91,4 +91,22 @@ class EventLoggerTest {
         assertFalse(legacyFile.exists())
         assertFalse(String(vaultFile.readBytes(), Charsets.ISO_8859_1).contains("Serving cell changed"))
     }
+
+    @Test
+    fun migrationKeepsNewestThousandEventsEvenBeyondFirstFourThousand() {
+        legacyFile.bufferedWriter(Charsets.UTF_8).use { writer ->
+            for (index in 1..5_001) {
+                writer.appendLine("${1_730_000_000_000L + index} [LEGACY] event-$index")
+            }
+        }
+
+        val events = logger.snapshot()
+
+        assertEquals(1_000, events.size)
+        assertEquals("event-4002", events.first().message)
+        assertEquals("event-5001", events.last().message)
+        assertEquals(events, EventLogger(context).snapshot())
+        assertFalse(legacyFile.exists())
+        assertTrue(vault.containsCiphertext())
+    }
 }

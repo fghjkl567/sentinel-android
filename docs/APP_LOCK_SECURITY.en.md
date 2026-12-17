@@ -32,4 +32,14 @@ Compose text inputs expose immutable `String` values. They cannot be reliably ov
 
 The PIN gate is **not yet cryptographically bound to vault access**. Unlocking the UI does not derive or unlock the vault key. The UI now loads journal entries only after unlock and clears them from UI state when locked; this reduces incidental exposure but is not a cryptographic boundary. The vault remains accessible to the running Sentinel process, and its key does not require the PIN.
 
+Two isolated components are implemented but not used by `EventLogger`: `VaultKeyManager` wraps a random 256-bit DEK using PBKDF2-HMAC-SHA-256 and a separate Android Keystore HMAC pepper (missing pepper fails closed). `PinEncryptedVaultStore` uses AES-256-GCM, the unlocked session key, `AtomicFile`, bounded payloads and the persistent destruction marker.
+
+### Migration to PIN-bound storage
+
+`VaultMigrationCoordinator` is implemented separately from `EventLogger`. It commits an intent marker, reads the old payload, writes and compares the new copy, atomically commits the `PIN_ACTIVE` manifest, verifies the new payload again, and only then removes the old key and ciphertext. A missing manifest with an existing marker means `MIGRATION_PENDING`; migration must be explicitly resumed. After `PIN_ACTIVE`, read or authentication errors must not silently select the old format.
+
+The v3 manifest uses HMAC-SHA-256 with a dedicated key derived from the DEK using a purpose-specific label; authenticated v2 manifests remain readable. The intent marker is checked against fixed bytes but has no MAC of its own. Deletion of both files or rollback of a full state snapshot is not covered by hardware-backed anti-rollback. Isolated migration tests do not establish the security of app integration.
+
+Before switching `EventLogger`, coordinate journal writes and migration, handle an empty journal and key loss, and verify session closure on lock and in-place upgrades on devices.
+
 `destroy()` first deletes the vault key from Android Keystore and then deletes the app-owned ciphertext file. This is key revocation plus best-effort file deletion, not a promise of physical flash overwrite. Duress Mode is not implemented.

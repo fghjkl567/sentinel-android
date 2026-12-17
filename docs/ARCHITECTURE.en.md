@@ -110,7 +110,7 @@ Storage limits apply across every subsystem, not only the vault:
 
 `EventLogger` stores bounded event history in `EncryptedVaultStore`. The vault uses AES-256-GCM and a non-exportable Android Keystore key. Legacy plaintext data is deleted only after the encrypted copy has been written and read back successfully. The journal stores event summaries, not raw audio or full cell observations.
 
-The PIN gate and vault key are currently separate. Unlocking the UI does not derive or unlock the vault key. PIN-bound key wrapping, guest PIN and Duress Mode are not implemented.
+The PIN gate and vault key are currently separate. Unlocking the UI does not derive or unlock the vault key. Isolated PIN-bound key wrapping, session storage and migration are implemented but not connected to EventLogger. Guest PIN and Duress Mode are not implemented. See [migration status and limits](APP_LOCK_SECURITY.en.md).
 
 ## Platform baseline
 

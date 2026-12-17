@@ -97,13 +97,15 @@
 - [x] Manual lock action
 - [x] Add configurable lifecycle timeout
 - [ ] Add explicit disable/change PIN flow
-- [x] Add standalone AES-256-GCM vault storage primitive backed by a dedicated Android Keystore key (not yet wired to event history or UI)
+- [x] Add standalone AES-256-GCM vault storage primitive backed by a dedicated Android Keystore key
 - [x] Integrate EventLogger with authenticated AES-256-GCM vault; migrate legacy plaintext log only after read-back verification
 - [ ] Implement a distinct Duress PIN with an irreversible, explicitly documented emergency flow; never activate destructive behavior during setup or verification
 - [x] Add a PIN-wrapped random 256-bit DEK primitive using PBKDF2-HMAC-SHA-256 and a separate Android Keystore HMAC pepper (not yet connected to EventLogger)
 - [x] Add an isolated AES-256-GCM PIN-session store using the unwrapped DEK, AtomicFile, bounded payloads and the persistent destruction marker (not yet connected to EventLogger)
 - [ ] Bind the primary PIN to the active EventLogger vault through a crash-safe migration; never derive the vault AES key directly from a short PIN
-- [ ] Implement a persistent migration manifest/state machine and recovery for interruption before/after temporary ciphertext write, wrapped-key write, manifest switch and old-key deletion; never silently discard the only decryptable copy
+- [x] Implement isolated `VaultMigrationCoordinator` with intent marker, authenticated manifest and read-back before legacy cleanup (not connected to EventLogger)
+- [x] Separate manifest authentication key in v3; retain v2 read compatibility (implementation present; CI verification tracked in Actions)
+- [ ] Verify every interruption point across the integrated migration; never silently discard the only decryptable copy
 - [ ] Test wrong PIN, corrupted wrapper, missing Keystore pepper, tampered ciphertext, process restart and device reboot across the integrated migration; all failures must remain fail-closed
 - [ ] Keep the unwrapped DEK only in a short-lived in-memory session; clear session references on Emergency Lock, auto-lock, process background timeout and app exit
 

@@ -109,4 +109,19 @@ class AppLockStoreTest {
             store.verify("000000".toCharArray())
         )
     }
+
+    @Test
+    fun manualLockSurvivesRecreationWithAutoLockDisabled() {
+        assertTrue(store.configure("123456".toCharArray()))
+        store.setAutoLockEnabled(false)
+        assertFalse(store.shouldLockOnLaunch)
+        assertTrue(store.markManuallyLocked())
+
+        val recreated = AppLockStore(context)
+        assertTrue(recreated.shouldLockOnLaunch)
+        assertEquals(AppLockStore.VerifyResult.Invalid, recreated.verify("000000".toCharArray()))
+        assertTrue(AppLockStore(context).shouldLockOnLaunch)
+        assertEquals(AppLockStore.VerifyResult.Success, recreated.verify("123456".toCharArray()))
+        assertFalse(AppLockStore(context).shouldLockOnLaunch)
+    }
 }

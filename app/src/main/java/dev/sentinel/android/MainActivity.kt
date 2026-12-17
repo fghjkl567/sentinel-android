@@ -343,7 +343,11 @@ private fun SentinelApp() {
                                 Button(onClick = {
                                     pin = ""
                                     confirmation = ""
+                                    val persisted = lockStore.markManuallyLocked()
                                     unlocked = false
+                                    if (!persisted) {
+                                        message = UiText.get(context, "Не удалось сохранить состояние блокировки. Не закрывайте приложение до разблокировки.", "Could not persist the lock state. Do not close the app before unlocking.")
+                                    }
                                     lockStore.clearBackgroundTimestamp()
                                 }, modifier = Modifier.fillMaxWidth()) {
                                     Text(UiText.get(context, "Заблокировать сейчас"))
