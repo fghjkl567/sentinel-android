@@ -246,8 +246,10 @@ jobs:
           fi
           tools_ready
           image_ready
-          "$ANDROID_HOME/emulator/emulator" -version
-          "$ANDROID_HOME/platform-tools/adb" version
+          # The emulator action prepares its own runtime/library environment.
+          # Read SDK metadata here rather than executing its dynamically linked binary.
+          grep "^Pkg.Revision" "$ANDROID_HOME/emulator/source.properties"
+          grep "^Pkg.Revision" "$ANDROID_HOME/platform-tools/source.properties"
           df -h "$ANDROID_HOME" "$HOME"
 
       # Only branch pushes seed caches. PRs may restore but never save SDK executables.
