@@ -1,8 +1,8 @@
 # Roadmap
 
 ## Compatibility baseline
-- [x] Set minimum Android version to API 23 (Android 6.0); CI and device validation continue
-- [ ] Validate installation, permissions, audio capture and Keystore on Android 6.0 / API 23 devices
+- [x] Minimum API 23 (Android 6.0); installed-APK smoke tests on API 23/29 passed at d2ab427
+- [ ] Validate permission dialogs, audio capture and Keystore on physical Android 6.0 / API 23 devices
 - [ ] Evaluate a separate API 19 / Android 4.4 legacy client; do not weaken the primary app security model for compatibility
 
 ## 0.1 — foundation
@@ -14,7 +14,7 @@
 - [x] User-started AudioRecord session with visible measurement state
 - [x] Live RMS signal level in dBFS; samples discarded in memory
 - [x] Live FFT spectrum with dynamic bands selected from actual AudioRecord sample rate
-- [x] Device Capability Profile: Android/API level, audio probes, telephony/microphone features, granted permissions and Keystore availability
+- [x] Device Capability Profile: Android/API level, audio sample-rate candidates from minimum-buffer queries, telephony/microphone features, granted permissions and Keystore availability
 - [ ] Calibrated frequency-response diagnostics and device-specific input report
 - [x] Probe microphone sample rates (48/44.1/32/16 kHz)
 - [x] Respect Nyquist limit and omit unsupported bands

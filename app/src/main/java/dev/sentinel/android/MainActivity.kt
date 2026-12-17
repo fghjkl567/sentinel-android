@@ -62,6 +62,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import android.view.WindowManager
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -409,8 +410,19 @@ private fun SentinelApp() {
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Text(UiText.get(context, "Порог уровня: ${thresholdDbfs.toInt()} dBFS", "Level threshold: ${thresholdDbfs.toInt()} dBFS"))
-                            Slider(value = thresholdDbfs, onValueChange = { thresholdDbfs = it }, valueRange = -60f..-10f,
-                                steps = 9, enabled = captureJob == null, modifier = Modifier.fillMaxWidth())
+                            Slider(
+                                value = thresholdDbfs,
+                                onValueChange = { value ->
+                                    val next = ((value / 5f).roundToInt() * 5).toFloat().coerceIn(-60f, -10f)
+                                    if (captureJob == null && next != thresholdDbfs) {
+                                        thresholdDbfs = next
+                                        clearAudioSummary()
+                                        audioStatus = UiText.get(context, "Измерение не запущено")
+                                    }
+                                },
+                                valueRange = -60f..-10f, steps = 9,
+                                enabled = captureJob == null, modifier = Modifier.fillMaxWidth()
+                            )
                             val peak = audioSummary.peakDbfs?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—"
                             Text(UiText.get(context, "Пиковый RMS: $peak dBFS · пересечений порога: ${audioSummary.crossings}", "Peak RMS: $peak dBFS · threshold crossings: ${audioSummary.crossings}"), style = MaterialTheme.typography.bodySmall)
                             Text(UiText.get(context, "Порог применяется к уровню RMS, не определяет источник звука. Изменяется до запуска измерения.", "Threshold applies to RMS level, not sound-source identification. Adjust before starting."), style = MaterialTheme.typography.bodySmall)
@@ -456,16 +468,24 @@ private fun SentinelApp() {
                                         } catch (e: kotlinx.coroutines.CancellationException) {
                                             throw e
                                         } catch (e: Exception) {
-                                            audioStatus = UiText.get(context, "Не удалось выполнить аудиоизмерение.", "The audio measurement could not be completed.")
-                                        } finally {
-                                            captureJob = null
-                                            if (audioStatus == UiText.get(context, "Микрофон активен — измерение в реальном времени") ||
-                                                audioStatus == UiText.get(context, "Запуск измерения…", "Starting measurement…")) {
-                                                audioStatus = UiText.get(context, "Измерение завершено")
+                                            if (unlocked && captureJob?.isCancelled != true) {
+                                                audioStatus = UiText.get(context, "Не удалось выполнить аудиоизмерение.", "The audio measurement could not be completed.")
                                             }
                                         }
                                     }
                                     captureJob = job
+                                    job.invokeOnCompletion {
+                                        // Also runs when cancellation happens before the coroutine body starts.
+                                        scope.launch(Dispatchers.Main.immediate) {
+                                            if (captureJob === job) {
+                                                captureJob = null
+                                                if (audioStatus == UiText.get(context, "Микрофон активен — измерение в реальном времени") ||
+                                                    audioStatus == UiText.get(context, "Запуск измерения…", "Starting measurement…")) {
+                                                    audioStatus = UiText.get(context, "Измерение завершено")
+                                                }
+                                            }
+                                        }
+                                    }
                                     job.start()
                                 }
                             }, enabled = captureJob?.isCancelled != true, modifier = Modifier.fillMaxWidth()) {
