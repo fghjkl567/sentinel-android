@@ -147,3 +147,7 @@
 
 ## [ADDED] Ordered milestones and acceptance gates
 See [M01–M40, Android 12–16 and acoustic architecture](ACOUSTIC_ROADMAP.en.md). Original scope and checkboxes remain; this is a sequencing refinement, not implementation. Current dev CI at e5bbb19 passed; API 36 matrix remains unresolved. Complete existing audit/internal testing and PIN-vault safety work without waiting for new audio features.
+
+## Implementation contracts and release gates
+
+See [complete index](ACOUSTIC_ROADMAP.en.md) and [release acceptance/handoff](RELEASE_ACCEPTANCE.en.md). All original scope remains; the proposed 18–22 kHz band does not replace the original configurable 17.8–20 kHz option. Existing standalone migration coordinator v3 and tests are not EventLogger integration.

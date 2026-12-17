@@ -31,3 +31,14 @@ Every maintained document should have Russian and English versions with matching
 
 ## Ordered development milestones
 [Acoustic security design and M01–M40](ACOUSTIC_ROADMAP.en.md) — competitor references, Android API constraints, current integration baseline, test gates and chat handoff. Original roadmap remains intact.
+
+## Complete implementation contract index (design only)
+
+- [M04–M09: AUDIO_SESSION_CONTRACT](AUDIO_SESSION_CONTRACT.en.md)
+- [M11–M16: DSP_CONTRACT](DSP_CONTRACT.en.md)
+- [M17–M22: PLAYBACK_AUTOMATION_CONTRACT](PLAYBACK_AUTOMATION_CONTRACT.en.md)
+- [M23–M28: VAULT_EVENT_CONTRACT](VAULT_EVENT_CONTRACT.en.md)
+- [M29–M36: DEVICE_NETWORK_CONTRACT](DEVICE_NETWORK_CONTRACT.en.md)
+- [M37–M40: RELEASE_ACCEPTANCE](RELEASE_ACCEPTANCE.en.md)
+
+M01–M03 and M10 remain defined in the acoustic roadmap; M37–M40 are recurring gates. Documentation covers all 40 milestones, not implementation status. Start M01/M03 and continue existing M26/M28 separately; see RELEASE_ACCEPTANCE for handoff.

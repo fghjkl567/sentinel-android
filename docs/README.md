@@ -36,3 +36,14 @@
 
 ## Последовательность разработки
 [Акустическая безопасность и M01–M40](ACOUSTIC_ROADMAP.md) — конкуренты, ограничения Android, контрольная точка интеграции, критерии тестов и передача задач между чатами. Исходный roadmap сохранён.
+
+## Полный индекс контрактов реализации (проектная документация)
+
+- [M04–M09: AUDIO_SESSION_CONTRACT](AUDIO_SESSION_CONTRACT.md)
+- [M11–M16: DSP_CONTRACT](DSP_CONTRACT.md)
+- [M17–M22: PLAYBACK_AUTOMATION_CONTRACT](PLAYBACK_AUTOMATION_CONTRACT.md)
+- [M23–M28: VAULT_EVENT_CONTRACT](VAULT_EVENT_CONTRACT.md)
+- [M29–M36: DEVICE_NETWORK_CONTRACT](DEVICE_NETWORK_CONTRACT.md)
+- [M37–M40: RELEASE_ACCEPTANCE](RELEASE_ACCEPTANCE.md)
+
+M01–M03 и M10 описаны в акустическом Roadmap; M37–M40 — повторяемые gates. Документация охватывает все 40 этапов, не статус реализации. Начать M01/M03, продолжать текущие M26/M28 независимо; передача задач в RELEASE_ACCEPTANCE.
