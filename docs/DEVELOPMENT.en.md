@@ -45,3 +45,6 @@ The debug APK is created under `app/build/outputs/apk/debug/`. CI publishes it a
 - Verify APK/AAB signing and in-place upgrade.
 
 See [RELEASING.md](RELEASING.md) for signing details.
+
+## Milestone handoff
+Follow [M01–M40](ACOUSTIC_ROADMAP.en.md): one logical change/PR, exact baseline SHA, tests and CI evidence, no unauthorized merge/tag. API 35 build requirements above describe the current branch; SDK 36 migration is separate. API 36 matrix run 50144904362 failed; do not claim verified compatibility.

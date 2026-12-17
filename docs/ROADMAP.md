@@ -76,7 +76,7 @@
 - [ ] User-controlled privacy profiles and checklists; clearly distinguish observed state from actions the app cannot perform
 - [x] Live acoustic observation: level meter, spectrum and bounded in-memory spectrogram
 - [ ] Configurable ultrasonic observation band (including 17.8–20 kHz only when the device's actual input path supports it); show sample rate, Nyquist limit and hardware caveats
-- [x] Session peak RMS and adjustable threshold-crossing counter with hysteresis; no audio or threshold events persisted (implementation; CI verification pending)
+- [x] Session peak RMS and adjustable threshold-crossing counter with hysteresis; no audio or threshold events persisted (dev CI 50138415768 at e5bbb19 passed; physical audio not verified)
 - [ ] Timestamped event timeline and optional local spectrogram snapshots; never save raw microphone audio by default
 - [ ] Separate "observe" from "mask": observation is read-only analysis; masking playback is a distinct explicit action
 - [ ] Main / detailed information switch for map and acoustic views; concise overview by default, technical metadata on demand
@@ -146,3 +146,6 @@
 - Ultrasonic detection is only possible if the actual input hardware and audio path preserve the relevant frequencies.
 - Sound energy detected by the microphone is not evidence of covert surveillance.
 - A loudspeaker-as-microphone hardware modification cannot be reliably identified by a normal Android app.
+
+## [ADDED] Уточнённая последовательность и критерии приёмки
+См. [M01–M40, Android 12–16 и акустическая архитектура](ACOUSTIC_ROADMAP.md). Исходные задачи и отметки сохраняются; это уточнение последовательности, не реализация. CI dev на e5bbb19 прошёл; проверка API 36 остаётся открытой. Текущие аудит/закрытое тестирование и безопасность PIN-vault продолжаются независимо от новых аудиофункций.

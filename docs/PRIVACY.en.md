@@ -50,3 +50,6 @@ The journal stores short diagnostic events, not raw audio samples or full cell o
 - Exclude secrets and personal data from logs and crash reports.
 - Define user controls for journal retention, export and deletion; the current journal retains at most 1,000 recent events.
 - Before cloud features, publish transmitted fields, purposes, retention and legal basis.
+
+## Planned acoustic protection boundaries
+[Acoustic design](ACOUSTIC_ROADMAP.en.md): explicit user-started sessions, visible Android privacy indicator and notification, no raw audio persistence, no privileged global access logs, no inferred third-party attribution, no background start on screen-off/reboot, no bypass of PIN vault. These are future requirements, not implemented FGS or blocking features.

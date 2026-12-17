@@ -28,3 +28,6 @@ Read in this order:
 | Review Android lock-screen integration | [Android lock screen](ANDROID_LOCK_SCREEN.en.md) |
 
 Every maintained document should have Russian and English versions with matching scope. If implementation and documentation disagree, verified code takes precedence; fix the discrepancy before release.
+
+## Ordered development milestones
+[Acoustic security design and M01–M40](ACOUSTIC_ROADMAP.en.md) — competitor references, Android API constraints, current integration baseline, test gates and chat handoff. Original roadmap remains intact.

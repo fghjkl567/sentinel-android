@@ -127,3 +127,6 @@ The PIN gate and vault key are currently separate. Unlocking the UI does not der
 - Use bounded storage and versioned encrypted formats.
 - Describe platform limitations in the UI and documentation.
 - Treat anomaly scores as contextual indicators, never as forensic certainty.
+
+## Proposed acoustic protection architecture (not implemented)
+See [design and acceptance gates](ACOUSTIC_ROADMAP.en.md). Extend current capture/DSP with a single session owner and serialized state, separate capture/playback FGS, explicit start/stop, observable degradation and no claim of exclusive microphone access. Preserve PIN-lock stop/clear and independent background mic preference. No manifest/services are added by this documentation change.
