@@ -9,14 +9,22 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.security.GeneralSecurityException
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Crash-safe, isolated migration from the legacy Keystore-backed vault to the
  * PIN-session vault. This class is not wired into EventLogger.
  *
- * An absent manifest means LEGACY_ACTIVE. Once PIN_ACTIVE is atomically
- * committed, recovery must verify the PIN vault and must never fall back to
- * the legacy vault automatically.
+ * A durable intent marker is committed before the PIN vault is touched.
+ * Thereafter a missing manifest is MIGRATION_PENDING, never LEGACY_ACTIVE.
+ * The state manifest is authenticated with the PIN-unlocked DEK.
+ *
+ * This detects accidental corruption and unauthenticated file modification.
+ * It cannot provide hardware-backed anti-rollback if an attacker can delete
+ * both the intent marker and manifest; Android exposes no general monotonic
+ * counter for this purpose.
  */
 class VaultMigrationCoordinator internal constructor(
     context: Context,
@@ -24,10 +32,10 @@ class VaultMigrationCoordinator internal constructor(
     private val pinStore: PinEncryptedVaultStore = PinEncryptedVaultStore(context.applicationContext),
     private val checkpoint: (Checkpoint) -> Unit = {}
 ) {
-    enum class State { LEGACY_ACTIVE, PIN_ACTIVE }
+    enum class State { LEGACY_ACTIVE, MIGRATION_PENDING, PIN_ACTIVE }
 
-    /** Test-only interruption points; production callers use the default no-op callback. */
     internal enum class Checkpoint {
+        AFTER_INTENT_COMMIT,
         AFTER_PIN_WRITE,
         AFTER_FIRST_PIN_VERIFICATION,
         AFTER_MANIFEST_COMMIT,
@@ -35,24 +43,26 @@ class VaultMigrationCoordinator internal constructor(
         AFTER_LEGACY_DESTRUCTION
     }
 
-    private val manifest = AtomicFile(File(context.noBackupFilesDir, MANIFEST_FILE))
-    private val destructionMarker = File(context.noBackupFilesDir, DESTROYED_MARKER)
+    private val directory = context.noBackupFilesDir
+    private val manifest = AtomicFile(File(directory, MANIFEST_FILE))
+    private val intent = AtomicFile(File(directory, INTENT_FILE))
+    private val destructionMarker = File(directory, DESTROYED_MARKER)
 
-    /**
-     * Copies the authenticated legacy plaintext into the PIN vault, commits
-     * the authoritative format switch, verifies it again, then revokes the
-     * old key and ciphertext. The caller retains ownership of [session].
-     */
     @Throws(GeneralSecurityException::class, IOException::class)
     fun migrateToPin(session: VaultKeyManager.VaultSession): State = synchronized(LOCK) {
         ensureNotDestroyed()
-        when (readState()) {
+        when (readState(session)) {
             State.PIN_ACTIVE -> {
                 finishPinActive(session)
                 return@synchronized State.PIN_ACTIVE
             }
-            State.LEGACY_ACTIVE -> Unit
+            State.LEGACY_ACTIVE, State.MIGRATION_PENDING -> Unit
         }
+
+        // This durable marker distinguishes a first-ever legacy install from
+        // a crash after migration has begun but before its state manifest exists.
+        if (!intent.baseFile.exists()) writeIntent()
+        checkpoint(Checkpoint.AFTER_INTENT_COMMIT)
 
         val legacyPayload = legacyStore.read()
             ?: throw IOException("Legacy vault has no encrypted payload; refusing migration")
@@ -63,8 +73,8 @@ class VaultMigrationCoordinator internal constructor(
             verifyPinPayload(legacyPayload, session)
             checkpoint(Checkpoint.AFTER_FIRST_PIN_VERIFICATION)
 
-            writePinActiveManifest()
-            if (readState() != State.PIN_ACTIVE) {
+            writePinActiveManifest(session)
+            if (readState(session) != State.PIN_ACTIVE) {
                 throw IOException("Vault migration manifest did not commit")
             }
             checkpoint(Checkpoint.AFTER_MANIFEST_COMMIT)
@@ -80,16 +90,13 @@ class VaultMigrationCoordinator internal constructor(
         }
     }
 
-    /**
-     * Before the manifest switch the legacy vault remains authoritative.
-     * After it, only the PIN vault may be used; authentication or integrity
-     * failures are propagated and legacy artifacts are preserved.
-     */
     @Throws(GeneralSecurityException::class, IOException::class)
     fun recover(session: VaultKeyManager.VaultSession): State = synchronized(LOCK) {
         ensureNotDestroyed()
-        when (readState()) {
+        when (readState(session)) {
             State.LEGACY_ACTIVE -> State.LEGACY_ACTIVE
+            State.MIGRATION_PENDING ->
+                throw IOException("Vault migration was started but not committed; explicitly resume migration")
             State.PIN_ACTIVE -> {
                 finishPinActive(session)
                 State.PIN_ACTIVE
@@ -98,16 +105,15 @@ class VaultMigrationCoordinator internal constructor(
     }
 
     @Throws(GeneralSecurityException::class, IOException::class)
-    fun currentState(): State = synchronized(LOCK) {
+    fun currentState(session: VaultKeyManager.VaultSession): State = synchronized(LOCK) {
         ensureNotDestroyed()
-        readState()
+        readState(session)
     }
 
     private fun finishPinActive(session: VaultKeyManager.VaultSession) {
         val payload = pinStore.read(session)
             ?: throw IOException("PIN-active vault is missing its ciphertext")
         payload.fill(0)
-        // No fallback to legacy is permitted after PIN_ACTIVE is committed.
         destroyLegacyOrThrow()
     }
 
@@ -115,9 +121,7 @@ class VaultMigrationCoordinator internal constructor(
         val restored = pinStore.read(session)
             ?: throw IOException("PIN vault verification returned no data")
         try {
-            if (!expected.contentEquals(restored)) {
-                throw IOException("PIN vault verification failed")
-            }
+            if (!expected.contentEquals(restored)) throw IOException("PIN vault verification failed")
         } finally {
             restored.fill(0)
         }
@@ -129,26 +133,39 @@ class VaultMigrationCoordinator internal constructor(
         }
     }
 
-    private fun writePinActiveManifest() {
+    private fun writeIntent() {
+        var stream: java.io.FileOutputStream? = null
+        try {
+            stream = intent.startWrite()
+            stream.write(INTENT_BYTES)
+            intent.finishWrite(stream)
+            stream = null
+        } catch (error: Throwable) {
+            stream?.let(intent::failWrite)
+            throw error
+        }
+    }
+
+    private fun writePinActiveManifest(session: VaultKeyManager.VaultSession) {
+        val body = manifestBody(STATE_PIN_ACTIVE)
+        val mac = calculateManifestMac(body, session)
         var stream: java.io.FileOutputStream? = null
         try {
             stream = manifest.startWrite()
-            val output = DataOutputStream(stream)
-            output.write(MANIFEST_MAGIC)
-            output.writeByte(MANIFEST_VERSION)
-            output.writeByte(STATE_PIN_ACTIVE)
-            output.flush()
+            stream.write(body)
+            stream.write(mac)
             manifest.finishWrite(stream)
             stream = null
         } catch (error: Throwable) {
             stream?.let(manifest::failWrite)
             throw error
+        } finally {
+            body.fill(0)
+            mac.fill(0)
         }
     }
 
-    private fun readState(): State {
-        // AtomicFile.openRead() also restores its backup after an interrupted
-        // write, so do not inspect baseFile.exists() before opening it.
+    private fun readState(session: VaultKeyManager.VaultSession): State {
         val bytes = try {
             manifest.openRead().use { input ->
                 val output = java.io.ByteArrayOutputStream()
@@ -169,30 +186,75 @@ class VaultMigrationCoordinator internal constructor(
                 }
             }
         } catch (_: FileNotFoundException) {
-            return State.LEGACY_ACTIVE
+            return if (intentExists()) State.MIGRATION_PENDING else State.LEGACY_ACTIVE
         }
 
         try {
-            DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-                val magic = ByteArray(MANIFEST_MAGIC.size)
-                try {
-                    input.readFully(magic)
-                    if (!magic.contentEquals(MANIFEST_MAGIC)) {
-                        throw IOException("Invalid vault migration manifest")
-                    }
-                } finally {
-                    magic.fill(0)
-                }
-                if (input.readUnsignedByte() != MANIFEST_VERSION) {
-                    throw IOException("Unsupported vault migration manifest version")
-                }
-                val state = input.readUnsignedByte()
-                if (input.available() != 0) throw IOException("Unexpected vault manifest data")
-                return when (state) {
-                    STATE_PIN_ACTIVE -> State.PIN_ACTIVE
-                    else -> throw IOException("Unknown vault migration state")
-                }
+            if (!intentExists()) throw IOException("Vault manifest exists without migration intent")
+            if (bytes.size != MANIFEST_BODY_BYTES + MAC_BYTES) {
+                throw IOException("Invalid vault migration manifest length")
             }
+            val body = bytes.copyOfRange(0, MANIFEST_BODY_BYTES)
+            val suppliedMac = bytes.copyOfRange(MANIFEST_BODY_BYTES, bytes.size)
+            val expectedMac = calculateManifestMac(body, session)
+            try {
+                if (!MessageDigest.isEqual(suppliedMac, expectedMac)) {
+                    throw GeneralSecurityException("Vault migration manifest authentication failed")
+                }
+                DataInputStream(ByteArrayInputStream(body)).use { input ->
+                    val magic = ByteArray(MANIFEST_MAGIC.size)
+                    try {
+                        input.readFully(magic)
+                        if (!magic.contentEquals(MANIFEST_MAGIC)) {
+                            throw IOException("Invalid vault migration manifest")
+                        }
+                    } finally {
+                        magic.fill(0)
+                    }
+                    if (input.readUnsignedByte() != MANIFEST_VERSION) {
+                        throw IOException("Unsupported vault migration manifest version")
+                    }
+                    return when (input.readUnsignedByte()) {
+                        STATE_PIN_ACTIVE -> State.PIN_ACTIVE
+                        else -> throw IOException("Unknown vault migration state")
+                    }
+                }
+            } finally {
+                body.fill(0)
+                suppliedMac.fill(0)
+                expectedMac.fill(0)
+            }
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    private fun calculateManifestMac(body: ByteArray, session: VaultKeyManager.VaultSession): ByteArray {
+        val key = session.copyKeyMaterial()
+        try {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(key, "HmacSHA256"))
+            return mac.doFinal(body)
+        } finally {
+            key.fill(0)
+        }
+    }
+
+    private fun manifestBody(state: Int): ByteArray =
+        MANIFEST_MAGIC + byteArrayOf(MANIFEST_VERSION.toByte(), state.toByte())
+
+    private fun intentExists(): Boolean {
+        if (!intent.baseFile.exists()) return false
+        val bytes = try {
+            intent.openRead().use { it.readBytes() }
+        } catch (error: IOException) {
+            throw IOException("Vault migration intent is unreadable", error)
+        }
+        try {
+            if (!bytes.contentEquals(INTENT_BYTES)) {
+                throw IOException("Vault migration intent is invalid")
+            }
+            return true
         } finally {
             bytes.fill(0)
         }
@@ -207,10 +269,14 @@ class VaultMigrationCoordinator internal constructor(
     companion object {
         private val LOCK = Any()
         private const val MANIFEST_FILE = "sentinel-vault-migration.bin"
+        private const val INTENT_FILE = "sentinel-vault-migration-started.bin"
         private const val DESTROYED_MARKER = "sentinel-vault-destroyed"
-        private const val MANIFEST_VERSION = 1
+        private const val MANIFEST_VERSION = 2
         private const val STATE_PIN_ACTIVE = 1
-        private const val MAX_MANIFEST_BYTES = 32
+        private const val MAC_BYTES = 32
+        private const val MANIFEST_BODY_BYTES = 4 + 1 + 1
+        private const val MAX_MANIFEST_BYTES = MANIFEST_BODY_BYTES + MAC_BYTES
         private val MANIFEST_MAGIC = "SVMG".toByteArray(Charsets.US_ASCII)
+        private val INTENT_BYTES = "SVMI1".toByteArray(Charsets.US_ASCII)
     }
 }
