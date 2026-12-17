@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main, master, 'test/0.1.0-internal', 'dev/0.2-diagnostics', 'fix/P2-ci-release-hardening', 'integration/0.1.0-audit', 'integration/ci-p2-optimized']
+    branches: [main, master, 'test/0.1.0-internal', 'dev/0.2-diagnostics', 'fix/P2-ci-release-hardening', 'integration/ci-p2-optimized']
   pull_request:
   workflow_dispatch:
 
