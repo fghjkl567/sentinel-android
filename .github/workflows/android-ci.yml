@@ -44,11 +44,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
-          # Seed branch-local build caches on trusted pushes; PRs and releases only read.
-          cache-read-only: >-
-            ${{ github.event_name != 'push' ||
-                (github.ref != format('refs/heads/{0}', github.event.repository.default_branch) &&
-                 !contains(fromJSON('["refs/heads/master","refs/heads/dev/0.2-diagnostics","refs/heads/test/0.1.0-internal","refs/heads/integration/0.1.0-audit","refs/heads/integration/ci-p2-optimized"]'), github.ref)) }}
+          cache-read-only: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
       - name: Detect test suites in this revision
         id: features
@@ -120,17 +116,6 @@ jobs:
           name: sentinel-androidtest-${{ github.sha }}
           path: ci-apks
 
-      - name: Ensure free disk space for Android SDK and AVD
-        shell: bash
-        run: |
-          df -h "$ANDROID_HOME" "$HOME"
-          available="$(df -Pk "$ANDROID_HOME" | awk 'NR==2 {print $4}')"
-          if (( available < 15 * 1024 * 1024 )); then
-            # These hosted-runner toolchains are not used by emulator jobs.
-            sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost
-          fi
-          df -h "$ANDROID_HOME" "$HOME"
-
       - name: Enable KVM when needed
         id: kvm
         shell: bash
@@ -149,140 +134,53 @@ jobs:
             echo '::warning::KVM unavailable; falling back to software emulation'
           fi
           echo "image=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          # Snapshots are sensitive to host CPU features as well as AVD settings.
+          cpu="$( { grep -m1 "^vendor_id" /proc/cpuinfo; grep -m1 "^model name" /proc/cpuinfo; grep -m1 "^flags" /proc/cpuinfo; } | sha256sum | cut -c1-16 )"
+          echo "cpu=$cpu" >> "$GITHUB_OUTPUT"
 
-      # Cache installed SDK packages, never AVD data, credentials or application APKs.
-      - name: Identify Android SDK package cache
-        id: sdk-meta
-        shell: bash
-        env:
-          SDK_API: ${{ env.API_LEVEL }}
-          SDK_TARGET: default
-          SDK_ARCH: ${{ env.AVD_ARCH }}
-        run: |
-          set -euo pipefail
-          root="$(realpath "$ANDROID_HOME")"
-          [[ -d "$root" && -w "$root" ]]
-          [[ "$SDK_API" =~ ^[0-9]+$ && "$SDK_TARGET" =~ ^[a-zA-Z0-9_]+$ && "$SDK_ARCH" =~ ^[a-zA-Z0-9_]+$ ]]
-          echo "root=$root" >> "$GITHUB_OUTPUT"
-          echo "runner-image=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
-          echo "api=$SDK_API" >> "$GITHUB_OUTPUT"
-          echo "target=$SDK_TARGET" >> "$GITHUB_OUTPUT"
-          echo "arch=$SDK_ARCH" >> "$GITHUB_OUTPUT"
-          echo "system-image=$root/system-images/android-$SDK_API/$SDK_TARGET/$SDK_ARCH" >> "$GITHUB_OUTPUT"
-          echo "platform=$root/platforms/android-$SDK_API" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Android SDK tools
-        id: sdk-tools-cache
-        if: steps.sdk-meta.outputs.runner-image != 'unknown'
+      # API 29 rejects Quick Boot snapshots on the hosted emulator even on the
+      # same runner. Cold boot it once instead of paying for two boots.
+      - name: Restore clean AVD snapshot
+        id: avd-cache
+        if: env.API_LEVEL == '23' && steps.kvm.outputs.enabled == 'true'
         uses: actions/cache/restore@v5
-        continue-on-error: true
         with:
-          path: |
-            ${{ steps.sdk-meta.outputs.root }}/emulator
-            ${{ steps.sdk-meta.outputs.root }}/platform-tools
-            ${{ steps.sdk-meta.outputs.root }}/build-tools/37.0.0
-          key: android-sdk-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk-meta.outputs.runner-image }}-bt37.0.0
+          path: ~/.android/avd
+          key: avd-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.kvm.outputs.image }}-${{ steps.kvm.outputs.cpu }}-api${{ env.API_LEVEL }}-${{ env.AVD_ARCH }}-pixel2-2c-2048M-512M-4096M-novulkan
 
-      - name: Restore Android SDK system image
-        id: sdk-image-cache
-        if: steps.sdk-meta.outputs.runner-image != 'unknown'
-        uses: actions/cache/restore@v5
-        continue-on-error: true
-        with:
-          path: |
-            ${{ steps.sdk-meta.outputs.system-image }}
-            ${{ steps.sdk-meta.outputs.platform }}
-          key: android-sdk-image-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk-meta.outputs.runner-image }}-api${{ steps.sdk-meta.outputs.api }}-${{ steps.sdk-meta.outputs.target }}-${{ steps.sdk-meta.outputs.arch }}
-
-      - name: Install missing SDK packages with bounded retries
-        shell: bash
-        env:
-          SDK_API: ${{ steps.sdk-meta.outputs.api }}
-          SDK_TARGET: ${{ steps.sdk-meta.outputs.target }}
-          SDK_ARCH: ${{ steps.sdk-meta.outputs.arch }}
-          SDK_IMAGE_DIR: ${{ steps.sdk-meta.outputs.system-image }}
-          SDK_PLATFORM_DIR: ${{ steps.sdk-meta.outputs.platform }}
-          TOOLS_CACHE_HIT: ${{ steps.sdk-tools-cache.outputs.cache-hit }}
-          IMAGE_CACHE_HIT: ${{ steps.sdk-image-cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          tools_ready() {
-            [[ -x "$ANDROID_HOME/emulator/emulator" &&
-               -s "$ANDROID_HOME/emulator/package.xml" &&
-               -x "$ANDROID_HOME/platform-tools/adb" &&
-               -s "$ANDROID_HOME/platform-tools/package.xml" &&
-               -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" &&
-               -s "$ANDROID_HOME/build-tools/37.0.0/package.xml" ]]
-          }
-          image_ready() {
-            [[ -s "$SDK_IMAGE_DIR/package.xml" &&
-               -s "$SDK_IMAGE_DIR/system.img" &&
-               -s "$SDK_PLATFORM_DIR/package.xml" &&
-               -s "$SDK_PLATFORM_DIR/android.jar" ]]
-          }
-          packages=()
-          if [[ "$TOOLS_CACHE_HIT" != true ]] || ! tools_ready; then
-            packages+=(emulator platform-tools 'build-tools;37.0.0')
-          fi
-          if [[ "$IMAGE_CACHE_HIT" != true ]] || ! image_ready; then
-            packages+=("platforms;android-$SDK_API" "system-images;android-$SDK_API;$SDK_TARGET;$SDK_ARCH")
-          fi
-          if (( ${#packages[@]} )); then
-            sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-            if [[ ! -x "$sdkmanager" ]]; then
-              sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
-            fi
-            [[ -n "$sdkmanager" && -x "$sdkmanager" ]]
-            installed=false
-            for attempt in 1 2 3; do
-              if "$sdkmanager" --sdk_root="$ANDROID_HOME" --install "${packages[@]}" --channel=0; then
-                installed=true
-                break
-              fi
-              if (( attempt < 3 )); then sleep "$((attempt * 10))"; fi
-            done
-            [[ "$installed" == true ]]
-          else
-            echo "SDK cache HIT: all required installed packages are present"
-          fi
-          tools_ready
-          image_ready
-          # The emulator action prepares its own runtime/library environment.
-          # Read SDK metadata here rather than executing its dynamically linked binary.
-          grep "^Pkg.Revision" "$ANDROID_HOME/emulator/source.properties"
-          grep "^Pkg.Revision" "$ANDROID_HOME/platform-tools/source.properties"
-          df -h "$ANDROID_HOME" "$HOME"
-
-      # Only branch pushes seed caches. PRs may restore but never save SDK executables.
-      - name: Save installed Android SDK tools
+      - name: Generate clean AVD snapshot
         if: >-
-          github.event_name == 'push' && github.ref_type == 'branch' &&
-          steps.sdk-meta.outputs.runner-image != 'unknown' &&
-          steps.sdk-tools-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        continue-on-error: true
+          env.API_LEVEL == '23' &&
+          steps.kvm.outputs.enabled == 'true' &&
+          steps.avd-cache.outputs.cache-hit != 'true' &&
+          github.event_name != 'pull_request'
+        uses: reactivecircus/android-emulator-runner@v2
         with:
-          path: |
-            ${{ steps.sdk-meta.outputs.root }}/emulator
-            ${{ steps.sdk-meta.outputs.root }}/platform-tools
-            ${{ steps.sdk-meta.outputs.root }}/build-tools/37.0.0
-          key: ${{ steps.sdk-tools-cache.outputs.cache-primary-key }}
+          api-level: ${{ env.API_LEVEL }}
+          arch: ${{ env.AVD_ARCH }}
+          target: default
+          profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
+          disk-size: 4096M
+          force-avd-creation: false
+          disable-linux-hw-accel: auto
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -noaudio -no-boot-anim
+          script: echo 'Clean AVD snapshot ready'
 
-      - name: Save installed Android SDK system image
+      - name: Save clean AVD before installing APKs
         if: >-
-          github.event_name == 'push' && github.ref_type == 'branch' &&
-          steps.sdk-meta.outputs.runner-image != 'unknown' &&
-          steps.sdk-image-cache.outputs.cache-hit != 'true'
+          env.API_LEVEL == '23' &&
+          steps.kvm.outputs.enabled == 'true' &&
+          steps.avd-cache.outputs.cache-hit != 'true' &&
+          github.event_name != 'pull_request'
         uses: actions/cache/save@v5
-        continue-on-error: true
         with:
-          path: |
-            ${{ steps.sdk-meta.outputs.system-image }}
-            ${{ steps.sdk-meta.outputs.platform }}
-          key: ${{ steps.sdk-image-cache.outputs.cache-primary-key }}
-
-      # SDK packages are cached, but hosted-runner AVD snapshots are CPU-sensitive.
-      # Use one clean boot; no snapshot generation, upload or restore on the critical path.
+          path: ~/.android/avd
+          key: ${{ steps.avd-cache.outputs.cache-primary-key }}
 
       - name: Prepare emulator test script
         shell: bash
@@ -353,7 +251,7 @@ jobs:
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -feature -Vulkan
             -camera-back none -camera-front none -noaudio -no-boot-anim
-            -no-snapshot
+            ${{ env.API_LEVEL == '23' && '-no-snapshot-save' || '-no-snapshot' }}
           script: bash "$RUNNER_TEMP/sentinel-emulator-tests.sh"
 
       - name: Upload test diagnostics
