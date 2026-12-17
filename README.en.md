@@ -40,10 +40,10 @@ Sentinel does not intercept calls, SMS, cellular traffic, or other subscribers' 
 gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
 ```
 
-CI builds a debug APK and runs JVM unit tests and Android Lint. A debug artifact is not a signed production release.
+CI uses Gradle 8.9 (no Gradle Wrapper yet), builds a debug APK, runs JVM unit tests and Android Lint, and runs instrumentation tests on an API 29 emulator. Emulator coverage does not replace physical-device testing. A debug artifact is not a signed production release.
 
 ## Documentation
 
 Start with the [English documentation index](docs/README.en.md) or [Russian documentation index](docs/README.md). Core documents are maintained in both languages.
 
-Sentinel is early-stage software. The local event journal is encrypted with AES-256-GCM using an Android Keystore key. The PIN is not yet cryptographically bound to vault access. Duress PIN, extended network diagnostics, broad device validation, and the first signed production release are not complete.
+Sentinel is early-stage software. The local event journal is encrypted with AES-256-GCM using an Android Keystore key. The PIN gates the UI but does not unlock the active journal key. PIN-bound storage and its migration coordinator exist as separate components; `EventLogger` has not been switched to them. Duress PIN, extended network diagnostics, broad device validation, and the first signed production release are not complete.

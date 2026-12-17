@@ -16,7 +16,13 @@ From the repository root:
 gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
 ```
 
-The primary CI workflow runs JVM unit tests, builds a debug APK and runs Android Lint.
+The build job runs JVM unit tests, builds a debug APK and runs Android Lint. For instrumentation tests, attach a device or start an emulator (`adb devices` should report `device`), then run:
+
+```bash
+gradle --no-daemon connectedDebugAndroidTest
+```
+
+The separate `vault-instrumented` CI job uses API 29. An emulator boot timeout is not a test assertion failure; inspect the job log.
 
 ## Build output
 
@@ -28,7 +34,7 @@ The debug APK is created under `app/build/outputs/apk/debug/`. CI publishes it a
 - Do not disable lint or tests to make CI green; fix the underlying issue.
 - Add unit tests for pure analyzer and parser logic.
 - Add instrumentation/device tests for Keystore, permissions, lifecycle and audio behavior.
-- Test API 26 and a current Android release; account for OEM differences.
+- Test minimum API 23, API 26 and a current Android release; account for OEM differences.
 - Do not add permissions, analytics SDKs or network dependencies without a documented need.
 - Do not make unsupported security claims in the UI or README.
 - Keep Russian and English documentation aligned.
