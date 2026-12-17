@@ -6,7 +6,6 @@ import android.net.Uri
 import android.provider.Settings
 import android.content.Context
 import android.content.pm.PackageManager
-import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -53,7 +52,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
@@ -98,7 +98,7 @@ private fun SentinelApp() {
     var micGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
-    var captureJob by remember { mutableStateOf<Job?>(null) }
+    val capture = remember { CaptureOwner() }
     var audioStatus by remember { mutableStateOf(UiText.get(context, "Измерение не запущено")) }
     var audioDb by remember { mutableStateOf<Double?>(null) }
     var audioSampleRate by remember { mutableStateOf(16_000) }
@@ -149,9 +149,8 @@ private fun SentinelApp() {
                 Lifecycle.Event.ON_STOP -> {
                     if (lockStore.isEnabled) lockStore.markBackgrounded()
                     if (lockStore.stopMicOnBackground) {
-                        val wasCapturing = captureJob != null
-                        captureJob?.cancel()
-                        captureJob = null
+                        val wasCapturing = capture.current != null
+                        capture.stop()
                         if (wasCapturing) audioStatus = UiText.get(context, "Измерение остановлено при сворачивании")
                     }
                     pin = ""
@@ -357,6 +356,10 @@ private fun SentinelApp() {
                                 Button(onClick = {
                                     pin = ""
                                     confirmation = ""
+                                    if (capture.current != null) {
+                                        capture.stop()
+                                        audioStatus = UiText.get(context, "Измерение остановлено")
+                                    }
                                     val persisted = lockStore.markManuallyLocked()
                                     unlocked = false
                                     if (!persisted) {
@@ -407,9 +410,8 @@ private fun SentinelApp() {
                                 Text(UiText.get(context, "Основной обзор · технические данные доступны в подробном режиме.", "Overview · technical data is available in detailed mode."), style = MaterialTheme.typography.bodySmall)
                             }
                             Button(onClick = {
-                                if (captureJob != null) {
-                                    captureJob?.cancel()
-                                    captureJob = null
+                                if (capture.current != null) {
+                                    capture.stop()
                                     audioStatus = UiText.get(context, "Измерение остановлено")
                                     recordEvent("AUDIO", UiText.get(context, "Измерение остановлено пользователем"))
                                 } else if (!micGranted) {
@@ -417,24 +419,30 @@ private fun SentinelApp() {
                                 } else {
                                     audioStatus = UiText.get(context, "Микрофон активен — измерение в реальном времени")
                                     recordEvent("AUDIO", UiText.get(context, "Пользователь запустил измерение"))
-                                    captureJob = scope.launch {
+                                    val job = scope.launch(start = CoroutineStart.LAZY) {
                                         try {
                                             AudioDiagnostics.capture(context) { sample ->
-                                            audioDb = sample.dbfs
-                                            audioSampleRate = sample.sampleRate
-                                            spectrum = sample.spectrumDbfs
-                                            waterfallHistory = (waterfallHistory + listOf(sample.spectrumDbfs)).takeLast(48)
-                                        }
-                                        } catch (e: Exception) {
-                                            if (e !is kotlinx.coroutines.CancellationException) audioStatus = UiText.get(context, "Не удалось выполнить аудиоизмерение.", "The audio measurement could not be completed.")
-                                        } finally {
-                                            captureJob = null
-                                            if (audioStatus == UiText.get(context, "Микрофон активен — измерение в реальном времени")) audioStatus = UiText.get(context, "Измерение завершено")
+                                                audioDb = sample.dbfs
+                                                audioSampleRate = sample.sampleRate
+                                                spectrum = sample.spectrumDbfs
+                                                waterfallHistory = (waterfallHistory + listOf(sample.spectrumDbfs)).takeLast(48)
+                                            }
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Exception) {
+                                            audioStatus = UiText.get(context, "Не удалось выполнить аудиоизмерение.")
                                         }
                                     }
+                                    if (capture.claim(job)) {
+                                        waterfallHistory = emptyList()
+                                        job.invokeOnCompletion { scope.launch { capture.release(job) } }
+                                        job.start()
+                                    } else {
+                                        job.cancel()
+                                    }
                                 }
-                            }, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (captureJob != null) UiText.get(context, "Остановить измерение") else if (!micGranted) UiText.get(context, "Разрешить микрофон") else UiText.get(context, "Начать измерение"))
+                            }, enabled = capture.current?.isCancelled != true, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (capture.current != null) UiText.get(context, "Остановить измерение") else if (!micGranted) UiText.get(context, "Разрешить микрофон") else UiText.get(context, "Начать измерение"))
                             }
                         }
                     }
