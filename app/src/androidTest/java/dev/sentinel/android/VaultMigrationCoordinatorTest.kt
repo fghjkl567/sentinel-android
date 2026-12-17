@@ -294,4 +294,16 @@ class VaultMigrationCoordinatorTest {
     ) = VaultMigrationCoordinator(context, legacy, pinStore) { point ->
         if (point == stopAt) throw IOException("Simulated process interruption at $point")
     }
+
+    @Test
+    fun recoveryRetainsLegacyWhenVerifiedCopiesDiverge() {
+        VaultKeyManager.VaultSession(ByteArray(32) { it.toByte() }).use { session ->
+            val interrupted = coordinator(VaultMigrationCoordinator.Checkpoint.AFTER_MANIFEST_COMMIT)
+            assertThrows(IOException::class.java) { interrupted.migrateToPin(session) }
+            pinStore.write("different payload".toByteArray(), session)
+            assertThrows(IOException::class.java) { coordinator().recover(session) }
+            assertArrayEquals(original, legacy.read())
+            assertEquals(VaultMigrationCoordinator.State.PIN_ACTIVE, coordinator().currentState(session))
+        }
+    }
 }
