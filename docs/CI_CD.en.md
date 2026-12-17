@@ -8,9 +8,9 @@ Read-only review on 2026-12-18. Describes workflows at the listed SHAs, not an a
 
 | Branch | Head | Run | State at inspection |
 |---|---|---|---|
-| dev/0.2-diagnostics | c21844e | [50183890698](https://github.com/fghjkl567/sentinel-android/actions/runs/50183890698) | Build PASS; API23/29 IN PROGRESS |
-| test/0.1.0-internal | 5a68d9b | [50183880640](https://github.com/fghjkl567/sentinel-android/actions/runs/50183880640) | Build PASS; API23/29 IN PROGRESS |
-| integration/0.1.0-audit | e52b110 | [50183910658](https://github.com/fghjkl567/sentinel-android/actions/runs/50183910658) | Build + release-validation PASS; API23/29 IN PROGRESS |
+| dev/0.2-diagnostics | c21844e | [50183890698](https://github.com/fghjkl567/sentinel-android/actions/runs/50183890698) | SUCCESS; build PASS; vault-instrumented PASS; audio-api23 PASS |
+| test/0.1.0-internal | 5a68d9b | [50183880640](https://github.com/fghjkl567/sentinel-android/actions/runs/50183880640) | SUCCESS; build PASS; vault-instrumented PASS; audio-api23 PASS |
+| integration/0.1.0-audit | e52b110 | [50183910658](https://github.com/fghjkl567/sentinel-android/actions/runs/50183910658) | SUCCESS; build PASS; release-validation PASS; vault-instrumented PASS; audio-api23 PASS |
 | ci/rollout-main (#10, draft) | 60c2a5f | [50181735107](https://github.com/fghjkl567/sentinel-android/actions/runs/50181735107) | SUCCESS; build/API29 PASS; API23 SKIPPED |
 
 Earlier SDK-cache runs dev [50181433824](https://github.com/fghjkl567/sentinel-android/actions/runs/50181433824) at 091d3d1, internal [50181424829](https://github.com/fghjkl567/sentinel-android/actions/runs/50181424829) at 06d4edf, integration [50181477073](https://github.com/fghjkl567/sentinel-android/actions/runs/50181477073) at 712c1f2 succeeded. Do not transfer PASS to new SHAs. master 018e19a is the earlier RC; main d87f8c4 is the default branch, unchanged by these updates. PRs #5/#10 remain drafts. In a PR run github.sha may be a test-merge SHA; record both PR head and actual checkout SHA from build/artifact rather than treating them as identical.
