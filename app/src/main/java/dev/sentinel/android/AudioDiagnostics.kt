@@ -34,12 +34,16 @@ object AudioDiagnostics {
 
         val (recorder, sampleRate) = createStartedRecorder()
         val frameSize = if (sampleRate >= 44_100) 4_096 else 2_048
-        val buffer = ShortArray(frameSize)
+        val frame = PcmFrameBuffer(frameSize)
+        val buffer = frame.samples
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
-                if (count > 0) {
+                val read = recorder.read(buffer, frame.filled, frame.remaining, AudioRecord.READ_NON_BLOCKING)
+                if (read > 0) {
+                    if (!frame.advance(read)) continue
+                    val count = buffer.size
+                    currentCoroutineContext().ensureActive()
                     var sumSquares = 0.0
                     var peak = 0
                     for (i in 0 until count) {
@@ -51,23 +55,23 @@ object AudioDiagnostics {
                     val rms = sqrt(sumSquares / count)
                     val dbfs = if (rms <= 0.0) -120.0
                     else (20.0 * log10(rms / 32768.0)).coerceAtLeast(-120.0)
-                    onSample(
-                        Sample(
-                            rms = rms,
-                            peak = peak,
-                            dbfs = dbfs,
-                            sampleRate = sampleRate,
-                            spectrumDbfs = SpectrumAnalyzer.analyze(buffer, count, sampleRate)
-                        )
+                    val sample = Sample(
+                        rms = rms,
+                        peak = peak,
+                        dbfs = dbfs,
+                        sampleRate = sampleRate,
+                        spectrumDbfs = SpectrumAnalyzer.analyze(buffer, count, sampleRate)
                     )
-                } else if (count == 0) {
+                    frame.reset()
+                    withContext(Dispatchers.Main.immediate) { onSample(sample) }
+                } else if (read == 0) {
                     delay(20)
                 } else {
-                    error("AudioRecord read failed: $count")
+                    error("AudioRecord read failed: $read")
                 }
             }
         } finally {
-            buffer.fill(0)
+            frame.clear()
             runCatching { recorder.stop() }
             recorder.release()
         }

@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,8 +102,10 @@ private fun SentinelApp() {
     var captureJob by remember { mutableStateOf<Job?>(null) }
     var audioStatus by remember { mutableStateOf(UiText.get(context, "Измерение не запущено")) }
     var audioDb by remember { mutableStateOf<Double?>(null) }
-    var audioSampleRate by remember { mutableStateOf(16_000) }
-    var spectrum by remember { mutableStateOf(List(7) { -120.0 }) }
+    var audioSampleRate by remember { mutableStateOf<Int?>(null) }
+    var spectrum by remember { mutableStateOf(emptyList<Double>()) }
+    var thresholdDbfs by remember { mutableStateOf(-30f) }
+    var audioSummary by remember { mutableStateOf(AudioLevelSummary()) }
     var waterfallHistory by remember { mutableStateOf(emptyList<List<Double>>()) }
     val appearancePrefs = remember(context) { context.getSharedPreferences("sentinel_appearance", Context.MODE_PRIVATE) }
     var themeMode by remember(appearancePrefs) { mutableStateOf(appearancePrefs.getString("theme_mode", "system") ?: "system") }
@@ -109,6 +113,29 @@ private fun SentinelApp() {
     var deviceProfile by remember { mutableStateOf(DeviceCapabilityProfile.inspect(context)) }
     var journalEvents by remember { mutableStateOf(emptyList<EventLogger.Event>()) }
     var journalStatus by remember { mutableStateOf(UiText.get(context, "Зашифрованный локальный журнал")) }
+
+    fun clearAudioSummary() {
+        audioDb = null
+        audioSampleRate = null
+        spectrum = emptyList()
+        waterfallHistory = emptyList()
+        audioSummary = AudioLevelSummary()
+    }
+
+    fun stopCapture(status: String) {
+        audioStatus = status
+        captureJob?.cancel()
+        // The job retains ownership until AudioRecord has been released.
+    }
+
+    fun lockInterface() {
+        stopCapture(UiText.get(context, "Измерение остановлено при блокировке", "Measurement stopped on lock"))
+        clearAudioSummary()
+        pin = ""
+        confirmation = ""
+        openCellIdKey = ""
+        unlocked = false
+    }
 
     fun recordEvent(category: String, message: String) {
         if (!unlocked) return
@@ -147,15 +174,14 @@ private fun SentinelApp() {
                 Lifecycle.Event.ON_STOP -> {
                     if (lockStore.isEnabled) lockStore.markBackgrounded()
                     if (lockStore.stopMicOnBackground) {
-                        val wasCapturing = captureJob != null
-                        captureJob?.cancel()
-                        captureJob = null
-                        if (wasCapturing) audioStatus = UiText.get(context, "Измерение остановлено при сворачивании")
+                        if (captureJob != null) {
+                            stopCapture(UiText.get(context, "Измерение остановлено при сворачивании"))
+                        }
                     }
                     pin = ""
                     confirmation = ""
                     if (lockStore.isEnabled && lockStore.autoLockEnabled && lockStore.autoLockTimeoutMs == 0L) {
-                        unlocked = false
+                        lockInterface()
                     }
                 }
                 Lifecycle.Event.ON_START -> {
@@ -163,7 +189,7 @@ private fun SentinelApp() {
                         val backgroundedAt = lockStore.backgroundedAtMs
                         val expired = backgroundedAt <= 0L ||
                             System.currentTimeMillis() - backgroundedAt >= lockStore.autoLockTimeoutMs
-                        if (expired) unlocked = false
+                        if (expired) lockInterface()
                     }
                     lockStore.clearBackgroundTimestamp()
                 }
@@ -341,9 +367,7 @@ private fun SentinelApp() {
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Button(onClick = {
-                                    pin = ""
-                                    confirmation = ""
-                                    unlocked = false
+                                    lockInterface()
                                     lockStore.clearBackgroundTimestamp()
                                 }, modifier = Modifier.fillMaxWidth()) {
                                     Text(UiText.get(context, "Заблокировать сейчас"))
@@ -351,7 +375,10 @@ private fun SentinelApp() {
                             }
                         }
                     } else {
-                        Button(onClick = { setupMode = true }, modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = {
+                            if (captureJob != null) stopCapture(UiText.get(context, "Измерение остановлено"))
+                            setupMode = true
+                        }, modifier = Modifier.fillMaxWidth()) {
                             Text(UiText.get(context, "Настроить PIN-защиту"))
                         }
                     }
@@ -363,10 +390,10 @@ private fun SentinelApp() {
                             if (detailedView) {
                                 Text(UiText.get(context, "Телефония: ${if (deviceProfile.hasTelephony) "доступна" else "не обнаружена"} · микрофон: ${if (deviceProfile.hasMicrophone) "есть" else "не обнаружен"}", "Telephony: ${if (deviceProfile.hasTelephony) "available" else "not detected"} · microphone: ${if (deviceProfile.hasMicrophone) "present" else "not detected"}"), style = MaterialTheme.typography.bodySmall)
                                 Text(UiText.get(context, "Разрешения: микрофон ${if (deviceProfile.microphonePermission) "выдано" else "не выдано"} · точная геолокация ${if (deviceProfile.fineLocationPermission) "выдана" else "не выдана"}", "Permissions: microphone ${if (deviceProfile.microphonePermission) "granted" else "not granted"} · precise location ${if (deviceProfile.fineLocationPermission) "granted" else "not granted"}"), style = MaterialTheme.typography.bodySmall)
-                                Text(UiText.get(context, "AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} кГц" }.ifBlank { "нет подтверждённых частот" }}", "AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} kHz" }.ifBlank { "no confirmed rates" }}"), style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "AudioRecord, кандидаты: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000.0} кГц" }.ifBlank { "нет данных" }}", "AudioRecord candidates: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000.0} kHz" }.ifBlank { "no data" }}"), style = MaterialTheme.typography.bodySmall)
                                 Text(UiText.get(context, "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "доступен" else "недоступен"}", "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "available" else "unavailable"}"), style = MaterialTheme.typography.bodySmall)
                             }
-                            Text(UiText.get(context, "Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона."), style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Проверка локальная. Частоты-кандидаты определены по минимальному размеру буфера; реальная частота подтверждается при измерении."), style = MaterialTheme.typography.bodySmall)
                             Button(onClick = { deviceProfile = DeviceCapabilityProfile.inspect(context) }, modifier = Modifier.fillMaxWidth()) { Text(UiText.get(context, "Обновить профиль устройства")) }
                         }
                     }
@@ -375,14 +402,29 @@ private fun SentinelApp() {
                             Text(UiText.get(context, "Акустическая диагностика", "Acoustic diagnostics"), style = MaterialTheme.typography.titleMedium)
                             Text(audioStatus)
                             Text(audioDb?.let { UiText.get(context, "Уровень сигнала: %.1f dBFS", "Signal level: %.1f dBFS").format(if (UiText.isRussian(context)) java.util.Locale("ru", "RU") else java.util.Locale.US, it) } ?: UiText.get(context, "Аудиоданные не записываются и не сохраняются."))
-                            Text(UiText.get(context, "Частота дискретизации: ${"%.1f".format(java.util.Locale("ru", "RU"), audioSampleRate / 1_000.0)} кГц", "Sample rate: ${"%.1f".format(java.util.Locale.US, audioSampleRate / 1_000.0)} kHz"), style = MaterialTheme.typography.bodySmall)
-                            Text(UiText.get(context, "Спектр частот (80 Гц – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} кГц)", "Frequency spectrum (80 Hz – ${SpectrumAnalyzer.maxFrequency(audioSampleRate) / 1_000} kHz)"), style = MaterialTheme.typography.labelLarge)
+                            val measuredRate = audioSampleRate
+                            Text(
+                                if (measuredRate == null) UiText.get(context, "Частота дискретизации: ещё не измерена", "Sample rate: not measured yet")
+                                else UiText.get(context, "Частота дискретизации: ${"%.1f".format(java.util.Locale("ru", "RU"), measuredRate / 1_000.0)} кГц", "Sample rate: ${"%.1f".format(java.util.Locale.US, measuredRate / 1_000.0)} kHz"),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(UiText.get(context, "Порог уровня: ${thresholdDbfs.toInt()} dBFS", "Level threshold: ${thresholdDbfs.toInt()} dBFS"))
+                            Slider(value = thresholdDbfs, onValueChange = { thresholdDbfs = it }, valueRange = -60f..-10f,
+                                steps = 9, enabled = captureJob == null, modifier = Modifier.fillMaxWidth())
+                            val peak = audioSummary.peakDbfs?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—"
+                            Text(UiText.get(context, "Пиковый RMS: $peak dBFS · пересечений порога: ${audioSummary.crossings}", "Peak RMS: $peak dBFS · threshold crossings: ${audioSummary.crossings}"), style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Порог применяется к уровню RMS, не определяет источник звука. Изменяется до запуска измерения.", "Threshold applies to RMS level, not sound-source identification. Adjust before starting."), style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (measuredRate == null) UiText.get(context, "Спектр частот", "Frequency spectrum")
+                                else UiText.get(context, "Спектр частот (80 Гц – ${SpectrumAnalyzer.maxFrequency(measuredRate) / 1_000} кГц)", "Frequency spectrum (80 Hz – ${SpectrumAnalyzer.maxFrequency(measuredRate) / 1_000} kHz)"),
+                                style = MaterialTheme.typography.labelLarge
+                            )
                             SpectrumBars(spectrum)
                             Text(UiText.get(context, "История спектра · последние измерения", "Spectrum history · recent samples"), style = MaterialTheme.typography.labelLarge)
                             SpectrumWaterfall(waterfallHistory)
                             if (detailedView) {
                                 Text(UiText.get(context, "Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку."), style = MaterialTheme.typography.bodySmall)
-                                SpectrumAnalyzer.bandLabels(audioSampleRate).zip(spectrum).forEach { (band, level) ->
+                                (measuredRate?.let { SpectrumAnalyzer.bandLabels(it) } ?: emptyList()).zip(spectrum).forEach { (band, level) ->
                                     Text(UiText.get(context, "$band Гц: ${"%.0f".format(level)} dBFS", "$band Hz: ${"%.0f".format(level)} dBFS"), style = MaterialTheme.typography.bodySmall)
                                 }
                             } else {
@@ -390,32 +432,43 @@ private fun SentinelApp() {
                             }
                             Button(onClick = {
                                 if (captureJob != null) {
-                                    captureJob?.cancel()
-                                    captureJob = null
-                                    audioStatus = UiText.get(context, "Измерение остановлено")
+                                    stopCapture(UiText.get(context, "Измерение остановлено"))
                                     recordEvent("AUDIO", UiText.get(context, "Измерение остановлено пользователем"))
                                 } else if (!micGranted) {
                                     micPermission.launch(Manifest.permission.RECORD_AUDIO)
                                 } else {
-                                    audioStatus = UiText.get(context, "Микрофон активен — измерение в реальном времени")
+                                    clearAudioSummary()
+                                    audioStatus = UiText.get(context, "Запуск измерения…", "Starting measurement…")
+                                    val threshold = thresholdDbfs.toDouble()
                                     recordEvent("AUDIO", UiText.get(context, "Пользователь запустил измерение"))
-                                    captureJob = scope.launch {
+                                    val job = scope.launch(start = CoroutineStart.LAZY) {
                                         try {
                                             AudioDiagnostics.capture(context) { sample ->
-                                            audioDb = sample.dbfs
-                                            audioSampleRate = sample.sampleRate
-                                            spectrum = sample.spectrumDbfs
-                                            waterfallHistory = (waterfallHistory + listOf(sample.spectrumDbfs)).takeLast(48)
-                                        }
+                                                if (unlocked && !setupMode) {
+                                                    audioStatus = UiText.get(context, "Микрофон активен — измерение в реальном времени")
+                                                    audioDb = sample.dbfs
+                                                    audioSampleRate = sample.sampleRate
+                                                    spectrum = sample.spectrumDbfs
+                                                    waterfallHistory = (waterfallHistory + listOf(sample.spectrumDbfs)).takeLast(48)
+                                                    audioSummary = audioSummary.observe(sample.dbfs, threshold)
+                                                }
+                                            }
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
                                         } catch (e: Exception) {
-                                            if (e !is kotlinx.coroutines.CancellationException) audioStatus = UiText.get(context, "Не удалось выполнить аудиоизмерение.", "The audio measurement could not be completed.")
+                                            audioStatus = UiText.get(context, "Не удалось выполнить аудиоизмерение.", "The audio measurement could not be completed.")
                                         } finally {
                                             captureJob = null
-                                            if (audioStatus == UiText.get(context, "Микрофон активен — измерение в реальном времени")) audioStatus = UiText.get(context, "Измерение завершено")
+                                            if (audioStatus == UiText.get(context, "Микрофон активен — измерение в реальном времени") ||
+                                                audioStatus == UiText.get(context, "Запуск измерения…", "Starting measurement…")) {
+                                                audioStatus = UiText.get(context, "Измерение завершено")
+                                            }
                                         }
                                     }
+                                    captureJob = job
+                                    job.start()
                                 }
-                            }, modifier = Modifier.fillMaxWidth()) {
+                            }, enabled = captureJob?.isCancelled != true, modifier = Modifier.fillMaxWidth()) {
                                 Text(if (captureJob != null) UiText.get(context, "Остановить измерение") else if (!micGranted) UiText.get(context, "Разрешить микрофон") else UiText.get(context, "Начать измерение"))
                             }
                         }

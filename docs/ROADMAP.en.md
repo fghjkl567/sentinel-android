@@ -74,12 +74,13 @@
 - [ ] Read-only cellular network-mode status and guided links to preferred-network settings; direct 2G/3G/LTE/5G switching only where explicitly permitted by platform/OEM
 - [ ] Location-source and triangulation analysis combining available cell, Wi-Fi and GNSS observations with timestamps and confidence
 - [ ] User-controlled privacy profiles and checklists; clearly distinguish observed state from actions the app cannot perform
-- [ ] Live acoustic observation mode inspired by Skewy's live sound/frequency graphs: level meter, rolling spectrum and spectrogram
+- [x] Live acoustic observation: level meter, spectrum and bounded in-memory spectrogram
 - [ ] Configurable ultrasonic observation band (including 17.8–20 kHz only when the device's actual input path supports it); show sample rate, Nyquist limit and hardware caveats
-- [ ] Live peak/event markers, adjustable sensitivity/threshold, event timeline and optional local spectrogram snapshots; never save raw microphone audio by default
+- [x] Session peak RMS and adjustable threshold-crossing counter with hysteresis; no audio or threshold events persisted (implementation; CI verification pending)
+- [ ] Timestamped event timeline and optional local spectrogram snapshots; never save raw microphone audio by default
 - [ ] Separate "observe" from "mask": observation is read-only analysis; masking playback is a distinct explicit action
 - [ ] Main / detailed information switch for map and acoustic views; concise overview by default, technical metadata on demand
-- [ ] App appearance settings: System / Light / Dark theme, persisted locally
+- [x] App appearance settings: System / Light / Dark theme, persisted locally
 - [ ] Map screen with a user-selectable provider: Google Maps, Yandex Maps and OpenStreetMap
 - [ ] Provider-neutral map layer for current location (only after permission and explicit user action), cell observations, user annotations and confidence/accuracy overlays
 - [ ] Provider settings, attribution, API-key handling and graceful fallback; never embed private provider keys in the APK

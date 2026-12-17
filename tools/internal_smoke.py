@@ -99,7 +99,8 @@ tap(seek("Refresh device profile", "Обновить профиль устрой
 assert find(dump(), "Android Keystore:"), "Profile disappeared after refresh"
 print("PASS: launch, Android API profile, detailed mode, profile refresh", flush=True)
 seek("Acoustic diagnostics", "Акустическая диагностика")
-print("PASS: acoustic section reachable", flush=True)
+seek("Level threshold:", "Порог уровня:")
+print("PASS: acoustic section and threshold control reachable", flush=True)
 seek("Cellular security", "Безопасность сотовой сети")
 seek("Grant access to cell information", "Разрешить доступ к параметрам соты")
 seek("Privacy inspector", "Проверка приватности")

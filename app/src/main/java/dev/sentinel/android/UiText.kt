@@ -55,7 +55,7 @@ object UiText {
         "нет подтверждённых частот" to "no confirmed rates",
         "доступен" to "available",
         "недоступен" to "unavailable",
-        "Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона." to "This check is local. Sample rates show that an input stream can be opened, not that the microphone is calibrated.",
+        "Проверка локальная. Частоты-кандидаты определены по минимальному размеру буфера; реальная частота подтверждается при измерении." to "Local check. Candidate rates come from minimum buffer-size queries; an actual rate is confirmed during measurement.",
         "Обновить профиль устройства" to "Refresh device profile",
         "Аудиоданные не записываются и не сохраняются." to "Audio is not recorded or stored.",
         "Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку." to "The upper limit depends on the microphone and audio path; 48 kHz does not guarantee ultrasonic sensitivity.",
