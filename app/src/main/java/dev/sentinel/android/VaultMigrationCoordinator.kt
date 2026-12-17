@@ -19,7 +19,8 @@ import javax.crypto.spec.SecretKeySpec
  *
  * A durable intent marker is committed before the PIN vault is touched.
  * Thereafter a missing manifest is MIGRATION_PENDING, never LEGACY_ACTIVE.
- * The state manifest is authenticated with the PIN-unlocked DEK.
+ * The v3 state manifest is authenticated with a domain-separated key derived
+ * from the PIN-unlocked DEK. Authenticated v2 manifests remain readable.
  *
  * This detects accidental corruption and unauthenticated file modification.
  * It cannot provide hardware-backed anti-rollback if an attacker can delete
@@ -211,7 +212,7 @@ class VaultMigrationCoordinator internal constructor(
                     } finally {
                         magic.fill(0)
                     }
-                    if (input.readUnsignedByte() != MANIFEST_VERSION) {
+                    if (input.readUnsignedByte() !in LEGACY_MANIFEST_VERSION..MANIFEST_VERSION) {
                         throw IOException("Unsupported vault migration manifest version")
                     }
                     return when (input.readUnsignedByte()) {
@@ -234,7 +235,21 @@ class VaultMigrationCoordinator internal constructor(
         try {
             val mac = Mac.getInstance("HmacSHA256")
             mac.init(SecretKeySpec(key, "HmacSHA256"))
-            return mac.doFinal(body)
+            // Version 2 used the DEK directly. Preserve read compatibility only.
+            // Version 3 derives a dedicated 256-bit authentication key.
+            return when (body[MANIFEST_MAGIC.size].toInt() and 0xff) {
+                LEGACY_MANIFEST_VERSION -> mac.doFinal(body)
+                MANIFEST_VERSION -> {
+                    val manifestKey = mac.doFinal(MANIFEST_KEY_LABEL)
+                    try {
+                        mac.init(SecretKeySpec(manifestKey, "HmacSHA256"))
+                        mac.doFinal(body)
+                    } finally {
+                        manifestKey.fill(0)
+                    }
+                }
+                else -> throw GeneralSecurityException("Unsupported vault manifest authentication version")
+            }
         } finally {
             key.fill(0)
         }
@@ -289,7 +304,9 @@ class VaultMigrationCoordinator internal constructor(
         private const val MANIFEST_FILE = "sentinel-vault-migration.bin"
         private const val INTENT_FILE = "sentinel-vault-migration-started.bin"
         private const val DESTROYED_MARKER = "sentinel-vault-destroyed"
-        private const val MANIFEST_VERSION = 2
+        private const val LEGACY_MANIFEST_VERSION = 2
+        private const val MANIFEST_VERSION = 3
+        private val MANIFEST_KEY_LABEL = "Sentinel/vault/manifest-auth/v3".toByteArray(Charsets.US_ASCII)
         private const val STATE_PIN_ACTIVE = 1
         private const val MAC_BYTES = 32
         private const val MANIFEST_BODY_BYTES = 4 + 1 + 1
