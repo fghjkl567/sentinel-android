@@ -24,7 +24,13 @@ The build job runs JVM unit tests, builds a debug APK and runs Android Lint. For
 ./gradlew --no-daemon connectedDebugAndroidTest
 ```
 
-The separate `vault-instrumented` CI job uses API 29. An emulator boot timeout is not a test assertion failure; inspect the job log.
+CI builds debug and instrumentation APKs once in `build` with `--build-cache --parallel`, verifies downloaded APK SHA-256, runs smoke and the full suite (at least 45 tests) in `vault-instrumented` on API 29, and smoke in `audio-api23` for this RC. `release-validation` uses a disposable key to verify APK/AAB. Emulator boot timeouts or system ANRs are not app test assertion failures; inspect logs without weakening gates.
+
+## Change promotion
+
+- `dev/*`, `feature/*`, `fix/*`: separate development; `integration/0.1.0-audit`: integration PR #5.
+- `master`: verified RC commits only, no automatic release publication. `main`: default branch, promote only after acceptance. Process rules are not configured GitHub branch protection.
+- [`qa/rc-device-matrix`](https://github.com/fghjkl567/sentinel-android/tree/qa/rc-device-matrix): separate API 35/36 quick matrix and opt-in ten-profile full matrix; see DEVICE_LAB.md in that branch. Keep 0.2 feature changes separate. Physical-phone testing requires dedicated test data.
 
 ## Build output
 

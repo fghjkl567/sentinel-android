@@ -11,6 +11,9 @@
 
 - P2: Gradle Wrapper 8.9 с SHA-256, Actions на Node.js 24 и проверка release APK/AAB временным ключом; публикация production не запускается.
 
+- CI/CD: однократная сборка APK/test APK, проверка SHA-256, smoke API 23/29 и полный набор из 45 инструментальных тестов, раздельные release/publish jobs, SHA256SUMS.txt. Убраны дублирующий push-триггер и обязательная зависимость от AVD snapshot.
+- RC: master и интеграционный коммит `018e19a` успешно прошли основной CI. Отдельная QA-ветка для API 35/36 остаётся в работе (системные ANR); реальные телефоны и production-подпись не проверены.
+
 ## EN
 
 - Base: `test/0.1.0-internal` (`d2ab427`).
@@ -21,3 +24,6 @@
 - Integration PR runs smoke on API 23/29. Check Actions and APK SHA-256; in-place upgrade/data retention and physical devices still require separate validation. Not a production release.
 
 - P2: Gradle Wrapper 8.9 with SHA-256, Node.js 24 Actions, and release APK/AAB validation using an ephemeral key; no production publication.
+
+- CI/CD: single debug/test APK build, SHA-256 verification, API 23/29 smoke and full 45-test instrumentation suite, split release/publish jobs, SHA256SUMS.txt. Duplicate audit push trigger removed; AVD snapshots are optional.
+- RC: master and integrated commit `018e19a` passed core CI. Separate API 35/36 QA is ongoing (system ANRs); real phones and production signing remain unverified.

@@ -40,7 +40,11 @@ Sentinel does not intercept calls, SMS, cellular traffic, or other subscribers' 
 ./gradlew --no-daemon testDebugUnitTest assembleDebug lintDebug
 ```
 
-CI uses Gradle Wrapper pinned to 8.9 with distribution SHA-256 validation, builds a debug APK, runs JVM unit tests and Android Lint, and runs instrumentation tests on an API 29 emulator. Emulator coverage does not replace physical-device testing. A debug artifact is not a signed production release.
+CI uses Gradle Wrapper pinned to 8.9 with JAR and distribution SHA-256 validation. It builds debug and instrumentation APKs once, runs JVM unit tests and Android Lint, verifies downloaded APK checksums, runs smoke on API 23/29 and at least 45 instrumentation tests on API 29. Release validation uses a disposable key. Emulator coverage does not replace physical-device testing. A debug artifact is not a signed production release.
+
+## Branches and RC acceptance
+
+`master` is the 0.1.0 release candidate; `main` remains the default branch and must not receive unverified changes (GitHub branch protection is not yet configured). `integration/0.1.0-audit` is integration PR #5; `dev/0.2-diagnostics` is separate development. Extended API 35/36 testing runs on [`qa/rc-device-matrix`](https://github.com/fghjkl567/sentinel-android/tree/qa/rc-device-matrix), with the ten-profile full matrix opt-in. Extended QA, real phones, in-place upgrade/data retention and production signing are not yet confirmed.
 
 ## Documentation
 

@@ -31,12 +31,14 @@ Workflow декодирует keystore во временную директор�
 
 ## Публикация
 
+Только после приёмки RC, проверки реальных устройств и обновления без потери данных, подтверждения production-ключа и явного разрешения владельца. Текущий workflow запускается любым тегом `v*` и не проверяет принадлежность коммита к master. Не создавайте тестовые теги для CI. Пример для будущего разрешённого релиза:
+
 ```bash
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-Workflow запускает `testReleaseUnitTest`, `lintRelease`, `assembleRelease` и `bundleRelease`, затем прикрепляет APK/AAB к GitHub Release.
+Job `release` с `contents: read` вызывает `tools/build_signed_release.sh` через Gradle Wrapper 8.9 с build cache и parallel, без `clean` и configuration cache. Выполняются `testReleaseUnitTest`, `lintRelease`, `assembleRelease` и `bundleRelease`, строгая проверка APK/AAB и создание SHA256SUMS.txt. Keystore удаляется до выгрузки артефакта. Только отдельный tag-only job `publish` получает `contents: write`, скачивает проверенные файлы, повторно сверяет контрольные суммы и публикует APK/AAB/SHA256SUMS.txt.
 
 ## Хранение ключа
 

@@ -34,14 +34,14 @@ The workflow decodes the keystore into the ephemeral runner's temporary director
 
 ## Publish
 
-After the signing secrets are configured and verified, push a version tag:
+Only after RC acceptance, physical-device and same-signature upgrade checks, verified production signing and explicit owner approval, create a version tag on the approved commit. The current workflow is triggered by any matching `v*` tag; it does not enforce master ancestry. Do not push a test tag to exercise CI. Example for an authorized future release:
 
 ```bash
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The workflow runs `testReleaseUnitTest`, `lintRelease`, `assembleRelease` and `bundleRelease`. It then attaches the signed APK and AAB to the GitHub Release.
+The read-only `release` job calls `tools/build_signed_release.sh` via Gradle Wrapper 8.9, with build cache and parallel execution, no `clean` or configuration cache. It runs `testReleaseUnitTest`, `lintRelease`, `assembleRelease` and `bundleRelease`, verifies the APK/AAB and creates `SHA256SUMS.txt`. The key is removed before artifact upload. Only the separate tag-only `publish` job has `contents: write`; it downloads the verified files, rechecks the manifest, and publishes APK, AAB and SHA256SUMS.txt.
 
 ## Key custody
 
