@@ -24,6 +24,7 @@ class VaultMigrationCoordinatorTest {
     private lateinit var pinStore: PinEncryptedVaultStore
     private lateinit var legacyFile: File
     private lateinit var pinFile: File
+    private lateinit var intentFile: File
     private lateinit var manifestFile: File
     private lateinit var marker: File
     private val original = "Sentinel migration payload — preserve exactly".toByteArray()
@@ -37,12 +38,14 @@ class VaultMigrationCoordinatorTest {
         legacyFile = File(context.noBackupFilesDir, "sentinel-vault.bin")
         pinFile = File(context.noBackupFilesDir, "sentinel-vault-pin-session.bin")
         manifestFile = File(context.noBackupFilesDir, "sentinel-vault-migration.bin")
+        intentFile = File(context.noBackupFilesDir, "sentinel-vault-migration-started.bin")
         marker = File(context.noBackupFilesDir, "sentinel-vault-destroyed")
         legacy.destroy()
         manager.destroy()
         legacyFile.delete()
         pinFile.delete()
-        manifestFile.delete()
+        android.util.AtomicFile(manifestFile).delete()
+        android.util.AtomicFile(intentFile).delete()
         marker.delete()
         legacy.write(original)
     }
@@ -53,7 +56,8 @@ class VaultMigrationCoordinatorTest {
         manager.destroy()
         legacyFile.delete()
         pinFile.delete()
-        manifestFile.delete()
+        android.util.AtomicFile(manifestFile).delete()
+        android.util.AtomicFile(intentFile).delete()
         marker.delete()
         original.fill(0)
     }
