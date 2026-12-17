@@ -4,6 +4,7 @@ buildscript {
         constraints {
             classpath("com.google.guava:guava:33.8.0-jre")
             classpath("com.google.protobuf:protobuf-java:3.25.9")
+            classpath("com.google.crypto.tink:tink:1.15.0")
             classpath("com.google.protobuf:protobuf-java-util:3.25.9")
             classpath("commons-io:commons-io:2.20.0")
             classpath("org.apache.commons:commons-compress:1.28.0")
