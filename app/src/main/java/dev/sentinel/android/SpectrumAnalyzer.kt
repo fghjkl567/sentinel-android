@@ -28,48 +28,106 @@ object SpectrumAnalyzer {
         require(sampleRate > 0)
         val fftSize = Integer.highestOneBit(count)
         require(fftSize >= 2)
+        return withTransform(samples, fftSize) { real, imag, _, _ ->
+            legacyBands(real, imag, sampleRate)
+        }
+    }
+
+    /**
+     * Strict, bounded frame API. Returns both the historical UI values and the
+     * calibrated-in-digital-units spectrum from one transform. Not dB SPL.
+     * Callers must provide a complete contiguous frame, not a partial read.
+     */
+    internal fun analyzeFrame(samples: ShortArray, sampleRate: Int): SpectrumFrame {
+        require(sampleRate > 0)
+        val n = samples.size
+        require(n in 4..8192 && n and (n - 1) == 0) {
+            "Expected a complete power-of-two frame of 4..8192 samples"
+        }
+        return withTransform(samples, n) { real, imag, windowSum, windowEnergy ->
+            val power = DoubleArray(n / 2 + 1)
+            val peak = DoubleArray(power.size)
+            for (k in power.indices) {
+                val squared = real[k] * real[k] + imag[k] * imag[k]
+                val factor = if (k == 0 || k == n / 2) 1.0 else 2.0
+                // One-sided periodogram integrated over a single bin:
+                // PSD[k] * Fs/N = factor * |X[k]|^2 / (N * sum(w^2)).
+                power[k] = factor * squared / (n * windowEnergy)
+                // Coherent-gain compensated magnitude for a bin-centered tone.
+                peak[k] = factor * sqrt(squared) / windowSum
+            }
+            SpectrumFrame(
+                legacyBands(real, imag, sampleRate),
+                NormalizedSpectrum(sampleRate, n, power, peak)
+            )
+        }
+    }
+
+    private inline fun <T> withTransform(
+        samples: ShortArray,
+        fftSize: Int,
+        result: (DoubleArray, DoubleArray, Double, Double) -> T
+    ): T {
         val real = DoubleArray(fftSize)
         val imag = DoubleArray(fftSize)
-        for (i in 0 until fftSize) {
-            val window = 0.5 - 0.5 * cos(2.0 * PI * i / (fftSize - 1))
-            real[i] = samples[i].toDouble() / 32768.0 * window
-        }
-
-        var j = 0
-        for (i in 1 until fftSize) {
-            var bit = fftSize shr 1
-            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
-            j = j xor bit
-            if (i < j) {
-                val temp = real[i]; real[i] = real[j]; real[j] = temp
+        try {
+            var windowSum = 0.0
+            var windowEnergy = 0.0
+            for (i in 0 until fftSize) {
+                val window = 0.5 - 0.5 * cos(2.0 * PI * i / (fftSize - 1))
+                windowSum += window
+                windowEnergy += window * window
+                real[i] = samples[i].toDouble() / 32768.0 * window
             }
-        }
-
-        var length = 2
-        while (length <= fftSize) {
-            val angle = -2.0 * PI / length
-            val stepReal = cos(angle)
-            val stepImag = sin(angle)
-            for (start in 0 until fftSize step length) {
-                var twiddleReal = 1.0
-                var twiddleImag = 0.0
-                for (offset in 0 until length / 2) {
-                    val even = start + offset
-                    val odd = even + length / 2
-                    val oddReal = real[odd] * twiddleReal - imag[odd] * twiddleImag
-                    val oddImag = real[odd] * twiddleImag + imag[odd] * twiddleReal
-                    real[odd] = real[even] - oddReal
-                    imag[odd] = imag[even] - oddImag
-                    real[even] += oddReal
-                    imag[even] += oddImag
-                    val nextReal = twiddleReal * stepReal - twiddleImag * stepImag
-                    twiddleImag = twiddleReal * stepImag + twiddleImag * stepReal
-                    twiddleReal = nextReal
+    
+            var j = 0
+            for (i in 1 until fftSize) {
+                var bit = fftSize shr 1
+                while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+                j = j xor bit
+                if (i < j) {
+                    val temp = real[i]; real[i] = real[j]; real[j] = temp
                 }
             }
-            length = length shl 1
+    
+            var length = 2
+            while (length <= fftSize) {
+                val angle = -2.0 * PI / length
+                val stepReal = cos(angle)
+                val stepImag = sin(angle)
+                for (start in 0 until fftSize step length) {
+                    var twiddleReal = 1.0
+                    var twiddleImag = 0.0
+                    for (offset in 0 until length / 2) {
+                        val even = start + offset
+                        val odd = even + length / 2
+                        val oddReal = real[odd] * twiddleReal - imag[odd] * twiddleImag
+                        val oddImag = real[odd] * twiddleImag + imag[odd] * twiddleReal
+                        real[odd] = real[even] - oddReal
+                        imag[odd] = imag[even] - oddImag
+                        real[even] += oddReal
+                        imag[even] += oddImag
+                        val nextReal = twiddleReal * stepReal - twiddleImag * stepImag
+                        twiddleImag = twiddleReal * stepImag + twiddleImag * stepReal
+                        twiddleReal = nextReal
+                    }
+                }
+                length = length shl 1
+            }
+            return result(real, imag, windowSum, windowEnergy)
+        } finally {
+            // No raw PCM/complex coefficients are retained by the transform.
+            real.fill(0.0)
+            imag.fill(0.0)
         }
+    }
 
+    private fun legacyBands(
+        real: DoubleArray,
+        imag: DoubleArray,
+        sampleRate: Int
+    ): List<Double> {
+        val fftSize = real.size
         return activeBandIndices(sampleRate).map { bandIndex ->
             val range = bands[bandIndex]
             val first = (range.start * fftSize / sampleRate).toInt().coerceAtLeast(1)
