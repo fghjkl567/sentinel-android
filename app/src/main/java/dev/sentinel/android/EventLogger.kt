@@ -85,7 +85,7 @@ class EventLogger(context: Context) {
         if (!legacyFile.exists()) return emptyList()
         if (legacyFile.length() > MAX_LEGACY_BYTES) throw IOException("Legacy journal is too large to migrate safely")
         val legacyText = legacyFile.readText(Charsets.UTF_8)
-        val migrated = parseLegacy(legacyText).takeLast(MAX_EVENTS)
+        val migrated = parseLegacy(legacyText)
         persistAndVerify(migrated)
         removeLegacyAfterVerification()
         return migrated
@@ -116,22 +116,24 @@ class EventLogger(context: Context) {
 
     private fun parseLegacy(contents: String): List<Event> {
         val pattern = Regex("""^(\d+) \[([^\]]*)\] (.*)$""")
-        return contents.lineSequence()
-            .filter { it.isNotBlank() }
-            .take(MAX_EVENTS * 4)
-            .map { line ->
-                val match = pattern.matchEntire(line)
-                if (match == null) {
-                    Event(0L, "legacy", sanitize(line, MAX_MESSAGE_CHARS))
-                } else {
-                    Event(
-                        timestampMs = match.groupValues[1].toLongOrNull() ?: 0L,
-                        category = sanitize(match.groupValues[2], MAX_CATEGORY_CHARS),
-                        message = sanitize(match.groupValues[3], MAX_MESSAGE_CHARS)
-                    )
-                }
+        // Retain the newest events across the whole bounded legacy file,
+        // rather than discarding every line after the first MAX_EVENTS * 4.
+        val latest = ArrayDeque<Event>(MAX_EVENTS)
+        contents.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+            val match = pattern.matchEntire(line)
+            val event = if (match == null) {
+                Event(0L, "legacy", sanitize(line, MAX_MESSAGE_CHARS))
+            } else {
+                Event(
+                    timestampMs = match.groupValues[1].toLongOrNull() ?: 0L,
+                    category = sanitize(match.groupValues[2], MAX_CATEGORY_CHARS),
+                    message = sanitize(match.groupValues[3], MAX_MESSAGE_CHARS)
+                )
             }
-            .toList()
+            if (latest.size == MAX_EVENTS) latest.removeFirst()
+            latest.addLast(event)
+        }
+        return latest.toList()
     }
 
     private fun encode(events: List<Event>): ByteArray {
