@@ -238,6 +238,57 @@ class VaultMigrationCoordinatorTest {
         assertTrue(pinFile.exists())
     }
 
+    @Test
+    fun newManifestUsesDomainSeparatedAuthenticationKey() {
+        manager.initialize("123456".toCharArray())
+        manager.unlock("123456".toCharArray()).use { session ->
+            coordinator().migrateToPin(session)
+            val bytes = manifestFile.readBytes()
+            assertEquals(3, bytes[4].toInt())
+            val body = bytes.copyOfRange(0, 6)
+            val key = session.copyKeyMaterial()
+            try {
+                val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+                mac.init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"))
+                val directMac = mac.doFinal(body)
+                val derived = mac.doFinal("Sentinel/vault/manifest-auth/v3".toByteArray(Charsets.US_ASCII))
+                try {
+                    mac.init(javax.crypto.spec.SecretKeySpec(derived, "HmacSHA256"))
+                    val actual = bytes.copyOfRange(6, bytes.size)
+                    assertArrayEquals(mac.doFinal(body), actual)
+                    assertFalse(directMac.contentEquals(actual))
+                } finally {
+                    derived.fill(0)
+                    directMac.fill(0)
+                }
+            } finally {
+                key.fill(0)
+                bytes.fill(0)
+                body.fill(0)
+            }
+        }
+    }
+
+    @Test
+    fun authenticatedVersionTwoManifestRemainsReadable() {
+        manager.initialize("123456".toCharArray())
+        manager.unlock("123456".toCharArray()).use { session ->
+            coordinator().migrateToPin(session)
+            val body = manifestFile.readBytes().copyOfRange(0, 6)
+            body[4] = 2
+            val key = session.copyKeyMaterial()
+            try {
+                val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+                mac.init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"))
+                manifestFile.writeBytes(body + mac.doFinal(body))
+                assertEquals(VaultMigrationCoordinator.State.PIN_ACTIVE, coordinator().recover(session))
+            } finally {
+                key.fill(0)
+                body.fill(0)
+            }
+        }
+    }
+
     private fun coordinator(
         stopAt: VaultMigrationCoordinator.Checkpoint? = null
     ) = VaultMigrationCoordinator(context, legacy, pinStore) { point ->
