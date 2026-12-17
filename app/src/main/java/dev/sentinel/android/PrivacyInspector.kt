@@ -18,6 +18,10 @@ object PrivacyInspector {
         return listOf(
             Entry(Manifest.permission.RECORD_AUDIO, UiText.get(context, "Микрофон", "Microphone"), Manifest.permission.RECORD_AUDIO in requested,
                 ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED),
+            Entry(Manifest.permission.INTERNET, UiText.get(context, "Доступ к интернету", "Internet access"), Manifest.permission.INTERNET in requested,
+                ContextCompat.checkSelfPermission(context, Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED),
+            Entry(Manifest.permission.ACCESS_COARSE_LOCATION, UiText.get(context, "Приблизительное местоположение", "Approximate location"), Manifest.permission.ACCESS_COARSE_LOCATION in requested,
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED),
             Entry(Manifest.permission.ACCESS_FINE_LOCATION, UiText.get(context, "Точное местоположение (для cell metadata)", "Precise location (for cell metadata)"), Manifest.permission.ACCESS_FINE_LOCATION in requested,
                 ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED),
             Entry(Manifest.permission.CAMERA, UiText.get(context, "Камера", "Camera"), Manifest.permission.CAMERA in requested,
