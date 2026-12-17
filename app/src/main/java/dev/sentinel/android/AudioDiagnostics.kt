@@ -57,15 +57,15 @@ object AudioDiagnostics {
                     val rms = sqrt(sumSquares / count)
                     val dbfs = if (rms <= 0.0) -120.0
                     else (20.0 * log10(rms / 32768.0)).coerceAtLeast(-120.0)
-                    onSample(
-                        Sample(
-                            rms = rms,
-                            peak = peak,
-                            dbfs = dbfs,
-                            sampleRate = sampleRate,
-                            spectrumDbfs = SpectrumAnalyzer.analyze(buffer, count, sampleRate)
-                        )
+                    val sample = Sample(
+                        rms = rms,
+                        peak = peak,
+                        dbfs = dbfs,
+                        sampleRate = sampleRate,
+                        spectrumDbfs = SpectrumAnalyzer.analyze(buffer, count, sampleRate)
                     )
+                    // Dispatch to the UI only while the capture job still owns the recorder.
+                    withContext(Dispatchers.Main.immediate) { onSample(sample) }
                 } else if (read == 0) {
                     delay(20)
                 } else {
