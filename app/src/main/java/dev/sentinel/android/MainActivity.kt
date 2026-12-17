@@ -104,6 +104,7 @@ private fun SentinelApp() {
     var audioStatus by remember { mutableStateOf(UiText.get(context, "Измерение не запущено")) }
     var audioDb by remember { mutableStateOf<Double?>(null) }
     var audioSampleRate by remember { mutableStateOf<Int?>(null) }
+    var audioSelectedSource by remember { mutableStateOf<DiagnosticAudioSource?>(null) }
     var spectrum by remember { mutableStateOf(emptyList<Double>()) }
     var thresholdDbfs by remember { mutableStateOf(-30f) }
     var audioSummary by remember { mutableStateOf(AudioLevelSummary()) }
@@ -118,6 +119,7 @@ private fun SentinelApp() {
     fun clearAudioSummary() {
         audioDb = null
         audioSampleRate = null
+        audioSelectedSource = null
         spectrum = emptyList()
         waterfallHistory = emptyList()
         audioSummary = AudioLevelSummary()
@@ -422,6 +424,12 @@ private fun SentinelApp() {
                                 else UiText.get(context, "Частота дискретизации: ${"%.1f".format(java.util.Locale("ru", "RU"), measuredRate / 1_000.0)} кГц", "Sample rate: ${"%.1f".format(java.util.Locale.US, measuredRate / 1_000.0)} kHz"),
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            if (detailedView) {
+                                audioSelectedSource?.let { source ->
+                                    Text(UiText.get(context, "Выбранный источник записи: ${source.name}", "Selected recording source: ${source.name}"), style = MaterialTheme.typography.bodySmall)
+                                    Text(UiText.get(context, "Источник не гарантирует отсутствия аппаратной обработки.", "The source does not guarantee absence of hardware processing."), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                             Text(UiText.get(context, "Порог уровня: ${thresholdDbfs.toInt()} dBFS", "Level threshold: ${thresholdDbfs.toInt()} dBFS"))
                             Slider(
                                 value = thresholdDbfs,
@@ -473,6 +481,7 @@ private fun SentinelApp() {
                                                     audioStatus = UiText.get(context, "Микрофон активен — измерение в реальном времени")
                                                     audioDb = sample.dbfs
                                                     audioSampleRate = sample.sampleRate
+                                                    audioSelectedSource = sample.selectedSource
                                                     spectrum = sample.spectrumDbfs
                                                     waterfallHistory = (waterfallHistory + listOf(sample.spectrumDbfs)).takeLast(48)
                                                     audioSummary = audioSummary.observe(sample.dbfs, threshold)

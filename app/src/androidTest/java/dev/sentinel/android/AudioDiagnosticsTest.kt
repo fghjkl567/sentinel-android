@@ -3,6 +3,7 @@ package dev.sentinel.android
 import android.Manifest
 import android.content.Context
 import android.os.Looper
+import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
@@ -36,7 +37,13 @@ class AudioDiagnosticsTest {
                 assertTrue(onMain)
                 assertTrue(sample.dbfs.isFinite())
                 assertTrue(sample.dbfs in -120.0..0.0)
-                assertTrue(sample.sampleRate in listOf(16_000, 32_000, 44_100, 48_000))
+                assertTrue(sample.sampleRate > 0)
+                if (Build.VERSION.SDK_INT < 24) {
+                    assertNotEquals(DiagnosticAudioSource.UNPROCESSED, sample.selectedSource)
+                }
+                if (sample.selectedSource == DiagnosticAudioSource.UNPROCESSED) {
+                    assertEquals(HardwareSupport.REPORTED_SUPPORTED, AudioHardwareCapabilities.inspect(context).unprocessedCapture)
+                }
                 assertEquals(SpectrumAnalyzer.bandLabels(sample.sampleRate).size, sample.spectrumDbfs.size)
                 assertTrue(sample.spectrumDbfs.all { it.isFinite() })
             } finally {

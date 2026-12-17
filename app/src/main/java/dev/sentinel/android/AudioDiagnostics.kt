@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Build
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -22,7 +23,8 @@ object AudioDiagnostics {
         val peak: Int,
         val dbfs: Double,
         val sampleRate: Int,
-        val spectrumDbfs: List<Double>
+        val spectrumDbfs: List<Double>,
+        val selectedSource: DiagnosticAudioSource
     )
 
     @SuppressLint("MissingPermission")
@@ -32,11 +34,24 @@ object AudioDiagnostics {
                 PackageManager.PERMISSION_GRANTED
         ) { "Microphone permission is not granted" }
 
-        val (recorder, sampleRate) = createStartedRecorder()
-        val frameSize = if (sampleRate >= 44_100) 4_096 else 2_048
-        val frame = PcmFrameBuffer(frameSize)
-        val buffer = frame.samples
+        val captureContext = currentCoroutineContext()
+        val started = createStartedRecorder(context) {
+            captureContext.ensureActive()
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
+                PackageManager.PERMISSION_GRANTED) {
+                throw SecurityException("Microphone permission is not granted")
+            }
+        }
+        val recorder = started.resource
+        var cleanupFrame: PcmFrameBuffer? = null
         try {
+            captureContext.ensureActive()
+            val sampleRate = recorder.sampleRate
+            check(sampleRate > 0) { "Invalid microphone sample rate" }
+            val frameSize = if (sampleRate >= 44_100) 4_096 else 2_048
+            val frame = PcmFrameBuffer(frameSize)
+            cleanupFrame = frame
+            val buffer = frame.samples
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val read = recorder.read(buffer, frame.filled, frame.remaining, AudioRecord.READ_NON_BLOCKING)
@@ -60,7 +75,8 @@ object AudioDiagnostics {
                         peak = peak,
                         dbfs = dbfs,
                         sampleRate = sampleRate,
-                        spectrumDbfs = SpectrumAnalyzer.analyze(buffer, count, sampleRate)
+                        spectrumDbfs = SpectrumAnalyzer.analyze(buffer, count, sampleRate),
+                        selectedSource = started.candidate.source
                     )
                     frame.reset()
                     withContext(Dispatchers.Main.immediate) { onSample(sample) }
@@ -71,43 +87,75 @@ object AudioDiagnostics {
                 }
             }
         } finally {
-            frame.clear()
-            runCatching { recorder.stop() }
-            recorder.release()
+            cleanupFrame?.clear()
+            releaseRecorder(recorder)
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun createStartedRecorder(): Pair<AudioRecord, Int> {
-        for (sampleRate in listOf(48_000, 44_100, 32_000, 16_000)) {
-            val minBuffer = AudioRecord.getMinBufferSize(
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            )
-            if (minBuffer <= 0) continue
-            val frameSize = if (sampleRate >= 44_100) 4_096 else 2_048
-            val recorder = runCatching {
-                AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
-                    sampleRate,
+    private fun createStartedRecorder(
+        context: Context,
+        ensureCanAttempt: () -> Unit
+    ): StartedCapture<AudioRecord> {
+        val hardware = AudioHardwareCapabilities.inspect(context)
+        val candidates = AudioSourcePolicy.candidates(Build.VERSION.SDK_INT, hardware.unprocessedCapture)
+        return selectStartedCapture(
+            candidates = candidates,
+            ensureCanAttempt = ensureCanAttempt,
+            create = { candidate ->
+                val minBuffer = AudioRecord.getMinBufferSize(
+                    candidate.sampleRate,
                     AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    maxOf(minBuffer, frameSize * 2)
+                    AudioFormat.ENCODING_PCM_16BIT
                 )
-            }.getOrNull() ?: continue
-            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                recorder.release()
-                continue
-            }
-            val started = runCatching {
-                recorder.startRecording()
-                recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING
-            }.getOrDefault(false)
-            if (started) return recorder to sampleRate
-            runCatching { recorder.stop() }
+                if (minBuffer <= 0) {
+                    null
+                } else {
+                    val frameSize = if (candidate.sampleRate >= 44_100) 4_096 else 2_048
+                    val source = when (candidate.source) {
+                        DiagnosticAudioSource.UNPROCESSED -> MediaRecorder.AudioSource.UNPROCESSED
+                        DiagnosticAudioSource.VOICE_RECOGNITION -> MediaRecorder.AudioSource.VOICE_RECOGNITION
+                        DiagnosticAudioSource.MIC -> MediaRecorder.AudioSource.MIC
+                    }
+                    try {
+                        AudioRecord(
+                            source,
+                            candidate.sampleRate,
+                            AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT,
+                            maxOf(minBuffer, frameSize * 2)
+                        )
+                    } catch (_: IllegalArgumentException) {
+                        null
+                    } catch (_: UnsupportedOperationException) {
+                        null
+                    }
+                }
+            },
+            startAndValidate = { recorder ->
+                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    false
+                } else {
+                    try {
+                        recorder.startRecording()
+                        recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING &&
+                            recorder.sampleRate > 0
+                    } catch (_: IllegalStateException) {
+                        false
+                    }
+                }
+            },
+            release = ::releaseRecorder
+        ) ?: error("No supported microphone configuration could be started")
+    }
+
+    private fun releaseRecorder(recorder: AudioRecord) {
+        try {
+            if (recorder.state == AudioRecord.STATE_INITIALIZED) recorder.stop()
+        } catch (_: IllegalStateException) {
+            // An unstarted or already stopped recorder must still be released.
+        } finally {
             recorder.release()
         }
-        error("No supported microphone sample rate could be started")
     }
 }
