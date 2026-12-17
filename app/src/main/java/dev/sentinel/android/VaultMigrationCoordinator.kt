@@ -61,7 +61,7 @@ class VaultMigrationCoordinator internal constructor(
 
         // This durable marker distinguishes a first-ever legacy install from
         // a crash after migration has begun but before its state manifest exists.
-        if (!intent.baseFile.exists()) writeIntent()
+        if (!intentExists()) writeIntent()
         checkpoint(Checkpoint.AFTER_INTENT_COMMIT)
 
         val legacyPayload = legacyStore.read()
