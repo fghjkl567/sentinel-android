@@ -9,6 +9,8 @@
 - Актуализирована документация RU/EN. PIN не связан с действующим ключом журнала; новая миграция и Duress не активированы.
 - CI интеграционного PR запускает smoke на API 23/29. Проверить результаты Actions и SHA-256 APK; обновление с сохранением данных и физические устройства требуют отдельной проверки. Не production-релиз.
 
+- P2: Gradle Wrapper 8.9 с SHA-256, Actions на Node.js 24 и проверка release APK/AAB временным ключом; публикация production не запускается.
+
 ## EN
 
 - Base: `test/0.1.0-internal` (`d2ab427`).
@@ -17,3 +19,5 @@
 - SKW-003: persist manual PIN lock independently of auto-lock; invalid PIN does not clear it. Regression test invokes the actual `markManuallyLocked()` API.
 - RU/EN documentation updated. The PIN does not unlock the active journal key; new PIN migration and Duress remain disabled.
 - Integration PR runs smoke on API 23/29. Check Actions and APK SHA-256; in-place upgrade/data retention and physical devices still require separate validation. Not a production release.
+
+- P2: Gradle Wrapper 8.9 with SHA-256, Node.js 24 Actions, and release APK/AAB validation using an ephemeral key; no production publication.

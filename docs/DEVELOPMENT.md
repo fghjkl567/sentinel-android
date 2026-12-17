@@ -4,7 +4,7 @@
 
 - JDK 17
 - Android SDK Platform 35
-- Gradle 8.9 (CI использует эту версию)
+- Gradle 8.9 через Gradle Wrapper (устанавливать Gradle вручную не нужно)
 - Android Studio с поддержкой Kotlin и Jetpack Compose
 
 Минимальная версия приложения — Android API 23 (Android 6.0). Jetpack Compose допускает более низкий API, но Android 6 выбран также из-за используемого Android Keystore и API неблокирующего чтения AudioRecord.
@@ -16,8 +16,10 @@ Android 4.4 (API 19) не входит в текущую матрицу: для 
 Из корня репозитория:
 
 ```bash
-gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
+./gradlew --no-daemon testDebugUnitTest assembleDebug lintDebug
 ```
+
+В Windows используйте `gradlew.bat` вместо `./gradlew`.
 
 Проверки соответствуют основному CI workflow:
 
@@ -28,7 +30,7 @@ gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
 Для инструментальных тестов подключите устройство или запустите эмулятор (`adb devices` должен показывать состояние `device`), затем:
 
 ```bash
-gradle --no-daemon connectedDebugAndroidTest
+./gradlew --no-daemon connectedDebugAndroidTest
 ```
 
 Отдельный CI job `vault-instrumented` использует API 29. Тайм-аут загрузки эмулятора не равнозначен падению теста; проверяйте логи конкретного job.

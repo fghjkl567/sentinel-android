@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: [ main, master, 'test/0.1.0-internal' ]
+    branches: [ main, master, 'test/0.1.0-internal', 'fix/P2-ci-release-hardening' ]
   pull_request:
   workflow_dispatch:
 
@@ -18,24 +18,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
+      - name: Verify pinned Gradle wrapper JAR
+        run: echo '498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --strict
+
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+        uses: gradle/actions/setup-gradle@v5
 
       - name: Build debug APK and run Android lint
-        run: gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug lintDebug
 
       - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: sentinel-debug-${{ github.sha }}
           path: app/build/outputs/apk/debug/*.apk
@@ -46,18 +47,19 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
+      - name: Verify pinned Gradle wrapper JAR
+        run: echo '498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --strict
+
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+        uses: gradle/actions/setup-gradle@v5
 
       - name: Enable KVM group permissions
         run: |
@@ -77,10 +79,10 @@ jobs:
           disk-size: 4096M
           disable-linux-hw-accel: auto
           emulator-boot-timeout: 900
-          script: gradle --no-daemon connectedDebugAndroidTest
+          script: ./gradlew --no-daemon connectedDebugAndroidTest
 
   internal-smoke:
-    if: github.ref == 'refs/heads/test/0.1.0-internal' || (github.event_name == 'pull_request' && github.head_ref == 'integration/0.1.0-audit')
+    if: github.ref == 'refs/heads/test/0.1.0-internal' || github.ref == 'refs/heads/fix/P2-ci-release-hardening' || (github.event_name == 'pull_request' && github.head_ref == 'integration/0.1.0-audit')
     needs: build
     runs-on: ubuntu-24.04
     strategy:
@@ -92,8 +94,8 @@ jobs:
           - api: 29
             arch: x86_64
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
           name: sentinel-debug-${{ github.sha }}
           path: internal-apk
@@ -117,3 +119,37 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           script: python3 tools/internal_smoke.py internal-apk/app-debug.apk ${{ matrix.api }}
+
+  release-validation:
+    if: github.ref == 'refs/heads/test/0.1.0-internal' || github.ref == 'refs/heads/fix/P2-ci-release-hardening' || (github.event_name == 'pull_request' && github.head_ref == 'integration/0.1.0-audit')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify pinned Gradle wrapper JAR
+        run: echo '498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --strict
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+      - name: Validate release build and signatures with ephemeral CI key
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/sentinel-ci-only.jks"
+          export ANDROID_KEY_ALIAS=ci-only
+          export ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+          export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          echo "::add-mask::$ANDROID_KEYSTORE_PASSWORD"
+          trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
+          keytool -genkeypair -storetype PKCS12 -keystore "$ANDROID_KEYSTORE_PATH" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD \
+            -alias "$ANDROID_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 365 \
+            -dname 'CN=Sentinel CI only'
+          ./gradlew --no-daemon clean testReleaseUnitTest lintRelease assembleRelease bundleRelease
+          bash tools/verify_release.sh

@@ -89,13 +89,13 @@ flowchart LR
 - Минимальная версия: **Android 6.0 (API 23)**.
 - Целевая версия сборки: **Android API 35**.
 - Kotlin, Jetpack Compose, Gradle, JDK 17.
-- Gradle 8.9 используется в CI; Gradle Wrapper пока отсутствует.
+- Gradle Wrapper фиксирует Gradle 8.9 и проверяет SHA-256 дистрибутива.
 - CI запускает JVM unit-тесты, Android Lint, сборку debug APK и инструментальные тесты на эмуляторе API 29. Это не заменяет проверку на физических устройствах.
 
 Откройте проект в Android Studio и выполните Gradle Sync. Либо соберите из корня проекта:
 
 ```bash
-gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
+./gradlew --no-daemon testDebugUnitTest assembleDebug lintDebug
 ```
 
 Debug APK из CI — тестовая сборка, а не подписанный production-релиз.

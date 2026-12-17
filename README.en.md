@@ -37,10 +37,10 @@ Sentinel does not intercept calls, SMS, cellular traffic, or other subscribers' 
 - Kotlin, Jetpack Compose, Gradle, JDK 17.
 
 ```bash
-gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
+./gradlew --no-daemon testDebugUnitTest assembleDebug lintDebug
 ```
 
-CI uses Gradle 8.9 (no Gradle Wrapper yet), builds a debug APK, runs JVM unit tests and Android Lint, and runs instrumentation tests on an API 29 emulator. Emulator coverage does not replace physical-device testing. A debug artifact is not a signed production release.
+CI uses Gradle Wrapper pinned to 8.9 with distribution SHA-256 validation, builds a debug APK, runs JVM unit tests and Android Lint, and runs instrumentation tests on an API 29 emulator. Emulator coverage does not replace physical-device testing. A debug artifact is not a signed production release.
 
 ## Documentation
 

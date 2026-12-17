@@ -48,3 +48,7 @@ The workflow runs `testReleaseUnitTest`, `lintRelease`, `assembleRelease` and `b
 The signing key is part of the app's long-term update identity. Restrict access to the GitHub Actions secrets, keep an encrypted offline backup, and never rotate or replace the keystore casually. Anyone with repository write access and access to the signing secrets can publish an update under the same signing identity.
 
 A release is not considered successful until the tag workflow completes successfully and the APK/AAB signatures and installation/update path have been verified on physical devices.
+
+## Signature validation
+
+CI exercises release APK/AAB using an ephemeral key, without production secrets or publishing. The tag workflow runs `tools/verify_release.sh`: APK verification with `apksigner`, certificate comparison with the configured alias, AAB verification with `jarsigner -strict`, and SHA-256 output before publishing. The temporary keystore is removed even on failure. Ephemeral-key validation does not establish production-key availability or identity.

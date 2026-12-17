@@ -3,7 +3,7 @@
 ## Requirements
 - JDK 17
 - Android SDK Platform 35
-- Gradle 8.9 (used by CI)
+- Gradle 8.9 via the checked-in Gradle Wrapper (no global Gradle installation required)
 - Android Studio with Kotlin and Jetpack Compose support
 
 The app minimum is Android API 23 (Android 6.0). Android 4.4 (API 19) is not in the current compatibility matrix. It would require a separate Views UI, legacy AudioRecord path and a security model that does not assume equivalent Keystore primitives. Do not lower minSdk to 19 without that client and an explicit security review.
@@ -13,13 +13,15 @@ The app minimum is Android API 23 (Android 6.0). Android 4.4 (API 19) is not in 
 From the repository root:
 
 ```bash
-gradle --no-daemon testDebugUnitTest assembleDebug lintDebug
+./gradlew --no-daemon testDebugUnitTest assembleDebug lintDebug
 ```
+
+On Windows use `gradlew.bat` instead of `./gradlew`.
 
 The build job runs JVM unit tests, builds a debug APK and runs Android Lint. For instrumentation tests, attach a device or start an emulator (`adb devices` should report `device`), then run:
 
 ```bash
-gradle --no-daemon connectedDebugAndroidTest
+./gradlew --no-daemon connectedDebugAndroidTest
 ```
 
 The separate `vault-instrumented` CI job uses API 29. An emulator boot timeout is not a test assertion failure; inspect the job log.
