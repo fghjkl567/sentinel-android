@@ -2,8 +2,6 @@ name: Signed Android Release
 
 on:
   push:
-    branches:
-      - 'ci/optimize-android-pipeline'
     tags:
       - 'v*'
 
@@ -39,7 +37,6 @@ jobs:
           cache-read-only: true
 
       - name: Validate secrets and prepare signing key
-        if: github.ref_type == 'tag'
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -59,22 +56,12 @@ jobs:
           keytool -list -keystore "$RUNNER_TEMP/sentinel-release.jks" \
             -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" > /dev/null
 
-      - name: Generate disposable signing key for CI validation
-        if: github.ref_type != 'tag'
-        shell: bash
-        run: |
-          umask 077
-          keytool -genkeypair -keystore "$RUNNER_TEMP/sentinel-release.jks" \
-            -storetype PKCS12 -storepass ci-test-only -keypass ci-test-only \
-            -alias ci-test -keyalg RSA -keysize 2048 -validity 2 \
-            -dname "CN=CI test only" -noprompt
-
       - name: Test, lint and build signed release APK and AAB
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/sentinel-release.jks
-          ANDROID_KEYSTORE_PASSWORD: ${{ github.ref_type != 'tag' && 'ci-test-only' || secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ github.ref_type != 'tag' && 'ci-test' || secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ github.ref_type != 'tag' && 'ci-test-only' || secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: >-
           gradle --no-daemon --build-cache --parallel --no-configuration-cache
           :app:testReleaseUnitTest :app:lintRelease
