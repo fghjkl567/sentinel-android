@@ -4,7 +4,21 @@ on:
   push:
     branches: [main, master, 'test/0.1.0-internal', 'dev/0.2-diagnostics', 'fix/P2-ci-release-hardening', 'integration/ci-p2-optimized']
   pull_request:
+    paths-ignore: ['docs/**', '**/*.md', '*.md']
   workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: 'Also test Android 15/16; extra runner minutes'
+        type: boolean
+        default: false
+      avd_cache:
+        description: 'Opt in to clean API 23 snapshot and per-API system image cache'
+        type: boolean
+        default: false
+      configuration_cache:
+        description: 'Opt in to Gradle configuration cache for debug build'
+        type: boolean
+        default: false
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -39,7 +53,8 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
         with:
-          cache-read-only: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+          cache-encryption-key: ${{ inputs.configuration_cache && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && secrets.GRADLE_ENCRYPTION_KEY || '' }}
 
       - name: Detect test suites in this revision
         id: features
@@ -53,10 +68,16 @@ jobs:
           echo "audio=$audio" >> "$GITHUB_OUTPUT"
 
       - name: Build both APKs, run unit tests and lint
-        run: >-
-          ./gradlew --no-daemon --build-cache --parallel --no-configuration-cache
-          :app:testDebugUnitTest :app:lintDebug
-          :app:assembleDebug :app:assembleDebugAndroidTest
+        shell: bash
+        env:
+          CONFIGURATION_CACHE: ${{ inputs.configuration_cache || false }}
+        run: |
+          set -euo pipefail
+          cc=--no-configuration-cache
+          if [[ "$CONFIGURATION_CACHE" == true ]]; then cc=--configuration-cache; fi
+          ./gradlew --no-daemon --build-cache --parallel "$cc" \
+            :app:testDebugUnitTest :app:lintDebug \
+            :app:assembleDebug :app:assembleDebugAndroidTest
 
       - name: Record exact APK checksums
         id: checksums
@@ -92,6 +113,7 @@ jobs:
     env:
       API_LEVEL: '29'
       AVD_ARCH: x86_64
+      SDK_TARGET: default
       HAS_AUDIO: ${{ needs.build.outputs.audio }}
       EXPECTED_APK_SHA: ${{ needs.build.outputs.apk-sha }}
       EXPECTED_TEST_SHA: ${{ needs.build.outputs.test-sha }}
@@ -153,44 +175,62 @@ jobs:
             echo '::warning::KVM unavailable; falling back to software emulation'
           fi
           echo "image=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          cores=$(nproc)
+          ram=2048M
+          if (( API_LEVEL >= 35 )); then
+            (( cores <= 4 )) || cores=4
+            if (( $(awk '/MemTotal/ {print $2}' /proc/meminfo) >= 7 * 1024 * 1024 )); then ram=3072M; fi
+          else
+            (( cores <= 2 )) || cores=2
+          fi
+          printf 'cores=%s\nram=%s\n' "$cores" "$ram" >> "$GITHUB_OUTPUT"
           # Snapshots are sensitive to host CPU features as well as AVD settings.
           cpu="$( { grep -m1 "^vendor_id" /proc/cpuinfo; grep -m1 "^model name" /proc/cpuinfo; grep -m1 "^flags" /proc/cpuinfo; } | sha256sum | cut -c1-16 )"
           echo "cpu=$cpu" >> "$GITHUB_OUTPUT"
 
+      # Expensive cache archives are opt-in. Never cache ADB keys or user data.
+      - name: Restore exact SDK system image (opt-in)
+        id: sdk-image-cache
+        if: inputs.avd_cache && steps.kvm.outputs.image != 'unknown'
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-${{ env.API_LEVEL }}/${{ env.SDK_TARGET }}/${{ env.AVD_ARCH }}
+          key: sdk-image-budget-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.kvm.outputs.image }}-api${{ env.API_LEVEL }}-${{ env.SDK_TARGET }}-${{ env.AVD_ARCH }}
+
       - name: Restore clean AVD snapshot
         id: avd-cache
-        if: env.API_LEVEL == '23' && steps.kvm.outputs.enabled == 'true'
+        if: inputs.avd_cache && env.API_LEVEL == '23' && steps.kvm.outputs.enabled == 'true' && steps.kvm.outputs.image != 'unknown'
         uses: actions/cache/restore@v5
         with:
           path: ~/.android/avd
-          key: avd-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.kvm.outputs.image }}-${{ steps.kvm.outputs.cpu }}-api${{ env.API_LEVEL }}-${{ env.AVD_ARCH }}-pixel2-2c-2048M-512M-4096M-novulkan
+          key: avd-budget-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.kvm.outputs.image }}-${{ steps.kvm.outputs.cpu }}-api${{ env.API_LEVEL }}-${{ env.AVD_ARCH }}-pixel2-${{ steps.kvm.outputs.cores }}c-${{ steps.kvm.outputs.ram }}-512M-4096M-audio-novulkan
 
       # Quick Boot failed on API 29 even on the same host; use one cold boot.
       - name: Generate clean AVD snapshot
         id: generate-avd
         continue-on-error: true
         if: >-
-          env.API_LEVEL == '23' &&
+          inputs.avd_cache && env.API_LEVEL == '23' && steps.kvm.outputs.image != 'unknown' &&
           steps.kvm.outputs.enabled == 'true' &&
           steps.avd-cache.outputs.cache-hit != 'true' &&
-          github.event_name == 'push' &&
-          (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
-           github.ref == 'refs/heads/integration/ci-p2-optimized')
+          github.event_name == 'workflow_dispatch' &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ env.API_LEVEL }}
           arch: ${{ env.AVD_ARCH }}
-          target: default
+          target: ${{ env.SDK_TARGET }}
           profile: pixel_2
-          cores: 2
-          ram-size: 2048M
+          cores: ${{ steps.kvm.outputs.cores }}
+          ram-size: ${{ steps.kvm.outputs.ram }}
           heap-size: 512M
           disk-size: 4096M
           force-avd-creation: false
           disable-linux-hw-accel: auto
           disable-animations: true
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -no-boot-anim
           script: echo 'Clean AVD snapshot ready'
 
       - name: Discard incomplete optional snapshot
@@ -203,13 +243,12 @@ jobs:
 
       - name: Save clean AVD before installing APKs
         if: >-
-          env.API_LEVEL == '23' &&
+          inputs.avd_cache && env.API_LEVEL == '23' && steps.kvm.outputs.image != 'unknown' &&
           steps.generate-avd.outcome == 'success' &&
           steps.kvm.outputs.enabled == 'true' &&
           steps.avd-cache.outputs.cache-hit != 'true' &&
-          github.event_name == 'push' &&
-          (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
-           github.ref == 'refs/heads/integration/ci-p2-optimized')
+          github.event_name == 'workflow_dispatch' &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         uses: actions/cache/save@v5
         with:
           path: ~/.android/avd
@@ -253,6 +292,8 @@ jobs:
           filters=()
           if [[ "$API_LEVEL" == 23 ]]; then
             filters=(-e class dev.sentinel.android.AudioDiagnosticsTest)
+          elif [[ "$API_LEVEL" == 29 && "$HAS_AUDIO" == true ]]; then
+            filters=(-e notClass dev.sentinel.android.AudioDiagnosticsTest)
           fi
 
           adb shell am instrument -w -r "${filters[@]}" "$runner" \
@@ -270,7 +311,7 @@ jobs:
           count="$(sed -nE 's/^OK \(([0-9]+) tests?\)[[:space:]]*$/\1/p' ci-results/instrumentation.txt)"
           completed="$(grep -Ec '^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*$' ci-results/instrumentation.txt)"
           [[ "$count" =~ ^[1-9][0-9]*$ && "$completed" == "$count" ]]
-          if [[ "$API_LEVEL" == 29 && "$count" -lt 45 ]]; then
+          if [[ "$API_LEVEL" != 23 && "$count" -lt 45 ]]; then
             echo '::error::API 29 instrumentation coverage below audited 45-test baseline'
             exit 1
           fi
@@ -281,10 +322,10 @@ jobs:
         with:
           api-level: ${{ env.API_LEVEL }}
           arch: ${{ env.AVD_ARCH }}
-          target: default
+          target: ${{ env.SDK_TARGET }}
           profile: pixel_2
-          cores: 2
-          ram-size: 2048M
+          cores: ${{ steps.kvm.outputs.cores }}
+          ram-size: ${{ steps.kvm.outputs.ram }}
           heap-size: 512M
           disk-size: 4096M
           force-avd-creation: false
@@ -293,9 +334,21 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -feature -Vulkan
-            -camera-back none -camera-front none -noaudio -no-boot-anim
+            -camera-back none -camera-front none -no-boot-anim
             ${{ env.API_LEVEL == '23' && (steps.avd-cache.outputs.cache-hit == 'true' || steps.generate-avd.outcome == 'success') && '-no-snapshot-save' || '-no-snapshot' }}
           script: bash "$RUNNER_TEMP/sentinel-emulator-tests.sh"
+
+      - name: Save exact SDK system image (opt-in)
+        if: >-
+          inputs.avd_cache && steps.kvm.outputs.image != 'unknown' &&
+          steps.sdk-image-cache.outputs.cache-hit != 'true' &&
+          github.event_name == 'workflow_dispatch' &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-${{ env.API_LEVEL }}/${{ env.SDK_TARGET }}/${{ env.AVD_ARCH }}
+          key: ${{ steps.sdk-image-cache.outputs.cache-primary-key }}
 
       - name: Upload test diagnostics
         if: always()
@@ -314,6 +367,27 @@ jobs:
     env:
       API_LEVEL: '23'
       AVD_ARCH: x86
+      SDK_TARGET: default
+      HAS_AUDIO: ${{ needs.build.outputs.audio }}
+      EXPECTED_APK_SHA: ${{ needs.build.outputs.apk-sha }}
+      EXPECTED_TEST_SHA: ${{ needs.build.outputs.test-sha }}
+    steps: *emulator_steps
+
+  modern-android:
+    if: github.event_name == 'workflow_dispatch' && inputs.full_matrix
+    needs: build
+    name: modern-api${{ matrix.api }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        api: [35, 36]
+    env:
+      API_LEVEL: ${{ matrix.api }}
+      AVD_ARCH: x86_64
+      SDK_TARGET: google_apis
       HAS_AUDIO: ${{ needs.build.outputs.audio }}
       EXPECTED_APK_SHA: ${{ needs.build.outputs.apk-sha }}
       EXPECTED_TEST_SHA: ${{ needs.build.outputs.test-sha }}
