@@ -51,3 +51,19 @@ These are prospective criteria; preserve existing regression tests. Report exact
 - https://mas.owasp.org/MASVS/
 - https://mas.owasp.org/MASTG/
 - https://developer.android.com/studio/publish/app-signing
+
+## Documentation ownership and evidence update (2026-12-18)
+
+This workstream owns Roadmap, architecture, privacy/threat model, API compatibility, test/acceptance design and documentation review. Read implementation and CI evidence as needed, but do not write or modify application source, tests, build scripts, workflows, implementation branches or release configuration. Report defects and suggested acceptance criteria to the implementation workstream. No new code PRs, no merges, tags or releases from this workstream. Existing #11–#13 remain for the implementation owner to review; no automatic closure/revert/merge. Keep RU/EN synchronized and use the existing #7 documentation branch, with small reviewable diffs. The implementation team owns code decisions and execution.
+
+Current checkpoint (historical baselines elsewhere refer to the revision originally inspected, not the current head): main d87f8c4; dev/0.2-diagnostics ef59ab6, [CI 50166071272](https://github.com/fghjkl567/sentinel-android/actions/runs/50166071272) PASS; integration/0.1.0-audit 018e19a, [CI 50167439433](https://github.com/fghjkl567/sentinel-android/actions/runs/50167439433) PASS, PR #5 still draft. #7 head d2a8bda before this docs update, [CI 50165721386](https://github.com/fghjkl567/sentinel-android/actions/runs/50165721386) build/vault PASS, audio-api23/internal-smoke SKIPPED. New RC QA d4bd780, [50169421275](https://github.com/fghjkl567/sentinel-android/actions/runs/50169421275) running; previous RC matrix attempts 50167321686 and 50166068519 failed. Do not equate older infrastructure diagnosis with the new failures; inspect their logs separately. No new physical or signed production evidence verified in this review.
+
+| Milestone / PR | Head | CI | Integration |
+|---|---|---|---|
+| M29.1 [#11](https://github.com/fghjkl567/sentinel-android/pull/11) | 163dcac | [50166429103](https://github.com/fghjkl567/sentinel-android/actions/runs/50166429103) PASS (build, API23, API29) | Draft / unmerged |
+| M06.1 [#12](https://github.com/fghjkl567/sentinel-android/pull/12) | 833b04a | [50167129249](https://github.com/fghjkl567/sentinel-android/actions/runs/50167129249) PASS (build, API23, API29) | Draft / stacked on #11 |
+| M11.1 [#13](https://github.com/fghjkl567/sentinel-android/pull/13) | b403f83 | [50169597392](https://github.com/fghjkl567/sentinel-android/actions/runs/50169597392) build/API23 PASS; API29 IN PROGRESS at inspection | Draft / independent of #11/#12 |
+
+All milestone checkboxes remain unchanged until integration and applicable acceptance evidence. M29.1 is OEM-declared read-only capabilities, not actual route or calibrated bandwidth. M06.1 is source-selection fallback and reported client sample rate, not completed controller/FGS/route quality. M11.1 is a normalized internal FFT API, not yet live capture; M11.2 workspace reuse remains unimplemented. #12 must be reviewed against #11 and retargeted/revalidated after dependency integration; #13 independent. Do not duplicate the open PR scopes. Implementation handoff priorities: M01/M03 release and device evidence, M04–M09 lifecycle/ownership gates, M26/M28 security work; M11.2/M12 only after applicable dependencies. No claim that all 40 milestones are implemented.
+
+Distribution note: [Google Play policy](https://developer.android.com/google/play/requirements/target-sdk) rechecked 2026-12-18: standard new Android mobile apps and updates require target API 36 since 2026-08-31; the existing-app availability threshold differs. Closed sideload and Google Play submission have different gates. No SDK bump in this docs PR.

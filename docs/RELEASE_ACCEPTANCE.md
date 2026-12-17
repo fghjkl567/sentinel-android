@@ -51,3 +51,19 @@ M01/M03 — интеграция аудита и QA; M02 — threat model; M26/M
 - https://mas.owasp.org/MASVS/
 - https://mas.owasp.org/MASTG/
 - https://developer.android.com/studio/publish/app-signing
+
+## Ответственность документационного потока и актуальная контрольная точка (2026-12-18)
+
+Эта ветка отвечает за Roadmap, архитектуру, приватность/модель угроз, совместимость API, критерии тестирования и ревью документации. Читать исходники и CI для проверки фактов, но не писать и не изменять код приложения, тесты, build scripts, workflows, ветки реализации или настройки релиза. Дефекты и критерии приёмки передавать владельцу реализации. Не создавать новых PR с кодом, не выполнять merge/tag/release из этого потока. Существующие #11–#13 оставить для ревью владельцу реализации, без автоматического закрытия, отката или слияния. RU/EN синхронно, небольшие проверяемые изменения в текущей документационной ветке #7. Решения по коду и выполнение — в основном потоке разработки.
+
+Актуальная контрольная точка (исторические SHA в других разделах обозначают ранее изученную ревизию, не текущий HEAD): main d87f8c4; dev/0.2-diagnostics ef59ab6, [CI 50166071272](https://github.com/fghjkl567/sentinel-android/actions/runs/50166071272) PASS; integration/0.1.0-audit 018e19a, [CI 50167439433](https://github.com/fghjkl567/sentinel-android/actions/runs/50167439433) PASS, PR #5 остаётся draft. #7 head d2a8bda до текущего обновления, [CI 50165721386](https://github.com/fghjkl567/sentinel-android/actions/runs/50165721386) build/vault PASS, audio-api23/internal-smoke SKIPPED. Новая RC QA d4bd780, [50169421275](https://github.com/fghjkl567/sentinel-android/actions/runs/50169421275) выполняется; предыдущие RC matrix 50167321686 и 50166068519 завершились failure. Не переносить старый диагноз инфраструктуры на новые ошибки без изучения логов. Новых подтверждений физических испытаний или production-подписи в этом ревью нет.
+
+| Milestone / PR | Head | CI | Integration |
+|---|---|---|---|
+| M29.1 [#11](https://github.com/fghjkl567/sentinel-android/pull/11) | 163dcac | [50166429103](https://github.com/fghjkl567/sentinel-android/actions/runs/50166429103) PASS (build, API23, API29) | Draft / unmerged |
+| M06.1 [#12](https://github.com/fghjkl567/sentinel-android/pull/12) | 833b04a | [50167129249](https://github.com/fghjkl567/sentinel-android/actions/runs/50167129249) PASS (build, API23, API29) | Draft / stacked on #11 |
+| M11.1 [#13](https://github.com/fghjkl567/sentinel-android/pull/13) | b403f83 | [50169597392](https://github.com/fghjkl567/sentinel-android/actions/runs/50169597392) build/API23 PASS; API29 IN PROGRESS at inspection | Draft / independent of #11/#12 |
+
+Отметки milestone не менять до интеграции и соответствующей приёмки. M29.1 — read-only декларации OEM, не реальный маршрут или калиброванная полоса. M06.1 — fallback источника и заявленная клиентская sample rate, не завершённый controller/FGS/route quality. M11.1 — нормализованный внутренний API FFT, ещё не подключён к живому потоку; M11.2 reuse workspace не реализован. #12 проверить относительно #11 и переназначить базу/повторно проверить после интеграции зависимости; #13 независим. Не дублировать открытые PR. Приоритет передачи в основной поток: M01/M03 release/device evidence, M04–M09 lifecycle/ownership, M26/M28 безопасность; M11.2/M12 только после соответствующих зависимостей. Не считать все 40 этапов реализованными.
+
+Дистрибуция: [политика Google Play](https://developer.android.com/google/play/requirements/target-sdk) перепроверена 2026-12-18: для новых стандартных мобильных Android-приложений и обновлений target API 36 с 2026-08-31; порог доступности существующих приложений отличается. Для sideload и публикации в Google Play разные gates. SDK в документационном PR не повышать.

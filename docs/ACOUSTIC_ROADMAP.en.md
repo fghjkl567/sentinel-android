@@ -89,6 +89,9 @@ References: PilferShush separates passive capture and NUHF playback (F-Droid des
 
 ## [ADDED] Chat handoff
 
+**Documentation workstream:** [current implementation evidence and ownership](RELEASE_ACCEPTANCE.en.md#documentation-ownership-and-evidence-update-2026-12-18). Code, tests, CI changes and merges belong to the separate implementation workstream. Historical checkpoints below/above are not current status.
+
+
 At start read actual HEAD/SHA, Roadmap, Architecture, Privacy, tests and open PRs; check overlaps. At end one logical commit, changed files, exact SHA, CI run/results (not run if unexecuted), hardware limits, acceptance and next dependency. No scope changes to other PRs. Preserve separate PIN auto-lock and mic stop preferences, existing UI/history/local data. Local-first; network only by explicit action. Retain all original Roadmap tasks including opt-in emergency contacts, maps/offline, storage budgets and cross-platform schemas. Update RU/EN together; documentation does not override verified code. Before integrating PR #7 into main reconcile seven overlapping documentation paths with PRs #1 and #5 (ARCHITECTURE, DEVELOPMENT, ROADMAP in RU/EN and docs/README.md); path overlap is not proof of line conflicts. PR #6 does not overlap #7 documentation. Preserve capture lifecycle, partial PCM reads, PIN and EventLogger changes from development and audit; do not replace whole files. Approve PIN-bound migration separately; no Duress activation before security review.
 
 ## References / Источники
