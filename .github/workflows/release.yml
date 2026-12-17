@@ -85,8 +85,9 @@ jobs:
       - name: Remove temporary signing key
         if: always()
         run: |
-          rm -f -- "$RUNNER_TEMP/sentinel-release.jks"
-          test ! -e "$RUNNER_TEMP/sentinel-release.jks"
+          key="$RUNNER_TEMP/sentinel-release.jks"
+          if [[ -f "$key" ]]; then shred -u -- "$key" || rm -f -- "$key"; fi
+          test ! -e "$key"
 
       - name: Upload verified signed release files
         uses: actions/upload-artifact@v6
