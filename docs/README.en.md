@@ -42,3 +42,8 @@ Every maintained document should have Russian and English versions with matching
 - [M37–M40: RELEASE_ACCEPTANCE](RELEASE_ACCEPTANCE.en.md)
 
 M01–M03 and M10 remain defined in the acoustic roadmap; M37–M40 are recurring gates. Documentation covers all 40 milestones, not implementation status. Start M01/M03 and continue existing M26/M28 separately; see RELEASE_ACCEPTANCE for handoff.
+
+## Security review and evidence
+
+- [Threat model and data inventory (M02)](THREAT_MODEL.en.md) — current flows, trust boundaries, SEC-01–SEC-12 and implementation handoff.
+- [MASVS/MASTG acceptance mapping (M38)](SECURITY_ACCEPTANCE.en.md) — test evidence, scope and remaining gaps.

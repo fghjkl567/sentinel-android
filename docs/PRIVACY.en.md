@@ -18,7 +18,7 @@ Privacy Inspector checks **Sentinel's own permissions**. It does not scan every 
 
 ## Local capability profile
 
-Device Capability Profile collects Android version, device model, telephony/microphone feature flags, Sentinel's already-granted permissions, safe AudioRecord stream-open probes at several sample rates, and Android Keystore availability. It does not request new permissions, start recording, save audio or make network requests. Opening a stream does not measure microphone frequency response.
+Device Capability Profile collects Android version, device model, telephony/microphone feature flags, Sentinel's already-granted permissions, candidate input rates derived from AudioRecord.getMinBufferSize, and Android Keystore availability. It does not request new permissions, start recording, save audio or make network requests. The candidate check does not create or start an AudioRecord stream and does not measure microphone frequency response. Actual client sample rate and hardware response require separate verification.
 
 ## Data handling
 
@@ -53,3 +53,16 @@ The journal stores short diagnostic events, not raw audio samples or full cell o
 
 ## Planned acoustic protection boundaries
 [Acoustic design](ACOUSTIC_ROADMAP.en.md): explicit user-started sessions, visible Android privacy indicator and notification, no raw audio persistence, no privileged global access logs, no inferred third-party attribution, no background start on screen-off/reboot, no bypass of PIN vault. These are future requirements, not implemented FGS or blocking features.
+
+## Current data handling clarification (2026-12-18)
+
+Baseline: dev/0.2-diagnostics ef59ab6. See [data inventory F01–F09 and threat model](THREAT_MODEL.en.md) for retention, boundaries and gaps. No new capability is claimed from unmerged PRs.
+
+- Microphone PCM is transient; this baseline has no raw-audio save or upload feature. Derived spectrum history is bounded in RAM. The system microphone indicator, permission and UI are not proof that other devices cannot record sound.
+- The PIN gate protects entry to the UI; the active journal uses a separate Keystore AES key and is not PIN-bound. UI locking reduces incidental disclosure but does not guarantee deletion of all in-memory data. Legacy plaintext migration and PIN-vault migration are different operations.
+- OpenCellID receives the API key, MCC/MNC, TAC/LAC, cell ID and RAT in an HTTPS request after explicit action; the server also sees the network request/IP. Sentinel does not intentionally send GPS coordinates or audio. Input clearing is not guaranteed String/OS memory erasure. The process cache currently has no verified TTL or hard bound in dev; see unmerged #6. Provider retention is outside Sentinel's control. Do not equate no automatic transfer with no external transfer.
+- The journal retains up to 1,000 events and 2 MiB serialized data; no user-configurable retention/export/delete workflow is confirmed at this baseline. Current event call sites use diagnostic summaries; generic string inputs are not a type-level guarantee against future sensitive fields.
+- Source manifest has allowBackup=false and vault uses noBackupFilesDir. Some OEM device-to-device transfers may not honor the same exclusions as cloud backup. Verify merged manifest, backup/restore and D2D; no universal backup/erase guarantee.
+- Audio masking, new FGS modes, VPN, maps, guest/duress and external emergency contact flows are planned, not current data processing. Update permissions, data inventory and notices before shipping any of them.
+
+This is technical product documentation, not legal certification or a completed store Data Safety declaration. [Security acceptance](SECURITY_ACCEPTANCE.en.md) describes the remaining checks.

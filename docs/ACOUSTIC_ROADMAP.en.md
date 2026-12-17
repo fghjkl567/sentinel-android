@@ -47,7 +47,7 @@ References: PilferShush separates passive capture and NUHF playback (F-Droid des
 | ID | Priority | Change | Task | Acceptance / boundary |
 |---|---|---|---|---|
 | M01 | P0 | [MODIFIED] | Integration and internal APK | Compare PRs #5/#6 against dev; verify artifacts and regressions without merging main. |
-| M02 | P0 | [ADDED] | Threat model and contracts | No-root boundaries, ADR, states and evidence sources. |
+| M02 | P0 | [ADDED] | Threat model and contracts | No-root boundaries, ADR, states and evidence sources.; [threat model](THREAT_MODEL.en.md) |
 | M03 | P0 | [MODIFIED] | Android matrix and target SDK | RC API35/36 startup gate unresolved; see [M03/M37 evidence](RELEASE_ACCEPTANCE.en.md#m03m37-modified-rc-qa-evidence--2026-12-18). Verify applicable API 23/29/31/33/34/35/36; SDK 36 separately. |
 | M04 | P0 | [ADDED] | ProtectionController | Single session owner, serialized transitions; race tests. |
 | M05 | P0 | [MODIFIED] | Permissions and visibility | Denial/revocation, notifications, Mic access, system indicator; no bypass. |
@@ -83,7 +83,7 @@ References: PilferShush separates passive capture and NUHF playback (F-Droid des
 | M35 | P2 | [MODIFIED] | Maps | Google/Yandex/OSM, provider-neutral, licensing and cache limits. |
 | M36 | P2 | [MODIFIED] | Incident Reports | User reports, sources and limitations, safe export. |
 | M37 | P0 | [MODIFIED] | Device Lab | Physical devices, calls, routes, screen, battery and API 23–36. |
-| M38 | P0 | [ADDED] | Security Regression | IPC, permissions, backup, dependency audit, negative tests; map applicable OWASP MASVS controls to MASTG test evidence. |
+| M38 | P0 | [ADDED] | Security Regression | IPC, permissions, backup, dependency audit, negative tests; map applicable OWASP MASVS controls to MASTG test evidence.; [security acceptance](SECURITY_ACCEPTANCE.en.md) |
 | M39 | P0 | [MODIFIED] | Release Hardening | Signing, SHA-256, SBOM, R8 with regression, CI secrets. |
 | M40 | P0 | [MODIFIED] | Release Candidate | Verified matrix, changelog, privacy; manual approval. |
 

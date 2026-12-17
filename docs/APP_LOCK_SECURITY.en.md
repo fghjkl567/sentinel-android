@@ -6,7 +6,7 @@
 - Auto-lock can be enabled or disabled without deleting the configured PIN.
 - Supported background grace periods: immediate, 1, 5, 15, 30 and 60 minutes.
 - The app records when it enters the background and checks elapsed time when it returns. A cold process start also checks the persisted timestamp.
-- Manual lock always requests the configured PIN, even when automatic locking is disabled.
+- Manual lock is intended to require the configured PIN independently of automatic locking. Persistence across recreation/process death is not fixed in dev ef59ab6; existing #4/#5 address that scope. See SEC-02 in the [threat model](THREAT_MODEL.en.md).
 - Microphone cancellation on background is independently configurable. If disabled, Sentinel does not cancel its capture coroutine, but Android may restrict microphone access while backgrounded. Reliable continuous capture requires a foreground service and persistent notification.
 
 ## Secret lifetime and memory limits
@@ -33,3 +33,7 @@ Compose text inputs expose immutable `String` values. They cannot be reliably ov
 The PIN gate is **not yet cryptographically bound to vault access**. Unlocking the UI does not derive or unlock the vault key. The UI now loads journal entries only after unlock and clears them from UI state when locked; this reduces incidental exposure but is not a cryptographic boundary. The vault remains accessible to the running Sentinel process, and its key does not require the PIN.
 
 `destroy()` first deletes the vault key from Android Keystore and then deletes the app-owned ciphertext file. This is key revocation plus best-effort file deletion, not a promise of physical flash overwrite. Duress Mode is not implemented.
+
+## Evidence boundary (2026-12-18)
+
+The standalone authenticated migration coordinator exists, including persistent intent and v3 MAC; EventLogger remains on the independent AES key. Do not create a second coordinator. The [M26 contract](VAULT_EVENT_CONTRACT.en.md) controls integration, migration/recovery ordering and key revocation. Current lock cleanup and clock handling risks are tracked as SEC-03/04; review before claiming durable session protection.

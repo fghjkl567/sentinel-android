@@ -12,7 +12,7 @@ Sentinel helps users inspect selected privacy and device signals on Android: mic
 
 ## Current capabilities
 
-- **Device Capability Profile:** local snapshot of Android version, hardware features, permission state, Android Keystore availability, and audio input rates that can be opened. This is not microphone calibration.
+- **Device Capability Profile:** local snapshot of Android version, hardware features, permission state, Android Keystore availability, and candidate audio input rates reported by getMinBufferSize (not a stream-open test). This is not microphone calibration.
 
 - **Acoustic diagnostics:** user-started microphone measurements, RMS level and FFT spectrum. Audio is processed in memory and raw recordings are not persisted by default.
 - **Cellular diagnostics:** user-triggered snapshots of serving/neighbor cell metadata exposed by Android, with conservative anomaly indicators.
@@ -47,3 +47,5 @@ CI builds a debug APK and runs JVM unit tests and Android Lint. A debug artifact
 Start with the [English documentation index](docs/README.en.md) or [Russian documentation index](docs/README.md). Core documents are maintained in both languages.
 
 Sentinel is early-stage software. The local event journal is encrypted with AES-256-GCM using an Android Keystore key. The PIN is not yet cryptographically bound to vault access. Duress PIN, extended network diagnostics, broad device validation, and the first signed production release are not complete.
+
+For the current privacy boundaries and planned vs implemented status, see [Privacy](docs/PRIVACY.en.md), [Threat model](docs/THREAT_MODEL.en.md) and [Roadmap](docs/ACOUSTIC_ROADMAP.en.md). No guarantee of preventing an external recording.

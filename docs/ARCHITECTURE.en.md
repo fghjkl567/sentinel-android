@@ -6,6 +6,8 @@ Sentinel is a native Kotlin and Jetpack Compose Android app. The UI coordinates 
 
 ## Components
 
+Status boundary (dev ef59ab6): existing Kotlin diagnostics/PIN/journal are current; diagram/rows for AudioMaskingEngine, WirelessPrivacyController and MapPresentation describe proposed architecture. See [threat model](THREAT_MODEL.en.md) and [implementation evidence](RELEASE_ACCEPTANCE.en.md). No FGS, VPN, map provider or Duress implementation is asserted here.
+
 | Component | Responsibility | Boundary |
 |---|---|---|
 | `MainActivity` | Compose UI, permissions and lifecycle orchestration | No expensive data processing |
@@ -20,7 +22,7 @@ Sentinel is a native Kotlin and Jetpack Compose Android app. The UI coordinates 
 | `OpenCellIdLookup` | Explicit external database lookup | No request without user action; API key is not persisted |
 | `PrivacyInspector` | Inspects Sentinel's own declared permissions | Does not inventory all installed apps |
 | `AppLockStore` | PIN verifier, retry delays and lock preferences | PIN is not cryptographically bound to vault access |
-| `DeviceCapabilityProfile` | Local OS, hardware, permission, audio-stream and Keystore snapshot | No microphone calibration or network transfer |
+| `DeviceCapabilityProfile` | Local OS, hardware, permission, candidate input rates (getMinBufferSize) and Keystore snapshot | No microphone calibration or network transfer |
 | `EventLogger` | Bounded local event journal and verified legacy-log migration | Must not receive audio, PINs, API keys, cell identifiers or precise location |
 | `EncryptedVaultStore` | AES-256-GCM with Android Keystore key and atomic writes | Encrypts journal at rest; no guarantee of physical flash erasure |
 
@@ -34,7 +36,7 @@ Sentinel is a native Kotlin and Jetpack Compose Android app. The UI coordinates 
 
 The accepted sample rate does not prove the microphone's physical frequency response or ultrasonic sensitivity.
 
-### Acoustic masking
+### Acoustic masking (planned)
 
 1. The user explicitly starts generated noise, a selected track or a mix.
 2. `AudioMaskingEngine` plays locally generated audio and/or a user-selected file.
@@ -43,7 +45,7 @@ The accepted sample rate does not prove the microphone's physical frequency resp
 
 Audio masking cannot guarantee protection against an external microphone, directional microphone or a device recording locally. Output levels must account for hearing safety. Masking does not use `AudioRecord` and does not persist microphone audio.
 
-### Wireless interfaces and privacy modes
+### Wireless interfaces and privacy modes (planned)
 
 Sentinel displays the available state of airplane mode, Wi-Fi, Bluetooth, mobile network and system location. For protected settings, it opens Android system panels and explains the next user action. A Sentinel profile is a workflow/checklist, not a promise of privileged Android control.
 
@@ -60,7 +62,7 @@ Observation does not identify the signal source: peaks may come from electronics
 
 Map and acoustic views support a concise overview and an optional detailed technical panel. The user can select System / Light / Dark appearance; the choice is stored locally. Theme changes must not make status meanings depend on color alone.
 
-### Maps and observation layers
+### Maps and observation layers (planned)
 
 The user selects a map provider: Google Maps, Yandex Maps or OpenStreetMap. Sentinel's internal overlay remains provider-neutral and displays only user-authorized data: current position when requested, observed cellular cells, user annotations and uncertainty areas. The source and age of each observation must remain visible.
 
@@ -68,7 +70,7 @@ Commercial map keys must not be committed to the repository or treated as secret
 
 Map rendering is separate from location acquisition. Background location tracking is off by default.
 
-### Triangulation and location sources
+### Triangulation and location sources (planned)
 
 The analyzer may correlate timestamps and available estimates from GNSS, Wi-Fi and cellular cells. It must show data provenance, observation age, accuracy/radius (when available) and confidence. It must not present an estimated position as exact or treat a missing source as proof of an attack. External geolocation lookup requires separate explicit consent.
 
@@ -88,11 +90,11 @@ Show the actually negotiated cipher only when an explicit value is supplied by a
 
 UMTS, LTE and 5G use different security mechanisms and must not be labelled as A5. Sentinel does not intercept radio traffic, collect other subscribers' identifiers, force network downgrades or perform active network attacks. Risk indicators remain explainable heuristics, not proof of an IMSI catcher.
 
-### Emergency protection and restricted access
+### Emergency protection and restricted access (planned)
 
 The access model distinguishes ordinary lock, primary PIN, guest PIN and Duress PIN. If implemented, the guest PIN opens a restricted projection of explicitly allowlisted data; it must not create a full duplicate vault. Emergency Lock only ends the session and clears sensitive UI state without destroying keys.
 
-Duress PIN is a separate irreversible flow. After confirmed activation, the app must first revoke/destroy the key protecting the vault DEK, verify that decryption is no longer possible, and only then perform best-effort ciphertext and temporary-file cleanup. PIN-bound protection uses a random DEK wrapped by a PIN-derived key (KDF) and additionally protected by an Android Keystore-held secret; a short PIN is never used directly as an AES key. Migration from the current format must be crash-safe: the old key must remain available until the new format is written and verified. Migration is a transaction with explicit recovery state: (1) generate a random 256-bit DEK; (2) encrypt the new vault to a temporary AES-256-GCM file and read it back for verification; (3) wrap the DEK with a key derived using versioned PBKDF2-HMAC-SHA-256 parameters and a fresh salt, then apply HMAC using a separate non-exportable Android Keystore key; (4) verify DEK unwrapping and read the new vault; (5) atomically switch the manifest to the new format; (6) only after a second verification of the active format delete the old Keystore key and ciphertext. Before the atomic switch, the old format remains authoritative and incomplete temporary files may be discarded during recovery. After the switch, authentication failure must not silently fall back to the old format; report corruption and preserve old artifacts for controlled recovery.
+Duress PIN is a separate irreversible flow. After confirmed activation, the app must first revoke/destroy the key protecting the vault DEK, verify that decryption is no longer possible, and only then perform best-effort ciphertext and temporary-file cleanup. PIN-bound protection uses a random DEK wrapped by a PIN-derived key (KDF) and additionally protected by an Android Keystore-held secret; a short PIN is never used directly as an AES key. Migration from the current format must be crash-safe: the old key must remain available until the new format is written and verified. Migration is a transaction with explicit recovery state: (1) generate a random 256-bit DEK; (2) encrypt the new vault to a temporary AES-256-GCM file and read it back for verification; (3) wrap the DEK with a key derived using versioned PBKDF2-HMAC-SHA-256 parameters and a fresh salt, then apply HMAC using a separate non-exportable Android Keystore key; (4) verify DEK unwrapping and read the new vault; (5) atomically switch the manifest to the new format; (6) only after a second verification of the active format delete the old Keystore key and ciphertext. Before the durable intent, legacy is authoritative. Once migration intent exists, MIGRATION_PENDING permits explicit recovery/resume only, not ordinary legacy access or deletion of the sole decryptable copy. Follow the [M26 contract](VAULT_EVENT_CONTRACT.en.md) and coordinator's authenticated manifest v3. After the switch, authentication failure must not silently fall back to the old format; report corruption and preserve old artifacts for controlled recovery.
 
 Emergency-contact notification is opt-in only. Recipients and message are configured in advance; delivery state and offline failure must be handled explicitly. Delivery, stealth or operation after device shutdown cannot be guaranteed. Sentinel does not promise to wipe Android, other apps' data or physically overwrite NAND flash.
 
@@ -110,7 +112,7 @@ Storage limits apply across every subsystem, not only the vault:
 
 `EventLogger` stores bounded event history in `EncryptedVaultStore`. The vault uses AES-256-GCM and a non-exportable Android Keystore key. Legacy plaintext data is deleted only after the encrypted copy has been written and read back successfully. The journal stores event summaries, not raw audio or full cell observations.
 
-The PIN gate and vault key are currently separate. Unlocking the UI does not derive or unlock the vault key. PIN-bound key wrapping, guest PIN and Duress Mode are not implemented.
+The PIN gate and live journal vault key are currently separate. Unlocking UI does not derive or unlock that key. Standalone PIN-wrapped DEK, PinEncryptedVaultStore and VaultMigrationCoordinator primitives exist, but EventLogger is not integrated; guest PIN and Duress remain unimplemented.
 
 ## Platform baseline
 

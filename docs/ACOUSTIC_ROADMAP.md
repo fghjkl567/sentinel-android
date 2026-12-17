@@ -47,7 +47,7 @@
 | ID | Приоритет | Изменение | Задача | Критерий/граница |
 |---|---|---|---|---|
 | M01 | P0 | [MODIFIED] | Сверка интеграции и закрытого APK | PR #5/#6, сравнение с dev; проверить артефакты и регрессию без merge main. |
-| M02 | P0 | [ADDED] | Модель угроз и контракты | Границы no-root, ADR, состояния и источники доказательств. |
+| M02 | P0 | [ADDED] | Модель угроз и контракты | Границы no-root, ADR, состояния и источники доказательств.; [модель угроз](THREAT_MODEL.md) |
 | M03 | P0 | [MODIFIED] | Матрица Android и target SDK | RC API35/36 startup gate не пройден; см. [доказательства M03/M37](RELEASE_ACCEPTANCE.md#m03m37-modified-доказательства-rc-qa--2026-12-18). Проверить API 23/29/31/33/34/35/36; SDK 36 отдельно. |
 | M04 | P0 | [ADDED] | ProtectionController | Один владелец сессии, сериализация переходов; тесты гонок. |
 | M05 | P0 | [MODIFIED] | Разрешения и видимость | Отказ/отзыв, уведомления, Mic access, системный индикатор; без обхода. |
@@ -83,7 +83,7 @@
 | M35 | P2 | [MODIFIED] | Maps | Google/Yandex/OSM, provider-neutral, лицензии и лимиты кеша. |
 | M36 | P2 | [MODIFIED] | Incident Reports | Пользовательские отчёты, источники и ограничения, безопасный экспорт. |
 | M37 | P0 | [MODIFIED] | Device Lab | Физические устройства, звонки, маршруты, экран, батарея и API 23–36. |
-| M38 | P0 | [ADDED] | Security Regression | IPC, permissions, backup, dependency audit, негативные тесты; сопоставить применимые контроли OWASP MASVS с тестами MASTG. |
+| M38 | P0 | [ADDED] | Security Regression | IPC, permissions, backup, dependency audit, негативные тесты; сопоставить применимые контроли OWASP MASVS с тестами MASTG.; [приёмка безопасности](SECURITY_ACCEPTANCE.md) |
 | M39 | P0 | [MODIFIED] | Release Hardening | Подпись, SHA-256, SBOM, R8 с регрессией, CI secrets. |
 | M40 | P0 | [MODIFIED] | Release Candidate | Подтверждённая матрица, changelog, privacy; ручное утверждение. |
 
