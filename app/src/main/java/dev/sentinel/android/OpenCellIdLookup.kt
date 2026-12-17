@@ -91,9 +91,9 @@ object OpenCellIdLookup {
                 val result = Result(
                     latitude = latitude,
                     longitude = longitude,
-                    rangeMeters = json.optInt("range").takeIf { json.has("range") && it >= 0 },
-                    samples = json.optInt("samples").takeIf { json.has("samples") },
-                    radio = json.optString("radio").takeIf { it.isNotBlank() },
+                    rangeMeters = nonNegativeInt(json, "range"),
+                    samples = nonNegativeInt(json, "samples"),
+                    radio = (json.opt("radio") as? String)?.takeIf { it.isNotBlank() },
                     message = UiText.get(context, "Оценка из краудсорсинговой базы OpenCellID. Это не точные координаты антенны и не доказательство подмены соты.", "Estimate from the crowdsourced OpenCellID database. These are not precise antenna coordinates and do not prove cell spoofing."),
                     fromCache = false
                 )
@@ -107,6 +107,10 @@ object OpenCellIdLookup {
                 connection?.disconnect()
             }
         }
+
+    // optInt silently turns malformed optional values into apparently measured zeroes.
+    internal fun nonNegativeInt(json: JSONObject, field: String): Int? =
+        json.opt(field)?.toString()?.toIntOrNull()?.takeIf { it >= 0 }
 
     private fun unavailable(message: String) = Result(
         latitude = null,
