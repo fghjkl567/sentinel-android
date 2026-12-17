@@ -143,7 +143,7 @@ class EventLogger(context: Context) {
                 output.write(MAGIC)
                 output.writeInt(SCHEMA_VERSION)
                 output.writeInt(events.size)
-                events.forEach { event ->
+                for (event in events) {
                     output.writeLong(event.timestampMs)
                     writeString(output, event.category, MAX_CATEGORY_BYTES)
                     writeString(output, event.message, MAX_MESSAGE_BYTES)

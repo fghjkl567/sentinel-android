@@ -452,7 +452,7 @@ private fun SentinelApp() {
                                     "GSM reference: A5/0 — no ciphering; A5/1 and A5/2 — obsolete and weak; A5/3 (KASUMI) and A5/4 — ciphering variants. This is reference information, not a live measurement."),
                                 style = MaterialTheme.typography.bodySmall
                             )
-                            cellFindings.forEach { finding ->
+                            for (finding in cellFindings) {
                                 val severity = when (finding.severity) {
                                     CellularRiskAnalyzer.Severity.INFO -> UiText.get(context, "Информация", "Info")
                                     CellularRiskAnalyzer.Severity.LOW -> UiText.get(context, "Низкий", "Low")
@@ -545,7 +545,7 @@ private fun SentinelApp() {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(UiText.get(context, "Проверка приватности", "Privacy inspector"), style = MaterialTheme.typography.titleMedium)
                             Text(UiText.get(context, "Разрешения самого Sentinel"), style = MaterialTheme.typography.labelLarge)
-                            PrivacyInspector.snapshot(context).forEach { entry ->
+                            for (entry in PrivacyInspector.snapshot(context)) {
                                 val state = when {
                                     !entry.requested -> UiText.get(context, "Не запрашивается")
                                     entry.granted -> UiText.get(context, "Разрешено")
@@ -577,7 +577,7 @@ private fun SentinelApp() {
                             if (journalEvents.isEmpty()) {
                                 Text(UiText.get(context, "Пока нет записей."), style = MaterialTheme.typography.bodySmall)
                             } else {
-                                journalEvents.takeLast(20).asReversed().forEach { event ->
+                                for (event in journalEvents.takeLast(20).asReversed()) {
                                     val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
                                         .format(java.util.Date(event.timestampMs))
                                     Text("$time · ${event.category}", style = MaterialTheme.typography.labelLarge)
