@@ -108,3 +108,7 @@
 ## [ADDED] Контракт реализации M04–M09
 
 [Контракт акустической сессии](AUDIO_SESSION_CONTRACT.md) — анализ существующего кода e5bbb19, ARCH-01–06, переходы, приоритеты PIN и Stop, критерии A01–A10. CI [50152075582](https://github.com/fghjkl567/sentinel-android/actions/runs/50152075582) для fff45a5: build/vault-instrumented PASS; audio-api23/internal-smoke SKIPPED. PR #7 mergeable/clean на проверенной базе. P2 d4b0107 — отдельная работа по Gradle Wrapper, CI и подписи; пересечение DEVELOPMENT RU/EN согласовать, не дублировать.
+
+## [ADDED] Контракт DSP M11–M16
+
+[Контракт DSP и ультразвукового наблюдения](DSP_CONTRACT.md) — исходники e5bbb19, DSP-01–05, нормализация, покрытие/калибровка, ограниченные ресурсы и D01–D12. CI [50154120757](https://github.com/fghjkl567/sentinel-android/actions/runs/50154120757) для предыдущего head 3c6805a: build/vault-instrumented PASS; audio-api23/internal-smoke SKIPPED. Реализация и аппаратная проверка не выполнены. P2 и ci/optimize-android-pipeline остаются отдельными работами.

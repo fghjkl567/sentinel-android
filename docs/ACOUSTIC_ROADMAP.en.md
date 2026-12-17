@@ -108,3 +108,7 @@ At start read actual HEAD/SHA, Roadmap, Architecture, Privacy, tests and open PR
 ## [ADDED] M04–M09 implementation contract
 
 [Acoustic session contract](AUDIO_SESSION_CONTRACT.en.md) — source review at e5bbb19, ARCH-01–06, transitions, PIN/Stop priorities, A01–A10 acceptance. CI [50152075582](https://github.com/fghjkl567/sentinel-android/actions/runs/50152075582) for fff45a5: build/vault-instrumented PASS; audio-api23/internal-smoke SKIPPED. PR #7 mergeable/clean at checked base. P2 d4b0107 is separate Gradle Wrapper/CI/signing work; reconcile DEVELOPMENT RU/EN overlap, do not duplicate.
+
+## [ADDED] M11–M16 DSP contract
+
+[DSP and ultrasonic observation contract](DSP_CONTRACT.en.md) — e5bbb19 source review, DSP-01–05, normalization, coverage/calibration, bounded resources and D01–D12. CI [50154120757](https://github.com/fghjkl567/sentinel-android/actions/runs/50154120757) for prior head 3c6805a: build/vault-instrumented PASS; audio-api23/internal-smoke SKIPPED. Implementation and hardware validation not performed. P2 and ci/optimize-android-pipeline remain separate work.
