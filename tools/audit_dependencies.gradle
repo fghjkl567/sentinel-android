@@ -33,3 +33,18 @@ allprojects {
         }
     }
 }
+
+// Run on JDK 17 in a fresh JVM so the protobuf guard applies from the first class load.
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    root.tasks.register('checkTinkProto', Exec) {
+        doFirst {
+            def libs = root.buildscript.configurations.classpath.files.findAll {
+                it.name.startsWith('tink-') || it.name.startsWith('protobuf-java-')
+            }
+            commandLine "${System.getProperty('java.home')}/bin/java",
+                '-Dcom.google.protobuf.error_on_unsafe_pre22_gencode=true',
+                '-cp', libs.join(File.pathSeparator), root.file('tools/CheckTinkProto.java')
+        }
+    }
+}
