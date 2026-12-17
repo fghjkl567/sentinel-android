@@ -21,7 +21,7 @@ object OpenCellIdLookup {
         val fromCache: Boolean
     )
 
-    private val cache = mutableMapOf<String, Result>()
+    private val cache = OpenCellIdLimits.newCache<String, Result>()
     private var lastRequestAtMs = 0L
 
     suspend fun lookup(context: Context, apiKey: String, cell: CellularDiagnostics.CellObservation): Result =
@@ -69,12 +69,11 @@ object OpenCellIdLookup {
                 connection.requestMethod = "GET"
 
                 val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (status !in 200..299) {
                     return@withContext unavailable(UiText.get(context, "OpenCellID вернул HTTP $status.", "OpenCellID returned HTTP $status."))
                 }
 
+                val body = connection.inputStream.use { OpenCellIdLimits.readUtf8(it) }
                 val json = runCatching { JSONObject(body) }.getOrNull()
                     ?: return@withContext unavailable(UiText.get(context, "OpenCellID вернул ответ в неизвестном формате.", "OpenCellID returned an unrecognized response format."))
                 if (!json.has("lat") || !json.has("lon")) {
