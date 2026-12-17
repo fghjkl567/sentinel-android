@@ -22,7 +22,7 @@ An unfamiliar high-pitched sound? Curious what your microphone hears? Explore so
 **Now:** live signal analysis without saving raw audio recordings.
 
 </td></tr>
-<tr><td><img src="docs/assets/readme/cellular.svg" alt="Phone and illustrative cellular towers" width="100%"></td><td>
+<tr><td>
 
 ### Understand your network
 
@@ -30,7 +30,7 @@ As you move through the city, your phone connects to different cells. See the av
 
 **Now:** local cell snapshots, change indicators and optional external OpenCellID lookup.
 
-</td></tr>
+</td><td><img src="docs/assets/readme/cellular.svg" alt="Phone and illustrative cellular towers" width="100%"></td></tr>
 <tr><td><img src="docs/assets/readme/privacy.svg" alt="A desk with a phone, permission controls and a separate encrypted journal" width="100%"></td><td>
 
 ### Manage your privacy
@@ -52,11 +52,21 @@ See which permissions Sentinel has, review Android privacy settings and optional
 
 ## What comes next
 
-The project aims to expand acoustic diagnostics into privacy controls: verifiable sound masking, high-frequency signal observation, stronger local data protection and extended network checks.
+**From observation to privacy controls.**
 
-These are **development goals, not finished features**. Sentinel does not currently block other microphones or guarantee prevention of recording or detection of surveillance. Phone capabilities depend on hardware and Android.
+<p align="center"><img src="docs/assets/readme/acoustic-journey.svg" alt="Sound observation today and a separate, planned laboratory evaluation of privacy controls" width="100%"></p>
+
+| Available in the current development line | In development / planned |
+|---|---|
+| See the sound received by your own microphone. | Observe high-frequency signals within the device's measured capabilities. |
+| Inspect available cellular data and Sentinel's permissions. | Evaluate sound masking for personal privacy using controlled tests. |
+| Keep a brief encrypted local event journal. | Bind journal access to the user's PIN and expand privacy controls. |
+
+A private conversation is the goal; a verified result is the standard. Sentinel cannot guarantee that nobody is recording, identify a hidden recorder from a sound peak, or replace a physical acoustic safe. Planned controls will be labeled as such until tested on actual devices.
 
 Inspired by [Skewy](https://skewyapp.github.io/), Sentinel is a separate project with its own architecture and visual identity.
+
+[Development roadmap](docs/ROADMAP.en.md) · [Acoustic design and test gates](docs/ACOUSTIC_ROADMAP.en.md)
 
 ## How to try it
 
@@ -77,6 +87,19 @@ Closed testing only; no stable public release yet. Android 6.0 is the minimum in
 **Can the app tell me whether I am being monitored?** No. Sound peaks and unusual network parameters have many possible explanations. Sentinel is not a hardware jammer or a guarantee of confidentiality.
 
 [Privacy and data](docs/PRIVACY.en.md) · [PIN limitations](docs/APP_LOCK_SECURITY.en.md)
+
+<details>
+<summary><strong>Research and inspiration</strong></summary>
+
+- [Skewy](https://github.com/skewyapp/skewyapp) — a focused explanation of acoustic privacy, live observations and limitations.
+- [PilferShush](https://www.cityfreqs.com.au/pilfer.php) — experimental microphone privacy work and high-frequency audio background.
+- [UltraSound Detector](https://play.google.com/store/apps/details?id=com.microcadsystems.serge.ultrasounddetector) — frequency visualization and hardware-dependent detection.
+- [Micro Guard](https://www.protectstar.com/en/products/micro-guard) — benefit-first presentation of microphone controls.
+- [Larets-4 acoustic safe](https://detektor.ru/prod/self/protect/larec-4/) and [GLUSHILKI catalog](https://glushilki.ru.com/category/podaviteli-diktofonov/) — physical-device context and the importance of separating observation from physical protection.
+
+These sources are references for product positioning and research, not endorsements, independent validation of vendor claims, or statements of equivalent Sentinel functionality. No third-party artwork or source code is reproduced here.
+
+</details>
 
 <details>
 <summary><strong>For developers and testers</strong></summary>
