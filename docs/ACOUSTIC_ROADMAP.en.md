@@ -48,7 +48,7 @@ References: PilferShush separates passive capture and NUHF playback (F-Droid des
 |---|---|---|---|---|
 | M01 | P0 | [MODIFIED] | Integration and internal APK | Compare PRs #5/#6 against dev; verify artifacts and regressions without merging main. |
 | M02 | P0 | [ADDED] | Threat model and contracts | No-root boundaries, ADR, states and evidence sources. |
-| M03 | P0 | [MODIFIED] | Android matrix and target SDK | Investigate api36-wide; verify API 23/29/31/33/34/35/36; SDK 36 in a separate PR. |
+| M03 | P0 | [MODIFIED] | Android matrix and target SDK | RC API35/36 startup gate unresolved; see [M03/M37 evidence](RELEASE_ACCEPTANCE.en.md#m03m37-modified-rc-qa-evidence--2026-12-18). Verify applicable API 23/29/31/33/34/35/36; SDK 36 separately. |
 | M04 | P0 | [ADDED] | ProtectionController | Single session owner, serialized transitions; race tests. |
 | M05 | P0 | [MODIFIED] | Permissions and visibility | Denial/revocation, notifications, Mic access, system indicator; no bypass. |
 | M06 | P0 | [MODIFIED] | AudioCaptureEngine | Extend AudioDiagnostics/PcmFrameBuffer; partial reads, cancellation and release. |
