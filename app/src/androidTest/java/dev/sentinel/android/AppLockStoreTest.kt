@@ -109,4 +109,20 @@ class AppLockStoreTest {
             store.verify("000000".toCharArray())
         )
     }
+
+    @Test
+    fun manualLockSurvivesRecreationWithAutoLockDisabled() {
+        assertTrue(store.configure("123456".toCharArray()))
+        store.setAutoLockEnabled(false)
+        // Simulate the durable latch written when the user explicitly locks.
+        context.getSharedPreferences("sentinel_lock", Context.MODE_PRIVATE)
+            .edit().putBoolean("manual_locked", true).commit()
+
+        val recreated = AppLockStore(context)
+        assertTrue(recreated.shouldLockOnLaunch)
+        assertEquals(AppLockStore.VerifyResult.Invalid, recreated.verify("000000".toCharArray()))
+        assertTrue(AppLockStore(context).shouldLockOnLaunch)
+        assertEquals(AppLockStore.VerifyResult.Success, recreated.verify("123456".toCharArray()))
+        assertFalse(AppLockStore(context).shouldLockOnLaunch)
+    }
 }
