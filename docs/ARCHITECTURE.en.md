@@ -10,10 +10,10 @@ Sentinel is a native Kotlin and Jetpack Compose Android app. The UI coordinates 
 |---|---|---|
 | `MainActivity` | Compose UI, permissions and lifecycle orchestration | No expensive data processing |
 | `AudioDiagnostics` | Starts/stops `AudioRecord`, receives PCM | Raw audio is not persisted by default |
-| `AudioMaskingEngine` | Locally plays generated noise and user-selected tracks | Separate playback path; does not capture microphone audio or guarantee protection from every recording method |
-| `WirelessPrivacyController` | Reads radio-interface state and opens system panels | A regular app cannot freely change protected system settings |
-| `LocationFusionAnalyzer` | Correlates available GNSS, Wi-Fi and cellular observations | Estimates sources and uncertainty; does not guarantee surveillance detection |
-| `MapPresentation` | Renders the map and observation layers through the selected provider | Does not collect location itself; providers have different APIs, licenses and key requirements |
+| `AudioMaskingEngine` | [planned] Locally plays generated noise and user-selected tracks | Separate playback path; does not capture microphone audio or guarantee protection from every recording method |
+| `WirelessPrivacyController` | [planned] Reads radio-interface state and opens system panels | A regular app cannot freely change protected system settings |
+| `LocationFusionAnalyzer` | [planned] Correlates available GNSS, Wi-Fi and cellular observations | Estimates sources and uncertainty; does not guarantee surveillance detection |
+| `MapPresentation` | [planned] Renders the map and observation layers through the selected provider | Does not collect location itself; providers have different APIs, licenses and key requirements |
 | `SpectrumAnalyzer` | FFT and frequency bands | Does not calibrate the microphone or prove ultrasonic sensitivity |
 | `CellularDiagnostics` | Reads cell fields exposed by Android | Availability depends on API, OEM, modem and carrier |
 | `CellularRiskAnalyzer` | Explainable anomaly heuristics | Not a forensic conclusion |
@@ -34,7 +34,7 @@ Sentinel is a native Kotlin and Jetpack Compose Android app. The UI coordinates 
 
 The accepted sample rate does not prove the microphone's physical frequency response or ultrasonic sensitivity.
 
-### Acoustic masking
+### Acoustic masking (planned)
 
 1. The user explicitly starts generated noise, a selected track or a mix.
 2. `AudioMaskingEngine` plays locally generated audio and/or a user-selected file.
@@ -43,7 +43,7 @@ The accepted sample rate does not prove the microphone's physical frequency resp
 
 Audio masking cannot guarantee protection against an external microphone, directional microphone or a device recording locally. Output levels must account for hearing safety. Masking does not use `AudioRecord` and does not persist microphone audio.
 
-### Wireless interfaces and privacy modes
+### Wireless interfaces and privacy modes (planned)
 
 Sentinel displays the available state of airplane mode, Wi-Fi, Bluetooth, mobile network and system location. For protected settings, it opens Android system panels and explains the next user action. A Sentinel profile is a workflow/checklist, not a promise of privileged Android control.
 
@@ -52,7 +52,7 @@ A regular app must not attempt to change protected airplane-mode settings or for
 
 ### Acoustic observation
 
-`AudioDiagnostics` provides a dedicated observation mode: live level meter, rolling spectrum and spectrogram, peak/event markers and an adjustable threshold. This takes inspiration from Skewy's live-graph approach without copying its interface or claims. The 17.8–20 kHz band is shown only when the phone's actual sample rate and input path support it (Nyquist limit, microphone, filters and OEM processing). A high advertised sample rate alone does not prove ultrasonic microphone sensitivity.
+The live display shows the level, FFT bands and up to 48 recent spectra. Adjustable thresholds and peak markers are outside this branch. See [the roadmap](ROADMAP.en.md).
 
 Observation does not identify the signal source: peaks may come from electronics, interference or microphone artifacts. Sentinel does not save raw audio by default; local history may contain metadata and spectrograms without PCM. Observation is separate from masking playback.
 
@@ -60,7 +60,7 @@ Observation does not identify the signal source: peaks may come from electronics
 
 Map and acoustic views support a concise overview and an optional detailed technical panel. The user can select System / Light / Dark appearance; the choice is stored locally. Theme changes must not make status meanings depend on color alone.
 
-### Maps and observation layers
+### Maps and observation layers (planned)
 
 The user selects a map provider: Google Maps, Yandex Maps or OpenStreetMap. Sentinel's internal overlay remains provider-neutral and displays only user-authorized data: current position when requested, observed cellular cells, user annotations and uncertainty areas. The source and age of each observation must remain visible.
 
@@ -68,7 +68,7 @@ Commercial map keys must not be committed to the repository or treated as secret
 
 Map rendering is separate from location acquisition. Background location tracking is off by default.
 
-### Triangulation and location sources
+### Triangulation and location sources (planned)
 
 The analyzer may correlate timestamps and available estimates from GNSS, Wi-Fi and cellular cells. It must show data provenance, observation age, accuracy/radius (when available) and confidence. It must not present an estimated position as exact or treat a missing source as proof of an attack. External geolocation lookup requires separate explicit consent.
 
@@ -88,7 +88,7 @@ Show the actually negotiated cipher only when an explicit value is supplied by a
 
 UMTS, LTE and 5G use different security mechanisms and must not be labelled as A5. Sentinel does not intercept radio traffic, collect other subscribers' identifiers, force network downgrades or perform active network attacks. Risk indicators remain explainable heuristics, not proof of an IMSI catcher.
 
-### Emergency protection and restricted access
+### Emergency protection and restricted access (planned)
 
 The access model distinguishes ordinary lock, primary PIN, guest PIN and Duress PIN. If implemented, the guest PIN opens a restricted projection of explicitly allowlisted data; it must not create a full duplicate vault. Emergency Lock only ends the session and clears sensitive UI state without destroying keys.
 
@@ -98,9 +98,9 @@ Emergency-contact notification is opt-in only. Recipients and message are config
 
 ### Storage constraints
 
-Storage limits apply across every subsystem, not only the vault:
+Current journal and spectrum limits are listed below. The other limits are design requirements for future features.
 - journals, caches and observation history have hard bounds and cleanup policies;
-- the acoustic waterfall stays in a bounded in-memory ring buffer; persistent snapshots are created only on request;
+- the waterfall keeps up to 48 spectra in memory. There is no snapshot export in this branch.
 - maps and offline assets use quotas and eviction rules;
 - imported media should use Storage Access Framework references where possible instead of copying files into Sentinel;
 - guest access must not duplicate the complete dataset;

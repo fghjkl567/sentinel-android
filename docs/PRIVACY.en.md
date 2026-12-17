@@ -18,7 +18,7 @@ Privacy Inspector checks **Sentinel's own permissions**. It does not scan every 
 
 ## Local capability profile
 
-Device Capability Profile collects Android version, device model, telephony/microphone feature flags, Sentinel's already-granted permissions, safe AudioRecord stream-open probes at several sample rates, and Android Keystore availability. It does not request new permissions, start recording, save audio or make network requests. Opening a stream does not measure microphone frequency response.
+Device Capability Profile collects Android version, device model, telephony/microphone feature flags, Sentinel's already-granted permissions, buffer size estimates from `AudioRecord.getMinBufferSize`, and Android Keystore availability. It does not request new permissions, start recording, save audio or make network requests. The profile neither opens an input stream nor measures microphone frequency response.
 
 ## Data handling
 
