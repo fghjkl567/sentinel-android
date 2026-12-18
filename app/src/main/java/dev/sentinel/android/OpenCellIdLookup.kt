@@ -21,7 +21,7 @@ object OpenCellIdLookup {
         val fromCache: Boolean
     )
 
-    private val cache = mutableMapOf<String, Result>()
+    private val cache = OpenCellIdLimits.newCache<String, Result>()
     private var lastRequestAtMs = 0L
 
     suspend fun lookup(context: Context, apiKey: String, cell: CellularDiagnostics.CellObservation): Result =
@@ -69,12 +69,11 @@ object OpenCellIdLookup {
                 connection.requestMethod = "GET"
 
                 val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (status !in 200..299) {
                     return@withContext unavailable(UiText.get(context, "OpenCellID вернул HTTP $status.", "OpenCellID returned HTTP $status."))
                 }
 
+                val body = connection.inputStream.use { OpenCellIdLimits.readUtf8(it) }
                 val json = runCatching { JSONObject(body) }.getOrNull()
                     ?: return@withContext unavailable(UiText.get(context, "OpenCellID вернул ответ в неизвестном формате.", "OpenCellID returned an unrecognized response format."))
                 if (!json.has("lat") || !json.has("lon")) {
@@ -91,9 +90,9 @@ object OpenCellIdLookup {
                 val result = Result(
                     latitude = latitude,
                     longitude = longitude,
-                    rangeMeters = json.optInt("range").takeIf { json.has("range") && it >= 0 },
-                    samples = json.optInt("samples").takeIf { json.has("samples") },
-                    radio = json.optString("radio").takeIf { it.isNotBlank() },
+                    rangeMeters = nonNegativeInt(json, "range"),
+                    samples = nonNegativeInt(json, "samples"),
+                    radio = (json.opt("radio") as? String)?.takeIf { it.isNotBlank() },
                     message = UiText.get(context, "Оценка из краудсорсинговой базы OpenCellID. Это не точные координаты антенны и не доказательство подмены соты.", "Estimate from the crowdsourced OpenCellID database. These are not precise antenna coordinates and do not prove cell spoofing."),
                     fromCache = false
                 )
@@ -107,6 +106,10 @@ object OpenCellIdLookup {
                 connection?.disconnect()
             }
         }
+
+    // optInt silently turns malformed optional values into apparently measured zeroes.
+    internal fun nonNegativeInt(json: JSONObject, field: String): Int? =
+        json.opt(field)?.toString()?.toIntOrNull()?.takeIf { it >= 0 }
 
     private fun unavailable(message: String) = Result(
         latitude = null,

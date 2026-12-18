@@ -67,6 +67,11 @@ jobs:
           fi
           echo "audio=$audio" >> "$GITHUB_OUTPUT"
 
+      - name: Verify audit documentation and offline dependency scanner tests
+        run: |
+          python3 tools/test_documentation.py
+          python3 tools/test_check_dependencies.py
+
       - name: Build both APKs, run unit tests and lint
         shell: bash
         env:

@@ -75,28 +75,34 @@ object CellularDiagnostics {
         return when (info) {
             is CellInfoLte -> {
                 val cell = info.cellIdentity
-                val codes = legacyOperatorCodes(cell.mcc, cell.mnc)
+                @Suppress("DEPRECATION")
+                val codes = if (Build.VERSION.SDK_INT >= 28) cell.mccString to cell.mncString
+                    else legacyOperatorCodes(cell.mcc, cell.mnc)
                 observation(
                     info, "LTE",
-                    "${codes.first ?: "?"}/${codes.second ?: "?"}, CI=${cell.ci}, TAC=${cell.tac}, PCI=${cell.pci}, EARFCN=${lteEarfcnCompat(cell)}",
+                    "${codes.first ?: "?"}/${codes.second ?: "?"}, CI=${DiagnosticsDisplay.field(cell.ci)}, TAC=${DiagnosticsDisplay.field(cell.tac)}, PCI=${DiagnosticsDisplay.field(cell.pci)}, EARFCN=${lteEarfcnCompat(cell)}",
                     codes.first, codes.second, safeInt(cell.tac), safeInt(cell.ci), "LTE"
                 )
             }
             is CellInfoWcdma -> {
                 val cell = info.cellIdentity
-                val codes = legacyOperatorCodes(cell.mcc, cell.mnc)
+                @Suppress("DEPRECATION")
+                val codes = if (Build.VERSION.SDK_INT >= 28) cell.mccString to cell.mncString
+                    else legacyOperatorCodes(cell.mcc, cell.mnc)
                 observation(
                     info, "WCDMA",
-                    "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${cell.cid}, LAC=${cell.lac}, PSC=${cell.psc}",
+                    "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${DiagnosticsDisplay.field(cell.cid)}, LAC=${DiagnosticsDisplay.field(cell.lac)}, PSC=${DiagnosticsDisplay.field(cell.psc)}",
                     codes.first, codes.second, safeInt(cell.lac), safeInt(cell.cid), "UMTS"
                 )
             }
             is CellInfoGsm -> {
                 val cell = info.cellIdentity
-                val codes = legacyOperatorCodes(cell.mcc, cell.mnc)
+                @Suppress("DEPRECATION")
+                val codes = if (Build.VERSION.SDK_INT >= 28) cell.mccString to cell.mncString
+                    else legacyOperatorCodes(cell.mcc, cell.mnc)
                 observation(
                     info, "GSM",
-                    "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${cell.cid}, LAC=${cell.lac}, ARFCN=${gsmArfcnCompat(cell)}",
+                    "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${DiagnosticsDisplay.field(cell.cid)}, LAC=${DiagnosticsDisplay.field(cell.lac)}, ARFCN=${gsmArfcnCompat(cell)}",
                     codes.first, codes.second, safeInt(cell.lac), safeInt(cell.cid), "GSM"
                 )
             }
@@ -104,7 +110,7 @@ object CellularDiagnostics {
                 val cell = info.cellIdentity
                 observation(
                     info, "CDMA",
-                    "SID=${cell.systemId}, NID=${cell.networkId}, BID=${cell.basestationId}",
+                    "SID=${DiagnosticsDisplay.field(cell.systemId)}, NID=${DiagnosticsDisplay.field(cell.networkId)}, BID=${DiagnosticsDisplay.field(cell.basestationId)}",
                     null, null, safeInt(cell.networkId), safeInt(cell.basestationId), "CDMA"
                 )
             }
@@ -157,21 +163,21 @@ object CellularDiagnostics {
     }
 
     @RequiresApi(24)
-    private fun gsmArfcn(cell: android.telephony.CellIdentityGsm): String = cell.arfcn.toString()
+    private fun gsmArfcn(cell: android.telephony.CellIdentityGsm): String = DiagnosticsDisplay.field(cell.arfcn)
 
     private fun gsmArfcnCompat(cell: android.telephony.CellIdentityGsm): String =
         if (Build.VERSION.SDK_INT >= 24) gsmArfcn(cell) else "N/A (API 23)"
 
     @androidx.annotation.RequiresApi(24)
-    private fun lteEarfcn(cell: android.telephony.CellIdentityLte): String = cell.earfcn.toString()
+    private fun lteEarfcn(cell: android.telephony.CellIdentityLte): String = DiagnosticsDisplay.field(cell.earfcn)
 
     private fun lteEarfcnCompat(cell: android.telephony.CellIdentityLte): String =
         if (Build.VERSION.SDK_INT >= 24) lteEarfcn(cell) else "N/A (API 23)"
 
     @Suppress("DEPRECATION")
     private fun legacyOperatorCodes(mcc: Int, mnc: Int): Pair<String?, String?> =
-        mcc.takeUnless { it == CellInfo.UNAVAILABLE }?.toString() to
-            mnc.takeUnless { it == CellInfo.UNAVAILABLE }?.toString()
+        mcc.takeIf { it in 0..999 }?.toString()?.padStart(3, '0') to
+            mnc.takeIf { it in 0..999 }?.toString()
 
     @Suppress("DEPRECATION")
     private fun timestampNanos(info: CellInfo): Long =
@@ -181,7 +187,7 @@ object CellularDiagnostics {
     private fun timestampNanosApi30(info: CellInfo): Long = info.timestampMillis * 1_000_000L
 
     private fun safeInt(value: Int): Long? =
-        value.takeUnless { it == CellInfo.UNAVAILABLE || it < 0 }?.toLong()
+        value.takeUnless { it == Int.MAX_VALUE || it < 0 }?.toLong()
 
     @RequiresApi(29)
     private fun safeLong(value: Long): Long? =
@@ -193,7 +199,7 @@ object CellularDiagnostics {
         val codes = cell.mccString to cell.mncString
         return observation(
             info, "NR (5G)",
-            "${codes.first ?: "?"}/${codes.second ?: "?"}, NCI=${cell.nci}, TAC=${cell.tac}, PCI=${cell.pci}, NRARFCN=${cell.nrarfcn}",
+            "${codes.first ?: "?"}/${codes.second ?: "?"}, NCI=${DiagnosticsDisplay.field(cell.nci)}, TAC=${DiagnosticsDisplay.field(cell.tac)}, PCI=${DiagnosticsDisplay.field(cell.pci)}, NRARFCN=${DiagnosticsDisplay.field(cell.nrarfcn)}",
             codes.first, codes.second, safeInt(cell.tac), safeLong(cell.nci), "NR"
         )
     }
@@ -204,7 +210,7 @@ object CellularDiagnostics {
         val codes = cell.mccString to cell.mncString
         return observation(
             info, "TD-SCDMA",
-            "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${cell.cid}, LAC=${cell.lac}, CPID=${cell.cpid}, UARFCN=${cell.uarfcn}",
+            "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${DiagnosticsDisplay.field(cell.cid)}, LAC=${DiagnosticsDisplay.field(cell.lac)}, CPID=${DiagnosticsDisplay.field(cell.cpid)}, UARFCN=${DiagnosticsDisplay.field(cell.uarfcn)}",
             codes.first, codes.second, safeInt(cell.lac), safeInt(cell.cid), "UMTS"
         )
     }

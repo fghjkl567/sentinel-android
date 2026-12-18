@@ -6,7 +6,6 @@ import android.net.Uri
 import android.provider.Settings
 import android.content.Context
 import android.content.pm.PackageManager
-import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -53,7 +52,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
@@ -65,12 +65,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        setContent { SentinelApp() }
+        setContent { SentinelApp(lifecycle) }
     }
 }
 
 @Composable
-private fun SentinelApp() {
+private fun SentinelApp(activityLifecycle: Lifecycle) {
     val context = LocalContext.current
     val lockStore = remember(context) { AppLockStore(context) }
     val eventLogger = remember(context) { EventLogger(context) }
@@ -88,16 +88,17 @@ private fun SentinelApp() {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
     }
     var cellStatus by remember { mutableStateOf(UiText.get(context, "Сведения о сотовой сети ещё не запрошены")) }
-    var cellObservations by remember { mutableStateOf(emptyList<CellularDiagnostics.CellObservation>()) }
+    var cellSnapshot by remember { mutableStateOf(CellSnapshot()) }
+    var readingCells by remember { mutableStateOf(false) }
+    val cellObservations = cellSnapshot.cells
     var cellFindings by remember { mutableStateOf(emptyList<CellularRiskAnalyzer.Finding>()) }
     var openCellIdKey by remember { mutableStateOf("") }
     var openCellIdStatus by remember { mutableStateOf(UiText.get(context, "Внешняя проверка выключена до явного запроса.")) }
-    var openCellIdResult by remember { mutableStateOf<OpenCellIdLookup.Result?>(null) }
     var openCellIdBusy by remember { mutableStateOf(false) }
     var micGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
-    var captureJob by remember { mutableStateOf<Job?>(null) }
+    val capture = remember { CaptureOwner() }
     var audioStatus by remember { mutableStateOf(UiText.get(context, "Измерение не запущено")) }
     var audioDb by remember { mutableStateOf<Double?>(null) }
     var audioSampleRate by remember { mutableStateOf(16_000) }
@@ -141,15 +142,15 @@ private fun SentinelApp() {
     }
 
     val processLifecycle = remember { ProcessLifecycleOwner.get().lifecycle }
-    DisposableEffect(processLifecycle, lockStore.isEnabled, autoLockEnabled, autoLockTimeoutMs, stopMicOnBackground) {
+    // Re-registering an observer on a settings toggle replays ON_START while still foregrounded.
+    DisposableEffect(processLifecycle, lockStore) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
                     if (lockStore.isEnabled) lockStore.markBackgrounded()
                     if (lockStore.stopMicOnBackground) {
-                        val wasCapturing = captureJob != null
-                        captureJob?.cancel()
-                        captureJob = null
+                        val wasCapturing = capture.current != null
+                        capture.stop()
                         if (wasCapturing) audioStatus = UiText.get(context, "Измерение остановлено при сворачивании")
                     }
                     pin = ""
@@ -159,12 +160,7 @@ private fun SentinelApp() {
                     }
                 }
                 Lifecycle.Event.ON_START -> {
-                    if (lockStore.isEnabled && lockStore.autoLockEnabled) {
-                        val backgroundedAt = lockStore.backgroundedAtMs
-                        val expired = backgroundedAt <= 0L ||
-                            System.currentTimeMillis() - backgroundedAt >= lockStore.autoLockTimeoutMs
-                        if (expired) unlocked = false
-                    }
+                    if (lockStore.shouldLockOnLaunch) unlocked = false
                     lockStore.clearBackgroundTimestamp()
                 }
                 else -> Unit
@@ -173,22 +169,39 @@ private fun SentinelApp() {
         processLifecycle.addObserver(observer)
         onDispose { processLifecycle.removeObserver(observer) }
     }
-    val cellPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
-        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
-        cellGranted = granted
-        if (granted) {
-            scope.launch {
-                val previous = cellObservations
+    fun refreshCells() {
+        if (readingCells) return
+        readingCells = true
+        scope.launch {
+            try {
+                cellStatus = UiText.get(context, "Чтение сведений о сотах…")
+                recordEvent("CELL", UiText.get(context, "Запрошено обновление снимка сотовой сети"))
+                val previous = cellSnapshot.cells
                 val result = CellularDiagnostics.read(context)
                 cellStatus = result.status
-                cellObservations = result.cells
+                cellSnapshot = CellSnapshot(result.cells)
+                openCellIdStatus = UiText.get(context, "Внешняя проверка выключена до явного запроса.")
+                recordEvent("CELL", UiText.get(context, "Снимок обновлён; доступных наблюдений: ${result.cells.size}", "Snapshot updated; available observations: ${result.cells.size}"))
                 cellFindings = CellularRiskAnalyzer.evaluate(
                     current = result.cells.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
                     previous = previous.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
                     isRussian = UiText.isRussian(context)
                 )
+            } finally {
+                readingCells = false
             }
+        }
+    }
+
+    val cellPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
+        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        cellGranted = granted
+        if (granted) {
+            refreshCells()
         } else {
+            cellSnapshot = CellSnapshot()
+            cellFindings = emptyList()
+            openCellIdStatus = UiText.get(context, "Внешняя проверка выключена до явного запроса.")
             val approximateGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
             cellStatus = if (approximateGranted) {
                 UiText.get(context, "Предоставлена только приблизительная геолокация. Для чтения доступных сведений о сотах требуется точная геолокация.")
@@ -200,6 +213,24 @@ private fun SentinelApp() {
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micGranted = granted
         if (!granted) audioStatus = UiText.get(context, "Доступ к микрофону не предоставлен")
+    }
+
+    // Android settings can change permissions without going through the launchers.
+    var permissions by remember(context) { mutableStateOf(PrivacyInspector.snapshot(context)) }
+    DisposableEffect(activityLifecycle, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissions = PrivacyInspector.snapshot(context)
+                micGranted = permissions.any { it.permission == Manifest.permission.RECORD_AUDIO && it.granted }
+                cellGranted = permissions.any { it.permission == Manifest.permission.ACCESS_FINE_LOCATION && it.granted }
+            }
+        }
+        activityLifecycle.addObserver(observer)
+        onDispose { activityLifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(micGranted, cellGranted) {
+        deviceProfile = deviceProfile.copy(microphonePermission = micGranted, fineLocationPermission = cellGranted)
+        permissions = PrivacyInspector.snapshot(context)
     }
 
     val darkTheme = when (themeMode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
@@ -343,6 +374,10 @@ private fun SentinelApp() {
                                 Button(onClick = {
                                     pin = ""
                                     confirmation = ""
+                                    if (capture.current != null) {
+                                        capture.stop()
+                                        audioStatus = UiText.get(context, "Измерение остановлено")
+                                    }
                                     val persisted = lockStore.markManuallyLocked()
                                     unlocked = false
                                     if (!persisted) {
@@ -367,10 +402,11 @@ private fun SentinelApp() {
                             if (detailedView) {
                                 Text(UiText.get(context, "Телефония: ${if (deviceProfile.hasTelephony) "доступна" else "не обнаружена"} · микрофон: ${if (deviceProfile.hasMicrophone) "есть" else "не обнаружен"}", "Telephony: ${if (deviceProfile.hasTelephony) "available" else "not detected"} · microphone: ${if (deviceProfile.hasMicrophone) "present" else "not detected"}"), style = MaterialTheme.typography.bodySmall)
                                 Text(UiText.get(context, "Разрешения: микрофон ${if (deviceProfile.microphonePermission) "выдано" else "не выдано"} · точная геолокация ${if (deviceProfile.fineLocationPermission) "выдана" else "не выдана"}", "Permissions: microphone ${if (deviceProfile.microphonePermission) "granted" else "not granted"} · precise location ${if (deviceProfile.fineLocationPermission) "granted" else "not granted"}"), style = MaterialTheme.typography.bodySmall)
-                                Text(UiText.get(context, "AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} кГц" }.ifBlank { "нет подтверждённых частот" }}", "AudioRecord: ${deviceProfile.supportedSampleRates.joinToString { "${it / 1000} kHz" }.ifBlank { "no confirmed rates" }}"), style = MaterialTheme.typography.bodySmall)
+                                val rates = deviceProfile.supportedSampleRates.joinToString { DiagnosticsDisplay.rate(it, UiText.isRussian(context)) }
+                                Text(UiText.get(context, "AudioRecord: ${rates.ifBlank { "нет доступных частот" }}", "AudioRecord: ${rates.ifBlank { "no available rates" }}"), style = MaterialTheme.typography.bodySmall)
                                 Text(UiText.get(context, "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "доступен" else "недоступен"}", "Android Keystore: ${if (deviceProfile.androidKeystoreAvailable) "available" else "unavailable"}"), style = MaterialTheme.typography.bodySmall)
                             }
-                            Text(UiText.get(context, "Проверка локальная. Частоты показывают возможность открыть поток, а не калибровку микрофона."), style = MaterialTheme.typography.bodySmall)
+                            Text(UiText.get(context, "Частоты оценены по размеру буфера AudioRecord. Открытие потока и чувствительность микрофона не проверялись.", "Rates are estimated from AudioRecord buffer sizes. Stream startup and microphone response were not tested."), style = MaterialTheme.typography.bodySmall)
                             Button(onClick = { deviceProfile = DeviceCapabilityProfile.inspect(context) }, modifier = Modifier.fillMaxWidth()) { Text(UiText.get(context, "Обновить профиль устройства")) }
                         }
                     }
@@ -393,9 +429,8 @@ private fun SentinelApp() {
                                 Text(UiText.get(context, "Основной обзор · технические данные доступны в подробном режиме.", "Overview · technical data is available in detailed mode."), style = MaterialTheme.typography.bodySmall)
                             }
                             Button(onClick = {
-                                if (captureJob != null) {
-                                    captureJob?.cancel()
-                                    captureJob = null
+                                if (capture.current != null) {
+                                    capture.stop()
                                     audioStatus = UiText.get(context, "Измерение остановлено")
                                     recordEvent("AUDIO", UiText.get(context, "Измерение остановлено пользователем"))
                                 } else if (!micGranted) {
@@ -403,24 +438,30 @@ private fun SentinelApp() {
                                 } else {
                                     audioStatus = UiText.get(context, "Микрофон активен — измерение в реальном времени")
                                     recordEvent("AUDIO", UiText.get(context, "Пользователь запустил измерение"))
-                                    captureJob = scope.launch {
+                                    val job = scope.launch(start = CoroutineStart.LAZY) {
                                         try {
                                             AudioDiagnostics.capture(context) { sample ->
-                                            audioDb = sample.dbfs
-                                            audioSampleRate = sample.sampleRate
-                                            spectrum = sample.spectrumDbfs
-                                            waterfallHistory = (waterfallHistory + listOf(sample.spectrumDbfs)).takeLast(48)
-                                        }
-                                        } catch (e: Exception) {
-                                            if (e !is kotlinx.coroutines.CancellationException) audioStatus = UiText.get(context, "Не удалось выполнить аудиоизмерение.", "The audio measurement could not be completed.")
-                                        } finally {
-                                            captureJob = null
-                                            if (audioStatus == UiText.get(context, "Микрофон активен — измерение в реальном времени")) audioStatus = UiText.get(context, "Измерение завершено")
+                                                audioDb = sample.dbfs
+                                                audioSampleRate = sample.sampleRate
+                                                spectrum = sample.spectrumDbfs
+                                                waterfallHistory = (waterfallHistory + listOf(sample.spectrumDbfs)).takeLast(48)
+                                            }
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Exception) {
+                                            audioStatus = UiText.get(context, "Не удалось выполнить аудиоизмерение.")
                                         }
                                     }
+                                    if (capture.claim(job)) {
+                                        waterfallHistory = emptyList()
+                                        job.invokeOnCompletion { scope.launch { capture.release(job) } }
+                                        job.start()
+                                    } else {
+                                        job.cancel()
+                                    }
                                 }
-                            }, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (captureJob != null) UiText.get(context, "Остановить измерение") else if (!micGranted) UiText.get(context, "Разрешить микрофон") else UiText.get(context, "Начать измерение"))
+                            }, enabled = capture.current?.isCancelled != true, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (capture.current != null) UiText.get(context, "Остановить измерение") else if (!micGranted) UiText.get(context, "Разрешить микрофон") else UiText.get(context, "Начать измерение"))
                             }
                         }
                     }
@@ -452,7 +493,7 @@ private fun SentinelApp() {
                                     "GSM reference: A5/0 — no ciphering; A5/1 and A5/2 — obsolete and weak; A5/3 (KASUMI) and A5/4 — ciphering variants. This is reference information, not a live measurement."),
                                 style = MaterialTheme.typography.bodySmall
                             )
-                            cellFindings.forEach { finding ->
+                            for (finding in cellFindings) {
                                 val severity = when (finding.severity) {
                                     CellularRiskAnalyzer.Severity.INFO -> UiText.get(context, "Информация", "Info")
                                     CellularRiskAnalyzer.Severity.LOW -> UiText.get(context, "Низкий", "Low")
@@ -463,7 +504,7 @@ private fun SentinelApp() {
                             }
                             cellObservations.forEachIndexed { index, cell ->
                                 Text(UiText.get(context, "${if (cell.registered) "Обслуживающая" else "Обнаруженная"} #${index + 1} · ${cell.technology}", "${if (cell.registered) "Serving" else "Observed"} #${index + 1} · ${cell.technology}"), style = MaterialTheme.typography.labelLarge)
-                                Text(UiText.get(context, "Сигнал: ${cell.signalDbm} dBm", "Signal: ${cell.signalDbm} dBm"), style = MaterialTheme.typography.bodySmall)
+                                Text(UiText.get(context, "Сигнал: ${DiagnosticsDisplay.signal(cell.signalDbm)}", "Signal: ${DiagnosticsDisplay.signal(cell.signalDbm)}"), style = MaterialTheme.typography.bodySmall)
                                 if (detailedView) {
                                     Text(cell.identity, style = MaterialTheme.typography.bodySmall)
                                     Text(UiText.get(context, "Время измерения: ${cell.timestampNanos} ns", "Observation timestamp: ${cell.timestampNanos} ns"), style = MaterialTheme.typography.bodySmall)
@@ -473,22 +514,9 @@ private fun SentinelApp() {
                                 if (!cellGranted) {
                                     cellPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
                                 } else {
-                                    scope.launch {
-                                        cellStatus = UiText.get(context, "Чтение сведений о сотах…")
-                                        recordEvent("CELL", UiText.get(context, "Запрошено обновление снимка сотовой сети"))
-                                        val previous = cellObservations
-                                        val result = CellularDiagnostics.read(context)
-                                        cellStatus = result.status
-                                        cellObservations = result.cells
-                                        recordEvent("CELL", UiText.get(context, "Снимок обновлён; доступных наблюдений: ${result.cells.size}", "Cell snapshot updated; observations available: ${result.cells.size}"))
-                                        cellFindings = CellularRiskAnalyzer.evaluate(
-                                            current = result.cells.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
-                                            previous = previous.map { CellularRiskAnalyzer.CellSample(it.technology, it.registered, it.identity, it.signalDbm) },
-                                            isRussian = UiText.isRussian(context)
-                                        )
-                                    }
+                                    refreshCells()
                                 }
-                            }, modifier = Modifier.fillMaxWidth()) {
+                            }, enabled = !readingCells, modifier = Modifier.fillMaxWidth()) {
                                 Text(if (cellGranted) UiText.get(context, "Обновить сведения о сотах") else UiText.get(context, "Разрешить доступ к параметрам соты"))
                             }
                             Text(UiText.get(context, "Android относит доступ к идентификаторам сот к разрешению точного местоположения. Sentinel не запрашивает GPS, не запускает сканирование и не отправляет эти данные наружу."), style = MaterialTheme.typography.bodySmall)
@@ -507,7 +535,7 @@ private fun SentinelApp() {
                                 enabled = !openCellIdBusy,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            openCellIdResult?.let { result ->
+                            cellSnapshot.result?.let { result ->
                                 if (result.latitude != null && result.longitude != null) {
                                     Text(UiText.get(context, "Координаты из базы: ${result.latitude}, ${result.longitude}", "Database coordinates: ${result.latitude}, ${result.longitude}"))
                                     Text(UiText.get(context, "Оценочный радиус: ${result.rangeMeters ?: "не указан"} м · наблюдений: ${result.samples ?: "неизвестно"}", "Estimated range: ${result.rangeMeters ?: "not specified"} m · samples: ${result.samples ?: "unknown"}"))
@@ -515,10 +543,8 @@ private fun SentinelApp() {
                                 }
                             }
                             Button(onClick = {
-                                val cell = cellObservations.firstOrNull {
-                                    it.registered && it.mcc != null && it.mnc != null &&
-                                        it.areaCode != null && it.cellId != null && it.databaseRadio != null
-                                }
+                                val request = cellSnapshot
+                                val cell = request.serving
                                 if (cell == null) {
                                     openCellIdStatus = UiText.get(context, "Нет зарегистрированной соты с полным набором идентификаторов для запроса.")
                                 } else {
@@ -528,13 +554,16 @@ private fun SentinelApp() {
                                     openCellIdStatus = UiText.get(context, "Запрос отправляется в OpenCellID…")
                                     scope.launch {
                                         recordEvent("NETWORK", UiText.get(context, "Пользователь запросил внешнюю сверку OpenCellID"))
-                                        val result = OpenCellIdLookup.lookup(context, submittedKey, cell)
-                                        openCellIdResult = result
-                                        openCellIdStatus = result.message
-                                        openCellIdBusy = false
+                                        try {
+                                            val result = OpenCellIdLookup.lookup(context, submittedKey, cell)
+                                            cellSnapshot = cellSnapshot.complete(request, result)
+                                            if (cellSnapshot.result === result) openCellIdStatus = result.message
+                                        } finally {
+                                            openCellIdBusy = false
+                                        }
                                     }
                                 }
-                            }, enabled = !openCellIdBusy && openCellIdKey.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                            }, enabled = !readingCells && !openCellIdBusy && openCellIdKey.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                                 Text(if (openCellIdBusy) UiText.get(context, "Проверка…") else UiText.get(context, "Сверить serving cell с OpenCellID"))
                             }
                             Text(UiText.get(context, "Только после нажатия отправляются MCC/MNC, TAC/LAC, Cell ID, тип сети и API-ключ в OpenCellID. GPS-координаты не отправляются. Ключ не сохраняется и очищается из поля после запроса."), style = MaterialTheme.typography.bodySmall)
@@ -545,7 +574,7 @@ private fun SentinelApp() {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(UiText.get(context, "Проверка приватности", "Privacy inspector"), style = MaterialTheme.typography.titleMedium)
                             Text(UiText.get(context, "Разрешения самого Sentinel"), style = MaterialTheme.typography.labelLarge)
-                            PrivacyInspector.snapshot(context).forEach { entry ->
+                            for (entry in permissions) {
                                 val state = when {
                                     !entry.requested -> UiText.get(context, "Не запрашивается")
                                     entry.granted -> UiText.get(context, "Разрешено")
@@ -577,7 +606,7 @@ private fun SentinelApp() {
                             if (journalEvents.isEmpty()) {
                                 Text(UiText.get(context, "Пока нет записей."), style = MaterialTheme.typography.bodySmall)
                             } else {
-                                journalEvents.takeLast(20).asReversed().forEach { event ->
+                                for (event in journalEvents.takeLast(20).asReversed()) {
                                     val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
                                         .format(java.util.Date(event.timestampMs))
                                     Text("$time · ${event.category}", style = MaterialTheme.typography.labelLarge)

@@ -1,0 +1,50 @@
+// Run with ./gradlew -I tools/audit_dependencies.gradle :app:auditResolved
+// Keep build-only artifacts separate from the runtime shipped to users.
+allprojects {
+    afterEvaluate {
+        if (name == 'app') {
+            tasks.register('auditResolved') {
+                doLast {
+                    def coords = new TreeMap<String, Set<String>>()
+                    def collect = { label, cfg ->
+                        def graph = cfg.incoming.resolutionResult
+                        graph.allDependencies.each {
+                            if (it instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult) {
+                                throw new GradleException("Incomplete dependency graph for $label", it.failure)
+                            }
+                        }
+                        graph.allComponents.each { component ->
+                            def id = component.id
+                            if (id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
+                                def key = id.group + ':' + id.module + ':' + id.version
+                                coords.computeIfAbsent(key) { new TreeSet<String>() }.add(label)
+                            }
+                        }
+                    }
+                    ['debugRuntimeClasspath', 'releaseRuntimeClasspath', 'debugAndroidTestRuntimeClasspath',
+                     'debugUnitTestRuntimeClasspath'].each { name -> collect(name, configurations.getByName(name)) }
+                    collect('build', rootProject.buildscript.configurations.classpath)
+                    def report = layout.buildDirectory.file('reports/resolved.tsv').get().asFile
+                    report.parentFile.mkdirs()
+                    report.text = coords.collect { k, v -> k + '\t' + v.join(',') }.join('\n') + '\n'
+                    println "Resolved ${coords.size()} components in $report"
+                }
+            }
+        }
+    }
+}
+
+// Run on JDK 17 in a fresh JVM so the protobuf guard applies from the first class load.
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    root.tasks.register('checkTinkProto', Exec) {
+        doFirst {
+            def libs = root.buildscript.configurations.classpath.files.findAll {
+                it.name.startsWith('tink-') || it.name.startsWith('protobuf-java-')
+            }
+            commandLine "${System.getProperty('java.home')}/bin/java",
+                '-Dcom.google.protobuf.error_on_unsafe_pre22_gencode=true',
+                '-cp', libs.join(File.pathSeparator), root.file('tools/CheckTinkProto.java')
+        }
+    }
+}

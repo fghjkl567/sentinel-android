@@ -12,7 +12,7 @@ Sentinel helps users inspect selected privacy and device signals on Android: mic
 
 ## Current capabilities
 
-- **Device Capability Profile:** local snapshot of Android version, hardware features, permission state, Android Keystore availability, and audio input rates that can be opened. This is not microphone calibration.
+- **Device Capability Profile:** local snapshot of Android version, hardware features, permission state, Android Keystore availability, and candidate sample rates from `AudioRecord.getMinBufferSize`. Startup is checked when measurement begins.
 
 - **Acoustic diagnostics:** user-started microphone measurements, RMS level and FFT spectrum. Audio is processed in memory and raw recordings are not persisted by default.
 - **Cellular diagnostics:** user-triggered snapshots of serving/neighbor cell metadata exposed by Android, with conservative anomaly indicators.
@@ -26,7 +26,7 @@ A normal third-party Android app cannot reliably prove that an IMSI-catcher or r
 
 ## Privacy model
 
-Sentinel uses public Android APIs and requests runtime access when needed. The current manifest declares microphone, fine-location, and Internet permissions. Cellular fields vary by Android version, OEM, modem, carrier, and granted permissions. OpenCellID requests disclose the required cell fields only after the user initiates a lookup.
+Sentinel uses public Android APIs and requests runtime access when needed. The current manifest declares microphone, coarse and fine location, and Internet permissions. Cellular fields vary by Android version, OEM, modem, carrier, and granted permissions. OpenCellID requests disclose the required cell fields only after the user initiates a lookup.
 
 Sentinel does not intercept calls, SMS, cellular traffic, or other subscribers' identifiers. See [the privacy model](docs/PRIVACY.en.md).
 

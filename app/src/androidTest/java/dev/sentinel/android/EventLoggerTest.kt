@@ -109,4 +109,17 @@ class EventLoggerTest {
         assertFalse(legacyFile.exists())
         assertTrue(vault.containsCiphertext())
     }
+
+    @Test
+    fun truncationDoesNotSplitSupplementaryCharacters() {
+        val prefix = "x".repeat(499)
+        val category = "a".repeat(47)
+        val logger = EventLogger(context)
+        logger.append(category + "🎧", prefix + "🎧")
+        val item = logger.snapshot().last()
+        assertEquals(prefix, item.message)
+        assertEquals(category, item.category)
+        logger.append("A", "b".repeat(498) + "🎧")
+        assertTrue(logger.snapshot().last().message.endsWith("🎧"))
+    }
 }

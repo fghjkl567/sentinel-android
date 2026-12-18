@@ -124,4 +124,19 @@ class AppLockStoreTest {
         assertEquals(AppLockStore.VerifyResult.Success, recreated.verify("123456".toCharArray()))
         assertFalse(AppLockStore(context).shouldLockOnLaunch)
     }
+
+    @Test
+    fun clockRollbackExpiresGracePeriod() {
+        val prefs = context.getSharedPreferences("sentinel_lock", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("enabled", true)
+            .putLong("backgrounded_at_ms", System.currentTimeMillis() + 120_000L).commit()
+        assertTrue(store.shouldLockOnLaunch)
+        store.setAutoLockTimeoutMs(0)
+        assertTrue(store.shouldLockOnLaunch)
+        store.setAutoLockTimeoutMs(60_000)
+        store.markBackgrounded()
+        assertFalse(store.shouldLockOnLaunch)
+        store.clearBackgroundTimestamp()
+        assertTrue(store.shouldLockOnLaunch)
+    }
 }

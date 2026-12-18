@@ -136,7 +136,10 @@ class EncryptedVaultStore(context: Context) {
         return !keyStore.containsAlias(KEY_ALIAS) && !atomicFile.baseFile.exists()
     }
 
-    fun containsCiphertext(): Boolean = atomicFile.baseFile.exists()
+    fun containsCiphertext(): Boolean =
+        atomicFile.baseFile.exists() || File(atomicFile.baseFile.path + ".bak").exists()
+
+    internal fun hasKey(): Boolean = getKeyOrNull() != null
 
     private fun ensureAvailable() {
         if (destructionMarker.exists()) {

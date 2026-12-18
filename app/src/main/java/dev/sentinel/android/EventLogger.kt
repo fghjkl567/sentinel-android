@@ -143,7 +143,7 @@ class EventLogger(context: Context) {
                 output.write(MAGIC)
                 output.writeInt(SCHEMA_VERSION)
                 output.writeInt(events.size)
-                events.forEach { event ->
+                for (event in events) {
                     output.writeLong(event.timestampMs)
                     writeString(output, event.category, MAX_CATEGORY_BYTES)
                     writeString(output, event.message, MAX_MESSAGE_BYTES)
@@ -204,11 +204,17 @@ class EventLogger(context: Context) {
         }
     }
 
-    private fun sanitize(value: String, maxChars: Int): String =
-        value.replace(Regex("[\\r\\n\\t]"), " ").take(maxChars)
+    private fun sanitize(value: String, maxChars: Int): String {
+        // Keep the existing UTF-16 budget without encoding a dangling surrogate as '?'.
+        val end = if (value.length > maxChars && value[maxChars - 1].isHighSurrogate() &&
+            value[maxChars].isLowSurrogate()
+        ) maxChars - 1 else minOf(maxChars, value.length)
+        return value.substring(0, end).replace(CONTROL_CHARS, " ")
+    }
 
     companion object {
         private val LOCK = Any()
+        private val CONTROL_CHARS = Regex("[\\r\\n\\t]")
         private val MAGIC = "SEVT".toByteArray(Charsets.US_ASCII)
         private const val SCHEMA_VERSION = 1
         private const val LEGACY_FILE = "sentinel-events.log"
