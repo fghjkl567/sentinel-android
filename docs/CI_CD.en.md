@@ -4,7 +4,17 @@
 
 Read-only review on 2026-12-18. Describes workflows at the listed SHAs, not an approved configuration across all branches. This document is the current CI/CD entry point; historical results in RELEASE_ACCEPTANCE keep their date and SHA. The documentation workstream does not change pipelines or initiate publication.
 
-## 1. Rollout checkpoint
+
+## Current operational configuration — 2026-12-18
+
+This section supersedes earlier rollout descriptions below for current configuration; historical evidence is preserved.
+
+- Dev 0bb5413, internal b4167ad and main rollout 971744c restore the pre-SDK-cache workflow to conserve runner minutes (skip-ci commits). Actual source has installed Gradle 8.9, default-branch-only Gradle cache writes, API23 clean AVD snapshot restore/save and API29 cold boot. No current-head run established by earlier green results. Main itself remains d87f8c4.
+- Integration cac9f11 introduces budget-matrix-v2: mandatory build/API23/API29/release-validation, opt-in API35 Google APIs and API36 AOSP default on workflow_dispatch full_matrix or PR labelled ci-full-matrix before update; max-parallel 2, fail-fast false. No modern matrix on ordinary push solely because of the branch. Gradle cache writes main/master only by ref; PR refs read-only. Optional avd_cache and configuration_cache default false; SDK and clean API23 snapshot opt-in, snapshot generation restricted to manual main/master dispatch, KVM and known runner image. Never cache installed APK or user data. API29/modern cold boot. Integration wrapper and exact APK hash verification remain; release-ref script still requires four core master push jobs; modern results remain a separate acceptance gate.
+- API29/modern filters exclude AudioDiagnosticsTest when available; non-API23 instrumentation count must be at least 45. Do not interpret optional modern SKIPPED as successful device test.
+- Both latest integration runs failed; earlier budget-matrix attempt 2 succeeded with all six jobs. Logs for latest failures unavailable. See [current release evidence](RELEASE_ACCEPTANCE.en.md#current-checkpoint-2026-12-18). Do not claim rollout complete or measure speedup from different suites. Do not start extra runs merely for docs.
+
+## 1. Historical rollout checkpoint (previous variants)
 
 | Branch | Head | Run | State at inspection |
 |---|---|---|---|

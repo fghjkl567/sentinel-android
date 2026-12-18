@@ -4,7 +4,17 @@
 
 Read-only аудит 2026-12-18. Описаны фактические workflows на перечисленных SHA, а не утверждённая конфигурация всех веток. Этот документ — актуальная точка входа для CI/CD; исторические результаты в RELEASE_ACCEPTANCE сохраняют дату и SHA. Документационный поток не меняет pipelines и не запускает публикацию.
 
-## 1. Контрольная точка rollout
+
+## Действующая конфигурация — 2026-12-18
+
+Этот раздел приоритетен над предыдущим описанием rollout для текущей конфигурации; исторические доказательства сохранены.
+
+- Dev 0bb5413, internal b4167ad и main rollout 971744c вернули workflow до SDK-cache ради экономии минут (skip-ci commits). В фактическом исходнике установленный Gradle 8.9, запись Gradle cache только default branch, restore/save чистого AVD snapshot API23 и холодная загрузка API29. Предыдущие зелёные результаты не доказывают текущий head. Сам main остаётся d87f8c4.
+- Integration cac9f11 содержит budget-matrix-v2: обязательные build/API23/API29/release-validation, опциональные API35 Google APIs и API36 AOSP default по workflow_dispatch full_matrix либо PR с меткой ci-full-matrix до обновления; max-parallel 2, fail-fast false. Обычный push сам по себе не включает modern matrix. Gradle cache write только main/master по ref; PR refs read-only. avd_cache и configuration_cache по умолчанию false; SDK и чистый API23 snapshot опциональны, генерация snapshot только manual main/master dispatch при KVM и известном runner image. Не кэшировать установленные APK и данные пользователя. API29/modern cold boot. Wrapper и проверка точного APK hash сохранены; release-ref script требует четыре core master push jobs, modern — отдельный gate приёмки.
+- API29/modern исключают AudioDiagnosticsTest при наличии; instrumentation count не-API23 минимум 45. Опциональный modern SKIPPED не означает успешный device test.
+- Оба последних integration runs неуспешны; более ранний budget-matrix attempt 2 прошёл все шесть jobs. Логи последних ошибок недоступны. См. [актуальные доказательства релиза](RELEASE_ACCEPTANCE.md#актуальная-контрольная-точка-2026-12-18). Не объявлять rollout завершённым, не измерять ускорение по разным suites. Не запускать дополнительные CI ради документации.
+
+## 1. Историческая контрольная точка rollout (предыдущие варианты)
 
 | Ветка | Head | Run | Состояние при проверке |
 |---|---|---|---|

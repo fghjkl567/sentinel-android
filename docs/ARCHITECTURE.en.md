@@ -12,10 +12,10 @@ Status boundary (dev ef59ab6): existing Kotlin diagnostics/PIN/journal are curre
 |---|---|---|
 | `MainActivity` | Compose UI, permissions and lifecycle orchestration | No expensive data processing |
 | `AudioDiagnostics` | Starts/stops `AudioRecord`, receives PCM | Raw audio is not persisted by default |
-| `AudioMaskingEngine` | Locally plays generated noise and user-selected tracks | Separate playback path; does not capture microphone audio or guarantee protection from every recording method |
-| `WirelessPrivacyController` | Reads radio-interface state and opens system panels | A regular app cannot freely change protected system settings |
-| `LocationFusionAnalyzer` | Correlates available GNSS, Wi-Fi and cellular observations | Estimates sources and uncertainty; does not guarantee surveillance detection |
-| `MapPresentation` | Renders the map and observation layers through the selected provider | Does not collect location itself; providers have different APIs, licenses and key requirements |
+| `AudioMaskingEngine` | [planned] Locally plays generated noise and user-selected tracks | Separate playback path; does not capture microphone audio or guarantee protection from every recording method |
+| `WirelessPrivacyController` | [planned] Reads radio-interface state and opens system panels | A regular app cannot freely change protected system settings |
+| `LocationFusionAnalyzer` | [planned] Correlates available GNSS, Wi-Fi and cellular observations | Estimates sources and uncertainty; does not guarantee surveillance detection |
+| `MapPresentation` | [planned] Renders the map and observation layers through the selected provider | Does not collect location itself; providers have different APIs, licenses and key requirements |
 | `SpectrumAnalyzer` | FFT and frequency bands | Does not calibrate the microphone or prove ultrasonic sensitivity |
 | `CellularDiagnostics` | Reads cell fields exposed by Android | Availability depends on API, OEM, modem and carrier |
 | `CellularRiskAnalyzer` | Explainable anomaly heuristics | Not a forensic conclusion |

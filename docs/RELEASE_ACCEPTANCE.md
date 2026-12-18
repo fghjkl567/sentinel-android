@@ -4,6 +4,22 @@
 
 [ADDED] Проектный контракт реализации и приёмки; не реализация и не отметка о прохождении тестов. Перед изменением кода сверить фактический SHA.
 
+
+## Актуальная контрольная точка (2026-12-18)
+
+Read-only снимок в 13:30 UTC. Предыдущие абзацы и таблицы ниже — исторические записи, не live-статус. main d87f8c4 и master 018e19a не изменены; опубликованных релизов нет. Dev 0bb5413, internal b4167ad и main rollout 971744c вернули прежний workflow до SDK-cache с skip-ci для экономии минут; см. [CI/CD](CI_CD.md). Текущий #5 — cac9f11; #19 объединяет аудит на db8e0e3; оба draft, последние изученные прогоны неуспешны. #11–13 остаются draft; их feature gates не DONE.
+
+| Run | Head / контекст | Результат |
+|---|---|---|
+| [50192107744](https://github.com/fghjkl567/sentinel-android/actions/runs/50192107744) | cac9f11 · ci/budget-matrix-v2 · PR attempt 2 | PASS: 6 jobs (build, release-validation, API23/29/35/36) |
+| [50190872242](https://github.com/fghjkl567/sentinel-android/actions/runs/50190872242) | 4d442d5 · QA API36 AOSP artifact diagnostic | PASS: 45 instrumentation tests; distinct artifact |
+| [50265264796](https://github.com/fghjkl567/sentinel-android/actions/runs/50265264796) | cac9f11 · integration/0.1.0-audit · PR #5 | FAIL: build/release-validation PASS, API23/29 FAIL, modern matrix SKIPPED |
+| [50266442765](https://github.com/fghjkl567/sentinel-android/actions/runs/50266442765) | db8e0e3 · integration/rc-audit-consolidated · PR #19 | FAIL: build/release-validation FAIL, emulator jobs SKIPPED |
+
+Лог 50190872242 подтверждает OK (45 tests) и успешный instrumentation code; артефакт другого checkout, не текущего RC. Для двух новых failed runs endpoint job logs вернул 404/BlobNotFound; подтверждены только conclusions jobs. Причина — квота, SDK, дефект приложения или подпись — по этим conclusions не установлена. R01/R02/R05/R06 открыты для точного финального candidate. Предыдущий full-matrix PASS на том же PR head не отменяет поздний failure на другом PR/test merge. Физические тесты, production-подпись, resolved SBOM и решение по лицензии не подтверждены.
+
+Integration #19 добавляет tools/test_documentation.py. Glob ARCHITECTURE*.md ожидает таблицу компонентов в каждом подходящем документе, включая реестр ADR. Это предполагаемая несовместимость теста при объединении, не установленная причина последнего failed job. Владельцу реализации сузить тест до инвентарей компонентов, не добавлять фиктивные строки ADR. В ARCHITECTURE проектируемые компоненты явно помечены [план]. Проверить также пересекающиеся изменения README/Architecture/Privacy в #1/#5/#19; сохранить доказательства и требования при объединении.
+
 ## Фактическая база и правила статуса
 
 main d87f8c4; dev/0.2-diagnostics e5bbb19 (CI 50138415768 success); integration/0.1.0-audit 6898262 включает P2, PR #5 draft; PR #6 bounds отдельно; PR #7 документация на dev. CI #50158953927 для c210636: build/vault-instrumented PASS, audio-api23/internal-smoke SKIPPED. CI #50161870898 для 8ff93d7 на момент проверки выполнялся (build PASS, vault-instrumented in progress, audio/internal smoke skipped); не переносить результат на финальный SHA. d2ab427/50133043781: API23/29 installed-APK smoke, 43 instrumented API29 по INTERNAL_TEST, не физический микрофон. QA 93bd944/50144904362 API35 PASS, API36 NOT VERIFIED из-за system image ZIP error/ADB connection refused до проверки APK. Проверять финальный run и exact APK hash. ci/optimize-android-pipeline и integration/ci-p2-optimized принадлежат параллельной работе; не изменять.

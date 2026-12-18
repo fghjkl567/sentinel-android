@@ -1,5 +1,7 @@
 # Development and verification
 
+**Current CI:** [CI/CD configuration](CI_CD.en.md) takes precedence over historical rollout descriptions in this guide. Check selected branch and exact SHA before copying build commands.
+
 ## Requirements
 - JDK 17
 - Android SDK Platform 35

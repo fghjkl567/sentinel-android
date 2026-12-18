@@ -4,6 +4,22 @@
 
 [ADDED] Proposed implementation/acceptance contract; not implementation or a claim that tests passed. Recheck actual SHA before code changes.
 
+
+## Current checkpoint (2026-12-18)
+
+Read-only snapshot at 13:30 UTC. Earlier paragraphs and tables below are historical records, not a live status. main d87f8c4 and master 018e19a remain unchanged; no published releases. Dev 0bb5413, internal b4167ad and main rollout 971744c reverted to the pre-SDK-cache workflow with skip-ci to conserve minutes; see [CI/CD](CI_CD.en.md). Current #5 is cac9f11; #19 consolidates audit at db8e0e3; both drafts and failed at latest inspected runs. #11–13 still drafts; do not mark their feature gates DONE.
+
+| Run | Head / context | Result |
+|---|---|---|
+| [50192107744](https://github.com/fghjkl567/sentinel-android/actions/runs/50192107744) | cac9f11 · ci/budget-matrix-v2 · PR attempt 2 | PASS: 6 jobs (build, release-validation, API23/29/35/36) |
+| [50190872242](https://github.com/fghjkl567/sentinel-android/actions/runs/50190872242) | 4d442d5 · QA API36 AOSP artifact diagnostic | PASS: 45 instrumentation tests; distinct artifact |
+| [50265264796](https://github.com/fghjkl567/sentinel-android/actions/runs/50265264796) | cac9f11 · integration/0.1.0-audit · PR #5 | FAIL: build/release-validation PASS, API23/29 FAIL, modern matrix SKIPPED |
+| [50266442765](https://github.com/fghjkl567/sentinel-android/actions/runs/50266442765) | db8e0e3 · integration/rc-audit-consolidated · PR #19 | FAIL: build/release-validation FAIL, emulator jobs SKIPPED |
+
+Run 50190872242 logs confirm OK (45 tests) and successful instrumentation code; the artifact came from a different checkout, not the current RC. For the two newer failed runs, the job log endpoint returned 404/BlobNotFound; only job conclusions are verified. No diagnosis of quota, SDK, app defect or signing failure is established by those conclusions. R01/R02/R05/R06 remain open for the final exact candidate. A previous full-matrix PASS on the same PR head does not supersede a later failed run on another PR/test merge. Physical testing, signed production release, resolved SBOM and license decision remain unverified.
+
+Integration #19 introduces tools/test_documentation.py. Its ARCHITECTURE*.md glob expects a component table in every matching document, including the ADR register. This is a predicted merge-time test incompatibility, not the proven cause of the latest failed job. Implementation owner should scope the test to component inventories rather than fabricate ADR rows. Planned components in ARCHITECTURE are explicitly marked [planned]. Review also overlapping docs/README/Architecture/Privacy changes in #1/#5/#19; preserve evidence and requirements across merges.
+
 ## Evidence baseline and status rules
 
 main d87f8c4; dev/0.2-diagnostics e5bbb19 (CI 50138415768 success); integration/0.1.0-audit 6898262 includes P2, PR #5 draft; PR #6 bounds separate; PR #7 docs on dev. CI #50158953927 for c210636: build/vault-instrumented PASS, audio-api23/internal-smoke SKIPPED. CI #50161870898 for 8ff93d7 was in progress at inspection (build PASS, vault-instrumented in progress, audio/internal smoke skipped); never transfer result to final SHA. d2ab427/50133043781: API23/29 installed-APK smoke, 43 instrumented API29 per INTERNAL_TEST, not physical mic. QA 93bd944/50144904362 API35 PASS, API36 NOT VERIFIED due system image ZIP error/ADB connection refused before APK verification. Check final run and exact APK hash. ci/optimize-android-pipeline and integration/ci-p2-optimized are parallel work; do not modify.

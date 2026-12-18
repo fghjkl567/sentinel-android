@@ -1,56 +1,61 @@
 # Sentinel documentation
 
-**Compatibility:** the primary app targets Android 6.0 (API 23) and later. Android 4.4 (API 19) is a separate legacy-client evaluation; the current Compose UI and Keystore capabilities do not provide equivalent support on API 19.
+[Русский](README.md) · [Project README](../README.en.md) · [Current checkpoint](RELEASE_ACCEPTANCE.en.md#current-checkpoint-2026-12-18)
 
-Read in this order:
-1. [Project overview](../README.en.md)
-2. [Architecture](ARCHITECTURE.en.md)
-3. [Privacy](PRIVACY.en.md)
-4. [App lock security](APP_LOCK_SECURITY.en.md)
-5. [Cellular security](CELLULAR_SECURITY_DESIGN.en.md)
-6. [Roadmap](ROADMAP.en.md)
-7. [Development](DEVELOPMENT.en.md)
-8. [Release guide](RELEASING.en.md)
-9. [Duress mode design](DURESS_MODE_DESIGN.en.md)
-10. [Android lock screen integration](ANDROID_LOCK_SCREEN.en.md)
+Android 6.0 / API 23 minimum; no root. API 19 is a separate feasibility study. This index separates user information, design contracts and verified evidence. The documentation branch is not a release.
 
-| Goal | Document |
+## Users and testers
+
+| Document | Purpose |
 |---|---|
-| Understand the project | [README](../README.en.md) |
-| Build and test | [Development](DEVELOPMENT.en.md) |
-| Understand app components | [Architecture](ARCHITECTURE.en.md) |
-| Review permissions and data flows | [Privacy](PRIVACY.en.md) |
-| Understand cellular-detection limits | [Cellular security](CELLULAR_SECURITY_DESIGN.en.md) |
-| Check feature readiness | [Roadmap](ROADMAP.en.md) |
-| Review PIN and vault behavior | [App lock security](APP_LOCK_SECURITY.en.md) |
-| Prepare a signed release | [Release guide](RELEASING.en.md) |
-| Review emergency access revocation | [Duress mode design](DURESS_MODE_DESIGN.en.md) |
-| Review Android lock-screen integration | [Android lock screen](ANDROID_LOCK_SCREEN.en.md) |
+| [Product overview](../README.en.md) | Purpose and visual introduction. |
+| [User guide](USER_GUIDE.en.md) | First launch, measurements, permissions and limits. |
+| [Closed testing](INTERNAL_TEST.md) | Test APK installation and verification scenarios (RU/EN). |
+| [Reporting](REPORTING.en.md) | Safe evidence reporting. |
 
-Every maintained document should have Russian and English versions with matching scope. If implementation and documentation disagree, verified code takes precedence; fix the discrepancy before release.
+## Architecture and development
 
-## Ordered development milestones
-[Acoustic security design and M01–M40](ACOUSTIC_ROADMAP.en.md) — competitor references, Android API constraints, current integration baseline, test gates and chat handoff. Original roadmap remains intact.
+| Document | Purpose |
+|---|---|
+| [Product roadmap](ROADMAP.en.md) | Versions and original feature backlog; not a second M01–M40 plan. |
+| [M01–M40 sequence](ACOUSTIC_ROADMAP.en.md) | Dependencies, priorities and implementation handoff. |
+| [Architecture](ARCHITECTURE.en.md) | Components and current/planned boundaries. |
+| [Decision register](ARCHITECTURE_DECISIONS.en.md) | Observed baseline and proposed decisions. |
 
-## Complete implementation contract index (design only)
+## Implementation contracts
 
-- [M04–M09: AUDIO_SESSION_CONTRACT](AUDIO_SESSION_CONTRACT.en.md)
-- [M11–M16: DSP_CONTRACT](DSP_CONTRACT.en.md)
-- [M17–M22: PLAYBACK_AUTOMATION_CONTRACT](PLAYBACK_AUTOMATION_CONTRACT.en.md)
-- [M23–M28: VAULT_EVENT_CONTRACT](VAULT_EVENT_CONTRACT.en.md)
-- [M29–M36: DEVICE_NETWORK_CONTRACT](DEVICE_NETWORK_CONTRACT.en.md)
-- [M37–M40: RELEASE_ACCEPTANCE](RELEASE_ACCEPTANCE.en.md)
+| Document | Purpose |
+|---|---|
+| [M04–M09 · Audio session](AUDIO_SESSION_CONTRACT.en.md) | Resource ownership, lifecycle, Stop/Lock. |
+| [M11–M16 · DSP](DSP_CONTRACT.en.md) | Spectrum, measurement quality and fixtures. |
+| [M17–M22 · Playback](PLAYBACK_AUTOMATION_CONTRACT.en.md) | Sound masking and safe control. |
+| [M23–M28 · Vault](VAULT_EVENT_CONTRACT.en.md) | Journal, PIN session, migration and retention. |
+| [M29–M36 · Device and network](DEVICE_NETWORK_CONTRACT.en.md) | Android capabilities, observations and providers. |
 
-M01–M03 and M10 remain defined in the acoustic roadmap; M37–M40 are recurring gates. Documentation covers all 40 milestones, not implementation status. Start M01/M03 and continue existing M26/M28 separately; see RELEASE_ACCEPTANCE for handoff.
+## Security and privacy
 
-## Security review and evidence
+| Document | Purpose |
+|---|---|
+| [Privacy](PRIVACY.en.md) | Data processing and external transfers. |
+| [Threat model](THREAT_MODEL.en.md) | F01–F09 flows and SEC-01–12 risks. |
+| [M38 · MASVS/MASTG](SECURITY_ACCEPTANCE.en.md) | Security checks and dependencies. |
+| [PIN security](APP_LOCK_SECURITY.en.md) | Current behavior and PIN boundaries. |
+| [App Lock](ANDROID_LOCK_SCREEN.en.md) | Lock design specification. |
+| [Duress Mode](DURESS_MODE_DESIGN.en.md) | Proposed emergency revocation flow. |
+| [Cellular diagnostics](CELLULAR_SECURITY_DESIGN.en.md) | Exposed fields and interpretation limits. |
 
-- [Threat model and data inventory (M02)](THREAT_MODEL.en.md) — current flows, trust boundaries, SEC-01–SEC-12 and implementation handoff.
-- [MASVS/MASTG acceptance mapping (M38)](SECURITY_ACCEPTANCE.en.md) — test evidence, scope and remaining gaps.
-- [Architecture decision register](ARCHITECTURE_DECISIONS.en.md) — proposed vs observed decisions, dependencies and change control.
+## Build, QA and release
 
-## User and tester documentation
+| Document | Purpose |
+|---|---|
+| [Development](DEVELOPMENT.en.md) | Local build and verification rules. |
+| [M39 · CI/CD](CI_CD.en.md) | Current configuration and historical rollout. |
+| [M37–M40 · Acceptance](RELEASE_ACCEPTANCE.en.md) | Current checkpoint, evidence and release gates. |
+| [Signed release](RELEASING.en.md) | Key custody and publication conditions. |
 
-- [User guide](USER_GUIDE.en.md) — first launch, practical diagnostics, interpretation and limitations.
-- [Reporting bugs and vulnerabilities](REPORTING.en.md) — safe evidence and closed-testing handoff.
-- [CI/CD architecture and operations](CI_CD.en.md) — rollout, Gradle/SDK caching, emulator jobs, exact release gates.
+## Maintenance rules
+
+- ROADMAP owns product scope; ACOUSTIC_ROADMAP owns milestone order; contracts own acceptance requirements. RELEASE_ACCEPTANCE owns current release evidence; CI_CD owns workflow variants. Dated historical checkpoints are evidence for their own revision only.
+- Use BASELINE / PROPOSED / DRAFT / MERGED / PASS / FAIL / SKIPPED / NOT RUN explicitly. A merged feature is not necessarily accepted; green CI is not physical or production validation.
+- Keep RU/EN aligned by identifiers, requirements and limitations, not merely heading count. Keep stable file paths; older unsuffixed English copies of the lock-screen, duress, cellular and release designs are compatibility references; use the linked `.en.md` and `.ru.md` variants for maintained bilingual content.
+- If code differs from the documentation, record the exact revision, correct current claims and hand off defects rather than silently weakening a contract. Do not duplicate open implementation PRs.

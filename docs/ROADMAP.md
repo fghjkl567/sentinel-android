@@ -1,5 +1,7 @@
 # Roadmap
 
+**Как читать статусы:** продуктовый backlog и исторические отметки функций. Зависимости реализации — [M01–M40](ACOUSTIC_ROADMAP.md); актуальные доказательства релиза — [приёмка](RELEASE_ACCEPTANCE.md#актуальная-контрольная-точка-2026-12-18). Отметки не означают production-сертификацию.
+
 ## Compatibility baseline
 - [x] Minimum API 23 (Android 6.0); installed-APK smoke tests on API 23/29 passed at d2ab427
 - [ ] Validate permission dialogs, audio capture and Keystore behavior on physical Android 6.0 / API 23 devices

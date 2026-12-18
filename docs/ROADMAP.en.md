@@ -1,5 +1,7 @@
 # Roadmap
 
+**Reading status:** product backlog and historical feature checkboxes. For implementation dependencies see [M01–M40](ACOUSTIC_ROADMAP.en.md); for exact current release evidence see [acceptance](RELEASE_ACCEPTANCE.en.md#current-checkpoint-2026-12-18). Checkboxes are not production certification.
+
 ## Compatibility baseline
 - [x] Minimum API 23 (Android 6.0); installed-APK smoke tests on API 23/29 passed at d2ab427
 - [ ] Validate permission dialogs, audio capture and Keystore on physical Android 6.0 / API 23 devices

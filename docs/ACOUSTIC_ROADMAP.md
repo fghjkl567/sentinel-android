@@ -1,8 +1,10 @@
 # Порядок разработки и акустическая безопасность Sentinel
 
+**Актуальные доказательства:** [контрольная точка релиза](RELEASE_ACCEPTANCE.md#актуальная-контрольная-точка-2026-12-18) и [CI/CD](CI_CD.md). База ниже историческая; последующие результаты относятся только к соответствующему артефакту.
+
 Обновлено: 2026-12-17. **Проектное предложение, не отметка о реализации.** Основной [Roadmap](ROADMAP.md) сохраняет исходные задачи и статусы. Этот документ уточняет зависимости и критерии приёмки. [English](ACOUSTIC_ROADMAP.en.md).
 
-## Контрольная точка и приоритеты
+## Историческая контрольная точка и постоянные приоритеты
 
 - main: d87f8c4; dev/0.2-diagnostics: e5bbb19, [CI 50138415768](https://github.com/fghjkl567/sentinel-android/actions/runs/50138415768) success.
 - integration/0.1.0-audit: a48f12b, [PR #5](https://github.com/fghjkl567/sentinel-android/pull/5) draft, [CI 50142934076](https://github.com/fghjkl567/sentinel-android/actions/runs/50142934076) success. PR #6 (OpenCellID bounds) отдельно; не считать слитыми.
@@ -47,8 +49,8 @@
 | ID | Приоритет | Изменение | Задача | Критерий/граница |
 |---|---|---|---|---|
 | M01 | P0 | [MODIFIED] | Сверка интеграции и закрытого APK | PR #5/#6, сравнение с dev; проверить артефакты и регрессию без merge main. |
-| M02 | P0 | [ADDED] | Модель угроз и контракты | Границы no-root, ADR, состояния и источники доказательств.; [модель угроз](THREAT_MODEL.md) |
-| M03 | P0 | [MODIFIED] | Матрица Android и target SDK | RC 018e19a: API36 Google APIs quick PASS; 3/4 профиля fail до install; полный R02 OPEN. [Доказательства](RELEASE_ACCEPTANCE.md). SDK 36 отдельно. |
+| M02 | P0 | [ADDED] | Модель угроз и контракты | Границы no-root, ADR, состояния и источники доказательств; [модель угроз](THREAT_MODEL.md) |
+| M03 | P0 | [MODIFIED] | Матрица Android и target SDK | Есть положительные проверки API35/36 на эмуляторах; текущая RC-интеграция не прошла CI. [Актуальные доказательства](RELEASE_ACCEPTANCE.md#актуальная-контрольная-точка-2026-12-18); SDK36 отдельно. |
 | M04 | P0 | [ADDED] | ProtectionController | Один владелец сессии, сериализация переходов; тесты гонок. |
 | M05 | P0 | [MODIFIED] | Разрешения и видимость | Отказ/отзыв, уведомления, Mic access, системный индикатор; без обхода. |
 | M06 | P0 | [MODIFIED] | AudioCaptureEngine | Развить AudioDiagnostics/PcmFrameBuffer; частичные чтения, отмена и release. |
@@ -83,7 +85,7 @@
 | M35 | P2 | [MODIFIED] | Maps | Google/Yandex/OSM, provider-neutral, лицензии и лимиты кеша. |
 | M36 | P2 | [MODIFIED] | Incident Reports | Пользовательские отчёты, источники и ограничения, безопасный экспорт. |
 | M37 | P0 | [MODIFIED] | Device Lab | Физические устройства, звонки, маршруты, экран, батарея и API 23–36. |
-| M38 | P0 | [ADDED] | Security Regression | IPC, permissions, backup, dependency audit, негативные тесты; сопоставить применимые контроли OWASP MASVS с тестами MASTG.; [приёмка безопасности](SECURITY_ACCEPTANCE.md) |
+| M38 | P0 | [ADDED] | Security Regression | IPC, permissions, backup, dependency audit, негативные тесты; сопоставить применимые контроли OWASP MASVS с тестами MASTG; [приёмка безопасности](SECURITY_ACCEPTANCE.md) |
 | M39 | P0 | [MODIFIED] | Release Hardening | [CI/CD rollout и signing gates](CI_CD.md); exact master CI, идентичность подписи, SHA-256, SBOM, R8 с регрессией, secrets. |
 | M40 | P0 | [MODIFIED] | Release Candidate | Подтверждённая матрица, changelog, privacy; ручное утверждение. |
 
