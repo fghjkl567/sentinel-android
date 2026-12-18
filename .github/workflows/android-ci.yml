@@ -318,6 +318,53 @@ jobs:
             exit 1
           fi
           SCRIPT
+          cat > "$RUNNER_TEMP/sentinel-emulator-entry.sh" <<'READY'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [[ "$API_LEVEL" != 36 ]]; then
+            exec bash "$RUNNER_TEMP/sentinel-emulator-tests.sh"
+          fi
+          wait_ready() {
+            local stage="$1" deadline=$((SECONDS+90)) stable=0 focus boot anim
+            while (( SECONDS < deadline )); do
+              boot=$(adb shell getprop sys.boot_completed | tr -d '\r')
+              anim=$(adb shell getprop init.svc.bootanim | tr -d '\r')
+              focus=$( { adb shell dumpsys window windows; adb shell dumpsys activity activities; } | tr -d '\r' | awk '/mCurrentFocus=/ && !/mCurrentFocus=null/ {if (!seen++) first=$0} END {print first}')
+              printf '%s: boot=%s animation=%s focus=%s\n' "$stage" "$boot" "$anim" "$focus"
+              if [[ "$focus" == *"Application Not Responding"* || "$focus" == *"Application Error"* ]]; then
+                echo "::error::System window blocks UI at $stage before APK installation"
+                return 1
+              fi
+              if [[ "$boot" == 1 && ( "$anim" == stopped || -z "$anim" ) && -n "$focus" ]]; then
+                if (( stable == 0 )); then stable=$SECONDS; fi
+                if (( SECONDS-stable >= 12 )); then return 0; fi
+              else
+                stable=0
+              fi
+              sleep 3
+            done
+            echo "::error::System failed readiness check at $stage"
+            return 1
+          }
+          mkdir -p ci-results
+          capture() {
+            adb shell dumpsys activity activities > ci-results/activity.txt 2>&1 || true
+            adb shell dumpsys window windows > ci-results/window.txt 2>&1 || true
+            adb logcat -d -b crash > ci-results/crash.txt 2>&1 || true
+            adb logcat -d -b events -t 300 > ci-results/events.txt 2>&1 || true
+          }
+          trap capture EXIT
+          [[ "$(adb get-serialno)" == emulator-* ]]
+          [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == 36 ]]
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell input keyevent 82
+          wait_ready initial-boot
+          adb shell wm size 1080x1920
+          adb shell wm density 420
+          wait_ready viewport
+          bash "$RUNNER_TEMP/sentinel-emulator-tests.sh"
+          READY
 
       - name: Run smoke and instrumentation on one emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -338,7 +385,7 @@ jobs:
             -no-window -gpu swiftshader_indirect -feature -Vulkan
             -camera-back none -camera-front none -no-boot-anim
             ${{ env.API_LEVEL == '23' && ((steps.avd-cache.outcome == 'success' && steps.avd-cache.outputs.cache-hit == 'true') || (steps.avd-cache.outcome != 'failure' && steps.generate-avd.outcome == 'success')) && '-no-snapshot-save' || '-no-snapshot' }}
-          script: bash "$RUNNER_TEMP/sentinel-emulator-tests.sh"
+          script: bash "$RUNNER_TEMP/sentinel-emulator-entry.sh"
 
       - name: Save exact SDK system image (opt-in)
         if: >-
@@ -388,11 +435,15 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        api: [35, 36]
+        include:
+          - api: 35
+            target: google_apis
+          - api: 36
+            target: default
     env:
       API_LEVEL: ${{ matrix.api }}
       AVD_ARCH: x86_64
-      SDK_TARGET: google_apis
+      SDK_TARGET: ${{ matrix.target }}
       HAS_AUDIO: ${{ needs.build.outputs.audio }}
       EXPECTED_APK_SHA: ${{ needs.build.outputs.apk-sha }}
       EXPECTED_TEST_SHA: ${{ needs.build.outputs.test-sha }}
