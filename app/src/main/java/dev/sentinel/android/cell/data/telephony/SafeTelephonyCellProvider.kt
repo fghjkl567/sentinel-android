@@ -5,11 +5,13 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.CellIdentityNr
+import android.telephony.CellIdentityTdscdma
 import android.telephony.CellInfo
 import android.telephony.CellInfoCdma
 import android.telephony.CellInfoGsm
 import android.telephony.CellInfoLte
 import android.telephony.CellInfoNr
+import android.telephony.CellInfoTdscdma
 import android.telephony.CellInfoWcdma
 import android.telephony.TelephonyManager
 import androidx.annotation.RequiresApi
@@ -66,6 +68,9 @@ class SafeTelephonyCellProvider(
         if (Build.VERSION.SDK_INT >= 29 && info is CellInfoNr) {
             return toNrTower(info)
         }
+        if (Build.VERSION.SDK_INT >= 29 && info is CellInfoTdscdma) {
+            return toTdscdmaTower(info)
+        }
         return when (info) {
             is CellInfoLte -> {
                 val id = info.cellIdentity
@@ -117,11 +122,21 @@ class SafeTelephonyCellProvider(
     @RequiresApi(29)
     private fun toNrTower(info: CellInfoNr): CellTower? {
         val id = info.cellIdentity as? CellIdentityNr ?: return null
-        val mcc = id.mccString?.toIntOrNull()?.takeIf { it in 0..999 } ?: return null
+        val mcc = id.mccString?.toIntOrNull()?.takeIf { it in 1..999 } ?: return null
         val mnc = id.mncString?.toIntOrNull()?.takeIf { it in 0..999 } ?: return null
         val tac = validNonNegativeInt(id.tac) ?: return null
-        val nci = id.nci.takeUnless { it == CellInfo.UNAVAILABLE_LONG || it < 0L } ?: return null
-        return CellTower(mcc, mnc, tac, nci, CellRadioType.NR, info.cellSignalStrength.dbm)
+        val nci = id.nci.takeUnless { it == CellInfo.UNAVAILABLE_LONG || it == Long.MAX_VALUE || it < 0L } ?: return null
+        return CellTower(mcc, mnc, tac, nci, CellRadioType.NR, sanitizeDbm(info.cellSignalStrength.dbm))
+    }
+
+    @RequiresApi(29)
+    private fun toTdscdmaTower(info: CellInfoTdscdma): CellTower? {
+        val id = info.cellIdentity as? CellIdentityTdscdma ?: return null
+        val mcc = id.mccString?.toIntOrNull()?.takeIf { it in 1..999 } ?: return null
+        val mnc = id.mncString?.toIntOrNull()?.takeIf { it in 0..999 } ?: return null
+        val lac = validNonNegativeInt(id.lac) ?: return null
+        val cid = validNonNegativeInt(id.cid)?.toLong() ?: return null
+        return CellTower(mcc, mnc, lac, cid, CellRadioType.WCDMA, sanitizeDbm(info.cellSignalStrength.dbm))
     }
 
     private fun extractMccMnc(
@@ -130,8 +145,8 @@ class SafeTelephonyCellProvider(
         legacyMcc: Int,
         legacyMnc: Int
     ): Pair<Int, Int>? {
-        val mcc = mccStr?.toIntOrNull()?.takeIf { it in 0..999 }
-            ?: legacyMcc.takeIf { it in 0..999 }
+        val mcc = mccStr?.toIntOrNull()?.takeIf { it in 1..999 }
+            ?: legacyMcc.takeIf { it in 1..999 }
             ?: return null
         val mnc = mncStr?.toIntOrNull()?.takeIf { it in 0..999 }
             ?: legacyMnc.takeIf { it in 0..999 }
@@ -140,5 +155,8 @@ class SafeTelephonyCellProvider(
     }
 
     private fun validNonNegativeInt(value: Int): Int? =
-        value.takeUnless { it == Int.MAX_VALUE || it < 0 }
+        value.takeUnless { it == Int.MAX_VALUE || it == CellInfo.UNAVAILABLE || it < 0 }
+
+    private fun sanitizeDbm(value: Int): Int =
+        if (value in -150..-10) value else Int.MAX_VALUE
 }

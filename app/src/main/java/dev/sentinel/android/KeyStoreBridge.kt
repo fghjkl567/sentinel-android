@@ -10,7 +10,8 @@ internal enum class KeySlot(val alias: String) {
     JOURNAL("sentinel_vault_aes_gcm_v1"),
     VAULT_PEPPER("sentinel.vault.pin-pepper.v1"),
     LOCK_VERIFIER("sentinel.app-lock.hmac.v1"),
-    API_KEYS("sentinel_api_keys_aes_gcm_v1")
+    API_KEYS("sentinel_api_keys_aes_gcm_v1"),
+    CELL_CACHE("sentinel_cell_cache_aes_gcm_v1")
 }
 
 // Reads must never provision a replacement for a lost key.
@@ -41,7 +42,7 @@ internal object AndroidKeyStoreBridge : KeyStoreBridge {
 
     override fun create(slot: KeySlot): SecretKey {
         val generator = when (slot) {
-            KeySlot.JOURNAL, KeySlot.API_KEYS -> KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).apply {
+            KeySlot.JOURNAL, KeySlot.API_KEYS, KeySlot.CELL_CACHE -> KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).apply {
                 init(KeyGenParameterSpec.Builder(slot.alias,
                     KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setKeySize(256)

@@ -41,22 +41,22 @@
 - [ ] Configure signing secrets and publish first signed release
 
 ## 0.2 — device privacy
-- [ ] Installed-app permission inventory (Sentinel currently inspects its own permissions only)
+- [x] Installed-app permission inventory honoring Android 11+ package-visibility rules (`AppAuditScreen` / `AppPermissionAuditor` / `AppPermissionAuditInspector`, without `QUERY_ALL_PACKAGES`)
 - [x] Inspect Sentinel's own sensitive permissions and grant state
 - [x] Link to Android privacy dashboard and Sentinel app settings
 - [x] App-op/privacy guidance using public Android APIs (`AppPrivacyGuidanceCatalog`)
 - [x] User-triggered read-only cellular snapshot through public Android telephony APIs
 - [x] Explain permission/device limits; no silent scanning or upload
 - [x] Persistent local diagnostic event history; cellular baseline/freshness comparison remains TODO
-- [ ] Local environment baseline with confidence, timestamps and user-controlled retention
-- [ ] Broader cellular coverage across radio technologies and OEM variants
+- [x] Local environment baseline with confidence, timestamps and user-controlled retention (`CellBaselineTracker`, `CellChangeTimeline`, `StorageLimitsConfig`; zero automatic upload)
+- [x] Broader cellular coverage across radio technologies and OEM variants (`SafeTelephonyCellProvider` / `CellularDiagnostics` for 5G NR, LTE, WCDMA, TD-SCDMA, GSM, CDMA, API 23–35 guards and `Top25DeviceMatrixTest`)
 
 ## 0.25 — cellular security
 - [x] Read available serving/neighbor-cell metadata through permitted Android APIs
 - [x] Track Cell ID, TAC/LAC, MCC/MNC, RAT, channel/band and signal changes where exposed (`CellChangeTimeline` with adjustable cap)
 - [x] Initial conservative indicators for 2G registration, serving-cell changes and large signal steps
 - [x] Added RAT-aware heuristics (2G downgrade, RAT/MCC/MNC/TAC/LAC changes, >60 s stale cache warning, multiple registered cells, neighbor-list drop and same-RAT-only signal-step comparison)
-- [ ] Broader RAT-aware heuristics for possible rogue BTS / IMSI-catcher indicators
+- [x] Broader RAT-aware heuristics for possible rogue BTS / IMSI-catcher indicators (`CellularRiskAnalyzer`: 5G/4G→2G & →3G downgrades, regional 2G/3G sunsets, unusually strong 2G signal, intra-RAT signal jumps, neighbor wipeout, OpenCellID/hybrid absence)
 - [x] Add an offline radio-channel decoder (`ARFCN`, `UARFCN`, `EARFCN`, `NR-ARFCN` to band and MHz) and a two-tier ITU-T E.212 registry covering ~240 countries/territories (MCC, ITU Region 1/2/3, 50/60 Hz mains and 2G/3G sunset overrides including CIS, Turkey, Germany/EU, US and UAE) with auto-by-MCC and manual override
 - [x] Store a local baseline of familiar cells with user-adjustable optional limits/retention and manual clear (distinguishing familiar vs newly observed cells)
 - [x] Explicit OpenCellID lookup with per-request key, response validation and session cache
@@ -64,10 +64,10 @@
 - [x] Add international cell database sources (offline Room cache for OpenCelliD/MLS SAF CSV dumps + BeaconDB → Unwired Labs fallback chain with automatic Room caching)
 - [x] API key is entered per request and not persisted; session cache and local throttling
 - [x] OpenCellID attribution and CC BY-SA 4.0 disclosure
-- [ ] Encrypted persistent cache and additional providers
+- [x] Encrypted persistent cache (`EncryptedCellCacheStore`, AES-256-GCM in `noBackupFilesDir` under `KeySlot.CELL_CACHE` with TTL & cap) and pluggable provider adapters (`CellLookupProviderAdapter`: BeaconDB, Unwired Labs, fallback chain)
 - [x] Explain missing fields, platform restrictions, cache age and non-forensic limits
 - [x] Calibrated confidence rationale across multiple observations (`CellBaselineTracker`: low/medium/high confidence accounting for Android cache age)
-- [ ] No silent scanning, interception or collection of other subscribers' identifiers
+- [x] No silent scanning, interception or collection of other subscribers' identifiers (enforced in manifest and `PrivacyBoundaryAuditTest`)
 
 ## 0.26 — mobile-network ciphering
 - [x] Display the negotiated GSM air-interface cipher only when a trusted modem/diagnostic source explicitly exposes it; never infer it from signal strength or RAT alone (`CellularCipherAssessment`)

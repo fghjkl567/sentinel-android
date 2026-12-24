@@ -98,12 +98,41 @@ object CellularRiskAnalyzer {
                 explanation = text(isRussian, "Переход с LTE/5G на GSM снижает защиту радиоканала. Причиной могут быть покрытие, голосовой вызов (CSFB) или настройки оператора; единичный переход не доказывает IMSI-catcher.", "Dropping from LTE/5G to GSM reduces air-interface protection. Coverage, voice fallback (CSFB) or carrier settings can explain this; a single drop does not prove an IMSI catcher."),
                 severity = Severity.MODERATE
             )
+        } else if (previousServing != null && previousRank >= 4 && currentRank == 3) {
+            val sunset3g = regionProfile?.status3g == RadioStatus.SUNSET
+            findings += Finding(
+                code = "RAT_DOWNGRADE_TO_3G",
+                title = text(isRussian, "Понижение поколения сети до 3G", "Radio technology dropped to 3G"),
+                explanation = text(
+                    isRussian,
+                    "Переход с ${previousServing.technology} на ${serving.technology}. Часто бывает при CSFB-звонке или слабом покрытии LTE/5G; в регионах с отключённым 3G требует повышенного внимания.",
+                    "Dropped from ${previousServing.technology} to ${serving.technology}. Common during CSFB voice fallback or weak LTE/5G coverage; warrants closer review where 3G is sunset."
+                ),
+                severity = if (sunset3g) Severity.MODERATE else Severity.LOW
+            )
         } else if (previousServing != null && !previousServing.technology.equals(serving.technology, ignoreCase = true)) {
             findings += Finding(
                 code = "RAT_CHANGED",
                 title = text(isRussian, "Изменилась технология сети", "Radio technology changed"),
                 explanation = text(isRussian, "Переключение с ${previousServing.technology} на ${serving.technology} обычно происходит при перемещении или изменении покрытия.", "Switching from ${previousServing.technology} to ${serving.technology} is common during movement or coverage changes."),
                 severity = Severity.INFO
+            )
+        }
+
+        if (currentRank == 2 && serving.signalDbm in -52..-10) {
+            findings += Finding(
+                code = "UNUSUALLY_STRONG_2G_SIGNAL",
+                title = text(
+                    isRussian,
+                    "Необычно сильный сигнал 2G (${serving.signalDbm} dBm)",
+                    "Unusually strong 2G signal (${serving.signalDbm} dBm)"
+                ),
+                explanation = text(
+                    isRussian,
+                    "Очень высокий уровень сигнала GSM может встречаться прямо под базовой станцией оператора, но в сочетании с новым Cell ID или сбросом с 4G/5G требует сверки по карте и базе БС.",
+                    "Very strong GSM RSSI can occur directly beneath a carrier mast, but combined with a new Cell ID or 4G/5G drop it warrants cross-checking on the tower map."
+                ),
+                severity = Severity.LOW
             )
         }
 

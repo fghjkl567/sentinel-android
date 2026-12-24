@@ -21,7 +21,9 @@ class HybridCellRepository(
     private val cellTowerDao: CellTowerDao,
     private val beaconDbApi: BeaconDbApi,
     private val unwiredLabsApi: UnwiredLabsApi,
-    private val clockMs: () -> Long = { System.currentTimeMillis() }
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val readEncryptedCache: (CellTower) -> CellVerificationResult.Verified? = { null },
+    private val writeEncryptedCache: (CellVerificationResult.Verified) -> Unit = {}
 ) : CellRepository {
 
     override suspend fun verifyTower(
@@ -68,6 +70,9 @@ class HybridCellRepository(
         unwiredLabsToken: String?,
         allowNetwork: Boolean
     ): CellVerificationResult {
+        readEncryptedCache(tower)?.let { cached ->
+            if (isValidCoordinates(cached.latitude, cached.longitude)) return cached
+        }
         cellTowerDao.findTower(tower.mcc, tower.mnc, tower.lac, tower.cid)?.let { cached ->
             if (isValidCoordinates(cached.latitude, cached.longitude)) {
                 return CellVerificationResult.Verified(
@@ -192,6 +197,7 @@ class HybridCellRepository(
     }
 
     private suspend fun cacheVerifiedTower(verified: CellVerificationResult.Verified) {
+        writeEncryptedCache(verified)
         cellTowerDao.upsert(
             CellTowerEntity(
                 mcc = verified.tower.mcc,

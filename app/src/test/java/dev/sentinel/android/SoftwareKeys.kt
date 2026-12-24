@@ -13,7 +13,7 @@ internal class SoftwareKeys : KeyStoreBridge {
 
     override fun create(slot: KeySlot): SecretKey {
         check(!contains(slot)) { "Unexpected key replacement" }
-        val algorithm = if (slot == KeySlot.JOURNAL || slot == KeySlot.API_KEYS) "AES" else "HmacSHA256"
+        val algorithm = if (slot == KeySlot.JOURNAL || slot == KeySlot.API_KEYS || slot == KeySlot.CELL_CACHE) "AES" else "HmacSHA256"
         return KeyGenerator.getInstance(algorithm).run {
             init(256)
             generateKey().also { entries[slot] = it }

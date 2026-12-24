@@ -83,8 +83,8 @@ internal fun AppAuditScreen(
             Text(
                 UiText.get(
                     context,
-                    "Отдельный оффлайн-модуль: анализирует фактически выданные связки «Сбор данных × Канал передачи (Интернет / SMS / Bluetooth)». Нажмите на любое приложение для подробного разбора.",
-                    "Dedicated offline module: analyzes actually GRANTED combinations of Data Collection x Exfiltration Channels (Internet / SMS / Bluetooth). Tap any app for a full breakdown."
+                    "Отдельный оффлайн-модуль: анализирует фактически выданные связки «Сбор данных × Канал передачи (Интернет / SMS / Bluetooth)». Нажмите на любое приложение для подробного разбора. Ограничение Android 11+: без QUERY_ALL_PACKAGES видны приложения с точкой входа в лаунчер (и системные пакеты, доступные ОС).",
+                    "Dedicated offline module: analyzes actually GRANTED combinations of Data Collection x Exfiltration Channels (Internet / SMS / Bluetooth). Tap any app for a full breakdown. Android 11+ visibility limit: without QUERY_ALL_PACKAGES, launcher-visible apps (and OS-exposed packages) are audited."
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

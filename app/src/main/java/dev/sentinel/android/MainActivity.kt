@@ -122,10 +122,24 @@ class MainActivity : ComponentActivity() {
         val baselinePrefs = app.getSharedPreferences("sentinel_cell_baseline", Context.MODE_PRIVATE)
         val limitsStore = StorageLimitsStore(app)
         val apiKeyStore = EncryptedApiKeyStore(app)
+        val encryptedCellCache = EncryptedCellCacheStore(app)
         val hybridRepo = HybridCellRepository(
             cellTowerDao = cellDb.cellTowerDao(),
             beaconDbApi = CellRemoteClientFactory.createBeaconDbApi(),
-            unwiredLabsApi = CellRemoteClientFactory.createUnwiredLabsApi()
+            unwiredLabsApi = CellRemoteClientFactory.createUnwiredLabsApi(),
+            readEncryptedCache = { tower ->
+                encryptedCellCache.getVerified(tower, ttlMs = limitsStore.load().openCellIdCacheTtlMs)
+            },
+            writeEncryptedCache = { verified ->
+                encryptedCellCache.put(
+                    tower = verified.tower,
+                    latitude = verified.latitude,
+                    longitude = verified.longitude,
+                    accuracyMeters = verified.accuracyMeters,
+                    provider = verified.source.name,
+                    ttlMs = limitsStore.load().openCellIdCacheTtlMs
+                )
+            }
         )
         viewModelFactory {
             initializer {
@@ -135,7 +149,12 @@ class MainActivity : ComponentActivity() {
                     clearLookupCache = { OpenCellIdLookup.clearCache() },
                     hybridRepository = hybridRepo,
                     countCachedTowers = { withContext(Dispatchers.IO) { cellDb.cellTowerDao().count() } },
-                    clearCachedTowers = { withContext(Dispatchers.IO) { cellDb.cellTowerDao().deleteAll() } },
+                    clearCachedTowers = {
+                        withContext(Dispatchers.IO) {
+                            cellDb.cellTowerDao().deleteAll()
+                            encryptedCellCache.clear()
+                        }
+                    },
                     loadBaseline = { dev.sentinel.android.cell.CellBaselineTracker.deserialize(baselinePrefs.getString("baseline_v1", null)) },
                     saveBaseline = { serialized -> baselinePrefs.edit().putString("baseline_v1", serialized).apply() },
                     limitsProvider = { limitsStore.load() },
