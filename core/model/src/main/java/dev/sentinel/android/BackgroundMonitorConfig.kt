@@ -241,7 +241,7 @@ data class UltrasonicTriggerConfig(
     val notifyOnTrigger: Boolean = true,
     val cooldownSeconds: Int = 10,
     val reaction: SurveillanceReactionConfig = SurveillanceReactionConfig(
-        action = SurveillanceReactionAction.OPEN_AIRPLANE_MODE
+        action = SurveillanceReactionAction.NOTIFY_ONLY
     ),
     val cooldownTiming: FlexibleTimingSpec = FlexibleTimingSpec.fromSeconds(cooldownSeconds)
 ) {

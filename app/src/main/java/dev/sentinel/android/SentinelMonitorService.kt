@@ -305,8 +305,15 @@ class SentinelMonitorService : Service() {
                 when (reaction.action) {
                     SurveillanceReactionAction.NOTIFY_ONLY -> Unit
                     SurveillanceReactionAction.OPEN_AIRPLANE_MODE -> {
-                        // Notification already includes 1-tap Airplane mode shortcut; also open settings if permitted
-                        TriggerActionExecutor.openAirplaneModeSettings(applicationContext)
+                        // Do not hijack the user's screen out of Sentinel when foreground protection is active;
+                        // the notification already offers a 1-tap Airplane mode shortcut.
+                        val cfgNow = MonitorConfigStore(applicationContext).loadMonitor()
+                        val appInForeground = runCatching {
+                            ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                        }.getOrDefault(false)
+                        if (!appInForeground || cfgNow.alertPopupMode == AlertPopupMode.ALWAYS_HEADS_UP) {
+                            TriggerActionExecutor.openAirplaneModeSettings(applicationContext)
+                        }
                     }
                     SurveillanceReactionAction.MASKING_PINK_NOISE -> {
                         TriggerActionExecutor.playMaskingBurstBlocking(MaskingNoiseProfile.PINK, resolvedDurMs, reaction.safeVolumeFraction)
