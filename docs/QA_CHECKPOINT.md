@@ -278,6 +278,17 @@ Debug APK SHA-256 `5c3661cb0e61b30be6c9e6787363ae90f0fcceb8b5d474c85997944628090
 
 First physical OEM verification (`arm64-v8a`, Android 14 / API 34, hardware Keystore v41 / TEE, `audio.pro` / `audio.low_latency`): all **6/6** instrumentation & hardware tests passed in **14.2 s** (`AndroidKeyStoreIntegrationTest` 4/4 on hardware TEE, `AudioDiagnosticsTest` 1/1 on the real microphone, `AudioHardwareCapabilitiesInstrumentedTest` 1/1 reporting `48000 Hz · 192 frames/buffer` and `UNPROCESSED` support), `FLAG_SECURE` verified via `dumpsys window`, and live walkthrough of device profile, hygiene, radio perimeter, passive `LinkProperties`, map layer, audio masking, Room Check, and `ModuleConfigStore` persistence across `force-stop` completed with **0 crashes / 0 ANRs**. Test package `dev.sentinel.android.test` was uninstalled after verification. Remaining hardware checks: physical Android 6.0 (API 23), live SIM modem + external lookup, live `LocalDnsVpnService`, measured microphone frequency response, spoken TalkBack walkthrough, and signed release upgrade with incremented `versionCode`.
 
+## 24.12.2026 · Полная сверка перед 0.5 на коммите `0f73926` / Pre-0.5 exact-commit verification (`0f73926`)
+
+| Проверка / Check | Результат / Result | Детали / Details |
+|---|---|---|
+| `./gradlew --offline fastCheck` | **PASS** | `:core:model:test` + `:app:testDebugUnitTest` (**345/345 OK**), JaCoCo **98.0% lines / 87.3% branches** (все 8 крипто-классов ≥ 80%), Android Lint **0 errors** |
+| `python3 -m unittest discover -s tools` | **22/22 OK** | Все вспомогательные инструменты сборки/проверки |
+| `shellcheck scripts/run-local-ci.sh` | **PASS (0 warnings)** | Чистая проверка CI-скрипта |
+| `assembleDebug` + `assembleDebugAndroidTest` + `-Psentinel.offline=true assembleDebug` | **PASS** | Все три варианта APK (стандартный, инструментальный, офлайн без `INTERNET`) собраны чисто |
+| `headless_api34` (`emulator-5584`) `AndroidKeyStoreIntegrationTest` | **4/4 PASS (57.3 s)** | Реальный провайдер AndroidKeyStore API 34 |
+| `headless_api34` (`emulator-5584`) `bmgr backupnow dev.sentinel.android` (LocalTransport) | **PASS (`Backup is not allowed`)** | Подтверждён отказ ОС в резервном копировании с `allowBackup=false`, `fullBackupContent=false`, `data_extraction_rules.xml` |
+
 ## Задание для продолжения / Handoff
 
 Продолжай Skewy с этой контрольной точки. Сверь удалённые ветки, инструкции и локальные правки. Используй локальный .env.qa, один эмулятор, до двух Gradle workers. Не повторяй пройденную AOSP-матрицу. Проверь доступ к KVM и место для распаковки SDK и создания AVD. Для API 33 проверенная распаковка разреженного образа и временный AVD в памяти решили проблему места. Не повторяй успешный прогон API 33 без изменения условий. На API 31 сценарий прошёл. На API 36 две попытки заблокированы зависанием System UI. Не повторяй их без смены ревизии образа или стенда. На API 26 используй приложенный патч. Сохрани ошибки Google APIs и используй только указанный APK master. Не повторяй проверенную замену отладочных APK на API 29 без изменений кода. Замены release-APK с одинаковым кодом версии прошли. Продолжай с блокеров Google APIs и проверки статуса обязательных CI-гейтов. Не запускай платные проверки. При появлении следующей версии проверь переход с повышением versionCode. Остановись после двух попыток исправить одну ошибку. Обнови обе дорожные карты по фактам. Сохрани обязательные CI-гейты. Без платных Actions, production-ключей, публикаций и force-push.

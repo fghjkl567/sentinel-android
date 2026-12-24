@@ -7,7 +7,7 @@
 - [x] Tested three 0.1.0 release APKs signed with one disposable key on API 29. Both replacements preserved PIN, manual lock, disabled auto-lock, permission and two AUDIO entries. No version code increase was tested.
 - [x] Reconciled PR #10 with RC. Retained both hardened workflows and all required checks.
 - [x] Reconciled PR #7 with Diagnostics. Linked the contracts and separated historical results from current QA.
-- [ ] Verify required checks on the exact commits before promotion.
+- [x] Verify required checks on the exact commits before promotion (`0f73926`: `fastCheck` 345/345 + JaCoCo 98.0%/87.3% + Lint 0, `tools` 22/22, `shellcheck`, `offline` APK, `headless_api34` `AndroidKeyStoreIntegrationTest` 4/4 & `bmgr` backup denial; see [QA_CHECKPOINT.md](QA_CHECKPOINT.md)).
 - [x] Google APIs 26 passed all seven checks on a fresh emulator with master APK `018e19a` and a [local runner fix](qa/api26-logcat.patch). No ANR or fatal exception appeared in captured logs.
 - [ ] Finish [Google APIs acceptance](QA_CHECKPOINT.md). API 28, 30 and 35 scripts passed with system ANRs. On API 36 the phone process previously stopped responding before installation. Two runs on 22 December stopped at the same stage with System UI ANRs. After two System UI ANRs, API 33 passed all seven checks on a separate KVM host. API 31 passed all seven checks on the same host.
 - [x] Verify the debug APK on local AOSP x86_64 emulators (2026-12-20). All four booted, installed the APK and launched the app. Smoke checks passed after UI automation fixes. Permission state was checked using ADB grants.
@@ -190,7 +190,7 @@
 ## Security notes
 - In Diagnostics the PIN initially gates app access. **Protect journal with PIN** optionally migrates the AES-256-GCM journal to a random key protected by both the PIN and Android Keystore. After migration a cold start requires the PIN, even with auto-lock off.
 - The PIN verifier is a salted PBKDF2 result additionally keyed with a non-exportable Android Keystore HMAC key. This is not a substitute for vault encryption.
-- Do not enable Duress Mode until PIN-bound key wrapping, crash-safe migration, key revocation and emergency behavior are implemented and device-tested. Journal encryption is implemented; Duress Mode is not.
+- Duress Mode and Guest PIN are implemented (`DuressAndGuestPinStore`, `DuressDestructionCoordinator`, `EmergencyContactNotifier`), disabled by default, and require explicit acknowledgement of irreversible key revocation; setup and verification never erase data. Physical Android 6.0 validation and signed production release remain open.
 - Duress Mode must not promise a full-device wipe or reliable NAND overwrite. Its supported target is cryptographic erasure of Sentinel-controlled data followed by best-effort file cleanup.
 - Guest access, if implemented, is a restricted projection of explicitly allowed data; it must not require a second full data store. Storage constraints apply across all features, not only the vault.
 - At least one completed CI run has passed. Debug APKs are temporary CI artifacts, not signed production releases.
