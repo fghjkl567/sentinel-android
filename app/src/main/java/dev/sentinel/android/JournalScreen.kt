@@ -1,0 +1,401 @@
+package dev.sentinel.android
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+@Composable
+internal fun JournalScreen(
+    events: List<EventLogger.Event>,
+    journalStatus: String?,
+    pinBoundJournal: Boolean,
+    categoryFilter: JournalCategoryFilter,
+    retentionWindow: JournalRetentionWindow,
+    exportStatus: String?,
+    onSelectCategory: (JournalCategoryFilter) -> Unit,
+    onSelectRetentionWindow: (JournalRetentionWindow) -> Unit,
+    onExportReport: () -> Unit,
+    onCopyReport: () -> Unit,
+    onCopySingleEvent: (EventLogger.Event) -> Unit = {},
+    onJumpToEventSection: (String) -> Unit = {},
+    onClearJournalEntries: () -> Unit = {},
+    onResetJournalFilters: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    val stack = LocalDensity.current.fontScale > 1.3f
+    val nowMs = remember(events, retentionWindow) { System.currentTimeMillis() }
+
+    val windowEvents = remember(events, retentionWindow, nowMs) {
+        events.filter { event -> retentionWindow.includes(event.timestampMs, nowMs) }
+    }
+    val typeCounts = remember(windowEvents) {
+        JournalCategoryFilter.entries.associateWith { filter ->
+            windowEvents.count { event -> filter.matchesCategory(event.category) }
+        }
+    }
+    val filtered = remember(windowEvents, categoryFilter) {
+        windowEvents.filter { event -> categoryFilter.matchesCategory(event.category) }
+    }
+    val formatter = remember { SimpleDateFormat("dd.MM HH:mm:ss", Locale.US) }
+    val utcFormatter = remember {
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+    }
+
+    var selectedEvent by remember { mutableStateOf<EventLogger.Event?>(null) }
+    var confirmClearOpen by remember { mutableStateOf(false) }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CardHeadingRow(
+                    title = UiText.get(context, "Зашифрованный журнал", "Encrypted journal"),
+                    helpTopicId = "journal",
+                    trailing = {
+                        StatusPill(
+                            text = if (pinBoundJournal) "AES + PIN" else "AES-256-GCM",
+                            tone = if (pinBoundJournal) StatusTone.OK else StatusTone.NEUTRAL
+                        )
+                    }
+                )
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Показано: ${filtered.size} из ${events.size} · период: ${retentionWindow.label(true)}",
+                                "Showing: ${filtered.size} of ${events.size} · window: ${retentionWindow.label(false)}"
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            journalStatus ?: UiText.get(
+                                context,
+                                "Нажмите на любую запись ниже, чтобы открыть подробный разбор события.",
+                                "Tap any entry below to inspect full event details and recommendations."
+                            ),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+
+                SentinelDropdownButton(
+                    label = UiText.get(context, "Тип записей", "Entry type"),
+                    options = JournalCategoryFilter.entries.map { cat ->
+                        val count = typeCounts[cat] ?: 0
+                        cat to "${cat.label(isRussian)} ($count)"
+                    },
+                    selected = categoryFilter,
+                    onSelect = onSelectCategory
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (cat in JournalCategoryFilter.entries) {
+                        val selected = categoryFilter == cat
+                        val count = typeCounts[cat] ?: 0
+                        val chipLabel = if (count > 0 || cat == JournalCategoryFilter.ALL) {
+                            "${cat.label(isRussian)} ($count)"
+                        } else {
+                            cat.label(isRussian)
+                        }
+                        if (selected) {
+                            Button(onClick = { onSelectCategory(cat) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(chipLabel)
+                            }
+                        } else {
+                            OutlinedButton(onClick = { onSelectCategory(cat) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(chipLabel)
+                            }
+                        }
+                    }
+                }
+
+                SentinelDropdownButton(
+                    label = UiText.get(context, "Период просмотра", "Time window"),
+                    options = JournalRetentionWindow.entries.map { it to it.label(isRussian) },
+                    selected = retentionWindow,
+                    onSelect = onSelectRetentionWindow
+                )
+
+                if (stack) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = onExportReport, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(UiText.get(context, "Экспорт отчёта (SAF)", "Export report (SAF)"))
+                        }
+                        OutlinedButton(onClick = onCopyReport, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(UiText.get(context, "Копировать защищённо", "Sensitive copy"))
+                        }
+                    }
+                } else {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)
+                    ) {
+                        Button(onClick = onExportReport, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)) {
+                            Text(UiText.get(context, "Экспорт SAF", "Export SAF"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(onClick = onCopyReport, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)) {
+                            Text(UiText.get(context, "Копировать", "Copy"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                exportStatus?.let { msg ->
+                    Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+
+                if (stack) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = onResetJournalFilters,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text(UiText.get(context, "Сбросить фильтры", "Reset filters"))
+                        }
+                        if (events.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { confirmClearOpen = true },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text(UiText.get(context, "Очистить журнал (${events.size})", "Clear journal (${events.size})"))
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)
+                    ) {
+                        OutlinedButton(
+                            onClick = onResetJournalFilters,
+                            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                        ) {
+                            Text(UiText.get(context, "Сбросить фильтры", "Reset filters"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (events.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { confirmClearOpen = true },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                            ) {
+                                Text(UiText.get(context, "Очистить (${events.size})", "Clear (${events.size})"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            Card(Modifier.fillMaxWidth()) {
+                Text(
+                    UiText.get(
+                        context,
+                        "Записей по выбранному фильтру пока нет. События диагностики, проверок и триггеров появятся здесь автоматически.",
+                        "No entries match the current filter yet. Diagnostic, scan and trigger events will appear here automatically."
+                    ),
+                    modifier = Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            for (event in filtered.asReversed().take(80)) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable { selectedEvent = event },
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val matchedType = JournalCategoryFilter.fromCategory(event.category)
+                            val pillLabel = matchedType?.label(isRussian) ?: event.category
+                            StatusPill(
+                                text = pillLabel,
+                                tone = when (event.category.uppercase(Locale.US)) {
+                                    "BEACON", "TRIGGER", "CAMERA" -> StatusTone.ALERT
+                                    "CELL", "NETWORK" -> StatusTone.WARN
+                                    "AUDIO", "SPECTRUM" -> StatusTone.OK
+                                    else -> StatusTone.NEUTRAL
+                                }
+                            )
+                            Text(
+                                text = formatter.format(Date(event.timestampMs)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = event.message,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            text = UiText.get(context, "Нажмите для подробностей →", "Tap for details →"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    selectedEvent?.let { ev ->
+        val insight = remember(ev, isRussian) {
+            JournalEventInspector.inspect(ev.category, ev.message, isRussian)
+        }
+        AlertDialog(
+            onDismissRequest = { selectedEvent = null },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(text = ev.category, tone = StatusTone.OK)
+                    Text(insight.title, style = MaterialTheme.typography.titleMedium)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        UiText.get(
+                            context,
+                            "Время: ${formatter.format(Date(ev.timestampMs))} (${utcFormatter.format(Date(ev.timestampMs))})",
+                            "Time: ${formatter.format(Date(ev.timestampMs))} (${utcFormatter.format(Date(ev.timestampMs))})"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = ev.message,
+                            modifier = Modifier.padding(10.dp),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                        )
+                    }
+                    Text(insight.explanation, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        UiText.get(context, "Рекомендация: ", "Recommendation: ") + insight.recommendation,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    OutlinedButton(
+                        onClick = { onCopySingleEvent(ev) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                    ) {
+                        Text(UiText.get(context, "Копировать запись (EXTRA_IS_SENSITIVE)", "Copy entry (EXTRA_IS_SENSITIVE)"))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = insight.targetSection
+                        selectedEvent = null
+                        onJumpToEventSection(target)
+                    }
+                ) {
+                    Text(UiText.get(context, "Открыть раздел →", "Open section →"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { selectedEvent = null }) {
+                    Text(UiText.get(context, "Закрыть", "Close"))
+                }
+            }
+        )
+    }
+
+    if (confirmClearOpen) {
+        AlertDialog(
+            onDismissRequest = { confirmClearOpen = false },
+            title = { Text(UiText.get(context, "Очистить журнал?", "Clear journal?")) },
+            text = {
+                Text(
+                    UiText.get(
+                        context,
+                        "Будут удалены все ${events.size} записей журнала. Ключи шифрования Android Keystore и PIN-защита останутся нетронутыми.",
+                        "All ${events.size} journal entries will be removed. Android Keystore keys and PIN protection remain intact."
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmClearOpen = false
+                        onClearJournalEntries()
+                    }
+                ) {
+                    Text(UiText.get(context, "Очистить", "Clear"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearOpen = false }) {
+                    Text(UiText.get(context, "Отмена", "Cancel"))
+                }
+            }
+        )
+    }
+}

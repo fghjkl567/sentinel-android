@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420" role="img" aria-labelledby="title desc">
+  <title id="title">Keep your diagnostic data local</title>
+  <desc id="desc">A phone on a desk displaying conceptual permission controls and a separate encrypted journal symbol, with a privacy boundary. The PIN is not depicted as the journal key.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b1621"/><stop offset="1" stop-color="#203b46"/></linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0.7" y2="1"><stop stop-color="#1b3643"/><stop offset="1" stop-color="#0a1823"/></linearGradient>
+    <linearGradient id="surface" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#476570"/><stop offset="1" stop-color="#223b46"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#59e5ca" stop-opacity=".15"/><stop offset="1" stop-color="#59e5ca" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" stroke="#92b9c3" stroke-opacity=".065" fill="none"/></pattern>
+    <clipPath id="frame"><rect width="640" height="420" rx="26"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="640" height="420" fill="url(#background)"/>
+    <rect width="640" height="420" fill="url(#grid)"/>
+
+    <circle cx="318" cy="203" r="236" fill="url(#glow)"/>
+    <!-- Home desk and lamp -->
+    <path d="M0 292h640v128H0Z" fill="#0c1a25"/>
+    <path d="M0 292h640v12H0Z" fill="#496771"/>
+    <path d="M39 304v70m562-70v70" stroke="#375560" stroke-width="8"/>
+    <rect x="34" y="41" width="158" height="141" rx="8" fill="#142b36" stroke="#3c5a67" stroke-width="2"/>
+    <path d="M113 42v139M35 112h156" stroke="#3c5a67" stroke-width="2"/>
+    <circle cx="154" cy="75" r="19" fill="#4a6873"/>
+    <path d="M35 163l34-29 30 18 42-31 50 42v18H35Z" fill="#284650"/>
+    <path d="M66 275h95m-47 0 14-105 36-49" fill="none" stroke="#8ca7ae" stroke-width="4"/>
+    <path d="M144 124q14-25 42-16l16 28h-72Z" fill="#597780"/>
+    <path d="M145 139l-23 63h105l-31-63Z" fill="#a5c9b0" opacity=".055"/>
+    <!-- The local boundary -->
+    <rect x="208" y="38" width="389" height="245" rx="27" stroke="#65e6cb" stroke-opacity=".54" stroke-width="2" stroke-dasharray="5 8" fill="#65e6cb" fill-opacity=".035"/>
+    <!-- Phone with illustrative permission rows -->
+    <ellipse cx="318" cy="294" rx="91" ry="10" fill="#07131c" opacity=".65"/>
+    <g transform="translate(239 55) rotate(-5 79 117)">
+      <rect width="158" height="234" rx="21" fill="#09141e" stroke="#91b1b8" stroke-width="2.8"/>
+      <rect x="8" y="8" width="142" height="218" rx="15" fill="url(#screen)"/>
+      <rect x="57" y="14" width="44" height="5" rx="2.5" fill="#91b1b8"/>
+      <path d="M25 35l12 5v9c0 7-5 11-12 16-7-5-12-9-12-16v-9Z" fill="#315a60" stroke="#65e6cb" stroke-width="1.4"/>
+      <path d="M46 42h80m-80 10h53" stroke="#a2c2ca" stroke-width="3"/>
+      <rect x="18" y="76" width="122" height="32" rx="6" fill="#112936"/><circle cx="30" cy="92" r="6" fill="#567884"/><path d="M42 92h37" stroke="#a2c2ca" stroke-width="3"/><rect x="102" y="85" width="28" height="14" rx="7" fill="#65e6cb"/><circle cx="123" cy="92" r="5" fill="#102c35"/><rect x="18" y="116" width="122" height="32" rx="6" fill="#112936"/><circle cx="30" cy="132" r="6" fill="#567884"/><path d="M42 132h37" stroke="#a2c2ca" stroke-width="3"/><rect x="102" y="125" width="28" height="14" rx="7" fill="#42606b"/><circle cx="109" cy="132" r="5" fill="#c0d0d2"/><rect x="18" y="156" width="122" height="32" rx="6" fill="#112936"/><circle cx="30" cy="172" r="6" fill="#567884"/><path d="M42 172h37" stroke="#a2c2ca" stroke-width="3"/><rect x="102" y="165" width="28" height="14" rx="7" fill="#65e6cb"/><circle cx="123" cy="172" r="5" fill="#102c35"/>
+      <path d="M51 216h56" stroke="#7899a4" stroke-width="3"/>
+    </g>
+    <!-- Journal: separate from phone PIN / permission control -->
+    <ellipse cx="489" cy="268" rx="66" ry="10" fill="#07131c" opacity=".6"/>
+    <g transform="translate(437 105)">
+      <rect x="0" y="0" width="106" height="148" rx="12" fill="#183640" stroke="#8db1b8" stroke-width="2"/>
+      <path d="M15 0v148" stroke="#6b9299" stroke-width="3"/>
+      <path d="M29 22h52M29 34h36" stroke="#a2c2ca" stroke-width="3"/>
+      <rect x="36" y="75" width="52" height="45" rx="8" fill="#102b35" stroke="#65e6cb" stroke-width="2"/>
+      <path d="M48 75V65a14 14 0 0 1 28 0v10" fill="none" stroke="#65e6cb" stroke-width="3"/>
+      <circle cx="62" cy="94" r="4" fill="#65e6cb"/><path d="M62 98v7" stroke="#65e6cb" stroke-width="3"/>
+    </g>
+    <!-- A mug and notebook for context -->
+    <ellipse cx="149" cy="296" rx="33" ry="8" fill="#07131c" opacity=".5"/>
+    <path d="M126 249h41l-4 39h-33Z" fill="#577781" stroke="#97b1b6" stroke-width="2"/><path d="M167 255h8q17 0 8 17l-15 4" fill="none" stroke="#97b1b6" stroke-width="3"/>
+    <path d="M134 241q-7-10 2-17m11 17q-7-10 2-17" stroke="#8da9ad" opacity=".6" stroke-width="2" fill="none"/>
+    <g transform="translate(427 315) rotate(-5)"><rect width="141" height="54" rx="5" fill="#2d4854"/><path d="M12 12h116M12 24h116M12 36h93" stroke="#73949c" stroke-width="2" opacity=".5"/><path d="M19 45l101-30" stroke="#c2aaa0" stroke-width="4"/></g>
+
+    <path d="M28 389h40" stroke="#65e6cb" stroke-width="4"/>
+  </g>
+</svg>

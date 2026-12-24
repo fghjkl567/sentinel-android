@@ -1,0 +1,592 @@
+package dev.sentinel.android
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import java.util.Locale
+
+@Composable
+internal fun AcousticScreen(
+    state: AcousticUiState,
+    detailedView: Boolean,
+    mainsHzHint: Int? = null,
+    waterfallMaxFrames: Int = StorageBudgetCatalog.SPECTRUM_WATERFALL_MAX_FRAMES,
+    onThresholdChanged: (Float) -> Unit,
+    onPrimaryAction: () -> Unit,
+    onCycleCalibrationDuration: () -> Unit = {},
+    onToggleNoiseCalibration: () -> Unit = {},
+    onClearNoiseCalibration: () -> Unit = {},
+    onLogBeacon: (BeaconDetection) -> Unit = {},
+    onIgnoreBeacon: (Double) -> Unit = {},
+    onClearBeaconRules: () -> Unit = {},
+    onTogglePeakHold: () -> Unit = {},
+    onResetPeakHold: () -> Unit = {},
+    onCycleFftWindow: () -> Unit = {},
+    onCycleUltrasonicBand: () -> Unit = {},
+    onCycleCalibrationTone: () -> Unit = {},
+    onPlayCalibrationTone: () -> Unit = {},
+    onSaveSpectrogramSnapshot: () -> Unit = {},
+    onCopySpectrogramSnapshot: () -> Unit = {},
+    onToggleMicHold: () -> Unit = {},
+    onPreviewBeaconPitchDown: (BeaconDetection) -> Unit = {},
+    onResetAcoustic: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    val statusText = state.status ?: UiText.get(context, "Измерение не запущено")
+    val measuredRate = state.sampleRate
+
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CardHeadingRow(
+                title = UiText.get(context, "Акустическая диагностика", "Acoustic diagnostics"),
+                helpTopicId = "acoustic"
+            )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(statusText, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        UiText.audioReadout(context, state.permissionGranted, state.isMeasuringActive, state.dbfs),
+                        style = if (state.dbfs == null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        if (measuredRate == null) UiText.get(context, "Уровень в dBFS · Частота в Гц", "Level in dBFS · Frequency in Hz")
+                        else UiText.get(context, "Частота дискретизации · $measuredRate Гц", "Sample rate · $measuredRate Hz"),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            Text(
+                UiText.get(
+                    context,
+                    "Звук обрабатывается на устройстве. Аудиофайлы не создаются.",
+                    "Audio is processed on this device. No audio files are created."
+                ),
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (detailedView) {
+                mainsHzHint?.let { hz ->
+                    Text(
+                        UiText.get(
+                            context,
+                            "Сетевая наводка региона: $hz Гц (гармоники ${hz * 2}/${hz * 3} Гц)",
+                            "Regional mains reference: $hz Hz (${hz * 2}/${hz * 3} Hz harmonics)"
+                        ),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                state.selectedSource?.let { source ->
+                    Text(
+                        UiText.get(context, "Выбранный источник записи: ${source.name}", "Selected recording source: ${source.name}"),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        UiText.get(context, "Источник не гарантирует отсутствия аппаратной обработки.", "The source does not guarantee absence of hardware processing."),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            Text(UiText.get(context, "Порог уровня: ${state.thresholdDbfs.toInt()} dBFS", "Level threshold: ${state.thresholdDbfs.toInt()} dBFS"))
+            val thresholdLabel = UiText.get(context, "Порог уровня", "Level threshold")
+            val thresholdState = "${state.thresholdDbfs.toInt()} dBFS"
+            Slider(
+                value = state.thresholdDbfs,
+                onValueChange = onThresholdChanged,
+                valueRange = -60f..-10f,
+                steps = 9,
+                enabled = !state.isCapturing,
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = thresholdLabel
+                    stateDescription = thresholdState
+                }
+            )
+            Text(
+                UiText.get(
+                    context,
+                    "Настройте порог RMS до запуска. По уровню сигнала нельзя определить источник звука.",
+                    "Set the RMS threshold before starting. The signal level cannot identify the sound source."
+                ),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Button(
+                onClick = onPrimaryAction,
+                enabled = !state.isStopping && !state.isMicHoldActive,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(
+                    when {
+                        state.isMeasuringActive || (state.isCapturing && !state.isMicHoldActive) -> UiText.get(context, "Остановить измерение")
+                        !state.permissionGranted -> UiText.get(context, "Разрешить микрофон")
+                        else -> UiText.get(context, "Начать измерение")
+                    }
+                )
+            }
+            if (detailedView || state.isMicHoldActive) {
+                val micHoldAssessment = MicHoldEvaluator.evaluate(android.os.Build.VERSION.SDK_INT)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            UiText.get(context, "Удержание микрофона (opt-in)", "Microphone hold (opt-in)"),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            micHoldAssessment.summary(isRussian),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        state.micHoldStatus?.let { holdMsg ->
+                            Text(holdMsg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                        }
+                        Button(
+                            onClick = onToggleMicHold,
+                            enabled = !state.isStopping && !state.isMeasuringActive,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                when {
+                                    state.isMicHoldActive -> UiText.get(context, "Отпустить микрофон", "Release microphone")
+                                    !state.permissionGranted -> UiText.get(context, "Разрешить микрофон", "Grant microphone")
+                                    else -> UiText.get(context, "Удерживать микрофон", "Hold microphone")
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val locale = if (isRussian) Locale("ru", "RU") else Locale.US
+                    Text(
+                        UiText.get(context, "Калибровка фона комнаты", "Room noise-floor calibration"),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Button(
+                        onClick = onCycleCalibrationDuration,
+                        enabled = !state.noiseFloor.isCalibrating,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Длительность: ${state.noiseFloor.durationSec} с · изменить",
+                                "Duration: ${state.noiseFloor.durationSec} s · change"
+                            )
+                        )
+                    }
+                    if (state.isMeasuringActive) {
+                        Button(
+                            onClick = onToggleNoiseCalibration,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            val pct = (state.noiseFloor.progress * 100).toInt()
+                            Text(
+                                if (state.noiseFloor.isCalibrating) {
+                                    UiText.get(context, "Отмена калибровки ($pct%)", "Cancel calibration ($pct%)")
+                                } else {
+                                    UiText.get(
+                                        context,
+                                        "Замерить фон (${state.noiseFloor.durationSec} с)",
+                                        "Calibrate floor (${state.noiseFloor.durationSec} s)"
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    state.noiseFloor.baselineDbfs?.let { base ->
+                        val baseText = "%.1f".format(locale, base)
+                        Text(
+                            UiText.get(context, "Базовый фон: $baseText dBFS", "Baseline floor: $baseText dBFS"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        state.noiseFloor.deltaDb(state.dbfs)?.let { delta ->
+                            val sign = if (delta >= 0.0) "+" else ""
+                            val deltaText = "%.1f".format(locale, delta)
+                            Text(
+                                UiText.get(context, "Отклонение от фона: $sign$deltaText dB", "Delta from floor: $sign$deltaText dB"),
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        Button(
+                            onClick = onClearNoiseCalibration,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text(UiText.get(context, "Сбросить фон", "Reset baseline"))
+                        }
+                    }
+                }
+            }
+            if (state.beaconScan != null || state.beaconRules.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val locale = if (isRussian) Locale("ru", "RU") else Locale.US
+                        Text(
+                            UiText.get(context, "Полоса УЗ-маяков (>= 17,5 кГц)", "Ultrasonic beacon band (>= 17.5 kHz)"),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        when (val scan = state.beaconScan) {
+                            is BeaconScanResult.UnsupportedSampleRate -> Text(
+                                UiText.get(
+                                    context,
+                                    "Недоступно при текущей частоте ${scan.sampleRateHz} Гц (требуется >= 44,1 кГц).",
+                                    "Unavailable at ${scan.sampleRateHz} Hz (requires >= 44.1 kHz)."
+                                ),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            BeaconScanResult.Quiet -> Text(
+                                UiText.get(
+                                    context,
+                                    "Анализируются только бины >= 17,5 кГц: устойчивых узких пиков нет.",
+                                    "Evaluating bins >= 17.5 kHz only: no persistent narrowband peaks."
+                                ),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            is BeaconScanResult.Detected -> {
+                                val d = scan.detection
+                                val khz = "%.2f".format(locale, d.frequencyHz / 1000.0)
+                                val snr = "%.1f".format(locale, d.snrDb)
+                                val kindText = when (d.kind) {
+                                    BeaconSignalKind.STEADY_TONE -> UiText.get(context, "ровный тон", "steady tone")
+                                    BeaconSignalKind.MODULATED_BEACON -> UiText.get(context, "модулированный сигнал", "modulated signal")
+                                }
+                                if (d.action == BeaconAction.IGNORE) {
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "Игнорируется правилом: $khz кГц ($kindText · SNR $snr dB).",
+                                            "Ignored by rule: $khz kHz ($kindText · SNR $snr dB)."
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                } else {
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "Обнаружен ВЧ-пик: $khz кГц ($kindText · SNR $snr dB)",
+                                            "HF peak detected: $khz kHz ($kindText · SNR $snr dB)"
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "Узкий пик может исходить от блока питания или экрана, а не от маяка.",
+                                            "A narrow peak may come from electronics or a display rather than a tracker."
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Button(
+                                        onClick = { onPreviewBeaconPitchDown(d) },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) {
+                                        Text(UiText.get(context, "Прослушать пик (pitch-down)", "Audible preview (pitch-down)"))
+                                    }
+                                    Button(
+                                        onClick = { onLogBeacon(d) },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) {
+                                        Text(UiText.get(context, "Записать пик в журнал", "Log peak to journal"))
+                                    }
+                                    Button(
+                                        onClick = { onIgnoreBeacon(d.frequencyHz) },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) {
+                                        Text(UiText.get(context, "Игнорировать частоту (±150 Гц)", "Ignore frequency (±150 Hz)"))
+                                    }
+                                }
+                            }
+                            null -> Unit
+                        }
+                        if (state.beaconRules.isNotEmpty()) {
+                            Button(
+                                onClick = onClearBeaconRules,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Сбросить исключения (${state.beaconRules.size})",
+                                        "Clear ignored rules (${state.beaconRules.size})"
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            state.summary.peakDbfs?.let { value ->
+                val peak = "%.1f".format(if (isRussian) Locale("ru", "RU") else Locale.US, value)
+                Text(
+                    UiText.get(
+                        context,
+                        "Пиковый RMS · $peak dBFS. Пересечений порога — ${state.summary.crossings}",
+                        "Peak RMS · $peak dBFS. Threshold crossings · ${state.summary.crossings}"
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (measuredRate != null && state.spectrum.isNotEmpty()) {
+                val upperHz = SpectrumAnalyzer.maxFrequency(measuredRate)
+                Text(
+                    UiText.get(context, "Спектр · 80–$upperHz Гц", "Spectrum · 80–$upperHz Hz"),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                SpectrumBars(state.spectrum)
+                if (detailedView) {
+                    val inputReport = AudioInputResponseReport.build(
+                        sampleRateHz = measuredRate,
+                        sourceLabel = state.selectedSource?.name ?: "N/A",
+                        band = state.ultrasonicBand
+                    )
+                    Text(inputReport.summary(isRussian), style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        onClick = onCycleFftWindow,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Окно FFT: ${state.fftWindow.name} · изменить",
+                                "FFT window: ${state.fftWindow.name} · change"
+                            )
+                        )
+                    }
+                    Button(
+                        onClick = onCycleUltrasonicBand,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Полоса УЗ: ${state.ultrasonicBand.label(true)} · изменить",
+                                "Ultrasonic band: ${state.ultrasonicBand.label(false)} · change"
+                            )
+                        )
+                    }
+                    Button(
+                        onClick = onCycleCalibrationTone,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Тестовый тон (слышимый): ${state.selectedTone.label} · изменить",
+                                "Test tone (audible): ${state.selectedTone.label} · change"
+                            )
+                        )
+                    }
+                    Button(
+                        onClick = onPlayCalibrationTone,
+                        enabled = !state.isStopping,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Воспроизвести тон ${state.selectedTone.label} (0,8 с)",
+                                "Play ${state.selectedTone.label} tone (0.8 s)"
+                            )
+                        )
+                    }
+                    Button(
+                        onClick = onSaveSpectrogramSnapshot,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(UiText.get(context, "Сохранить снимок спектрограммы (SAF)", "Save spectrogram snapshot (SAF)"))
+                    }
+                    Button(
+                        onClick = onCopySpectrogramSnapshot,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(UiText.get(context, "Копировать снимок (защищённый буфер)", "Copy snapshot (sensitive clipboard)"))
+                    }
+                    state.snapshotStatus?.let { snapMsg ->
+                        Text(snapMsg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Button(
+                        onClick = onTogglePeakHold,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            if (state.peakHoldEnabled) UiText.get(context, "Peak Hold: ВКЛ", "Peak Hold: ON")
+                            else UiText.get(context, "Peak Hold: ВЫКЛ", "Peak Hold: OFF")
+                        )
+                    }
+                    if (state.peakHoldEnabled && state.peakHoldBands.isNotEmpty()) {
+                        val peakSummary = state.peakHoldBands.joinToString(" · ") { "%.0f".format(Locale.US, it) }
+                        Text(
+                            UiText.get(context, "Максимумы полос (dB): $peakSummary", "Band peaks (dB): $peakSummary"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Button(
+                            onClick = onResetPeakHold,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text(UiText.get(context, "Сбросить Peak Hold", "Reset Peak Hold"))
+                        }
+                    }
+                }
+                Text(
+                    UiText.get(context, "История спектра · последние измерения", "Spectrum history · recent samples"),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                SpectrumWaterfall(state.waterfallHistory, waterfallMaxFrames)
+                if (detailedView) {
+                    Text(
+                        UiText.get(context, "Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку."),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    SpectrumAnalyzer.bandLabels(measuredRate).zip(state.spectrum).forEach { (band, level) ->
+                        Text(
+                            UiText.get(context, "$band Гц: ${"%.0f".format(level)} dBFS", "$band Hz: ${"%.0f".format(level)} dBFS"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = onResetAcoustic,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(UiText.get(context, "Сбросить настройки акустики", "Reset acoustic settings"))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SpectrumWaterfall(
+    history: List<List<Double>>,
+    maxFrames: Int = StorageBudgetCatalog.SPECTRUM_WATERFALL_MAX_FRAMES
+) {
+    val context = LocalContext.current
+    val signalColor = MaterialTheme.colorScheme.primary
+    val backgroundColor = MaterialTheme.colorScheme.surfaceVariant
+    val bound = maxFrames.coerceAtLeast(1)
+    val description = UiText.get(
+        context,
+        "История спектра: ${history.size} из $bound кадров",
+        "Spectrum history: ${history.size} of $bound frames"
+    )
+    Canvas(modifier = Modifier.fillMaxWidth().height(152.dp).semantics { contentDescription = description }) {
+        drawRect(color = backgroundColor, size = size)
+        if (history.isEmpty()) return@Canvas
+        val rowHeight = size.height / bound.toFloat()
+        history.forEachIndexed { rowIndex, values ->
+            if (values.isNotEmpty()) {
+                val cellWidth = size.width / values.size
+                val y = size.height - (history.size - rowIndex) * rowHeight
+                values.forEachIndexed { columnIndex, dbfs ->
+                    val intensity = ((dbfs + 100.0) / 100.0).coerceIn(0.0, 1.0).toFloat()
+                    drawRect(
+                        color = signalColor.copy(alpha = 0.08f + intensity * 0.92f),
+                        topLeft = Offset(columnIndex * cellWidth, y),
+                        size = Size(cellWidth + 0.5f, rowHeight + 0.5f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SpectrumBars(values: List<Double>) {
+    val context = LocalContext.current
+    val barColor = MaterialTheme.colorScheme.primary
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val description = UiText.get(
+        context,
+        "График спектра: ${values.size} полос",
+        "Spectrum chart: ${values.size} bands"
+    )
+    Canvas(modifier = Modifier.fillMaxWidth().height(104.dp).padding(vertical = 8.dp).semantics { contentDescription = description }) {
+        if (values.isEmpty()) return@Canvas
+        drawRect(color = trackColor, size = size)
+        val gap = size.width * 0.012f
+        val barWidth = (size.width - gap * (values.size - 1)) / values.size
+        values.forEachIndexed { index, dbfs ->
+            val normalized = ((dbfs + 100.0) / 100.0).coerceIn(0.03, 1.0).toFloat()
+            val barHeight = size.height * normalized
+            drawRect(
+                color = barColor,
+                topLeft = Offset(x = index * (barWidth + gap), y = size.height - barHeight),
+                size = Size(width = barWidth, height = barHeight)
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun AcousticScreenIdleDarkPreview() {
+    MaterialTheme(colorScheme = sentinelDark) {
+        AcousticScreen(
+            state = AcousticUiState(),
+            detailedView = false,
+            onThresholdChanged = {},
+            onPrimaryAction = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun AcousticScreenLastReadingLightPreview() {
+    MaterialTheme(colorScheme = sentinelLight) {
+        val bands = listOf(-65.0, -52.0, -40.0, -34.0, -48.0, -60.0, -72.0, -80.0, -88.0, -92.0)
+        AcousticScreen(
+            state = AcousticUiState(
+                permissionGranted = true,
+                status = "Measurement stopped",
+                dbfs = -36.4,
+                sampleRate = 48_000,
+                selectedSource = DiagnosticAudioSource.MIC,
+                spectrum = bands,
+                waterfallHistory = listOf(bands, bands),
+                summary = AudioLevelSummary(peakDbfs = -28.2, crossings = 1)
+            ),
+            detailedView = true,
+            onThresholdChanged = {},
+            onPrimaryAction = {}
+        )
+    }
+}

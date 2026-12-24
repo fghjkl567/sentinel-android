@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title description">
+<title id="title">From acoustic observation to tested privacy controls</title>
+<desc id="description">Concept diagram: sound arrives at a phone and is displayed as a spectrum; a dotted arrow leads to a separate laboratory test scene with a reference signal, device and checklist. The laboratory scene represents planned work, not an available feature or a claim of protection.</desc>
+<defs>
+<linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b1621"/><stop offset="1" stop-color="#203b46"/></linearGradient>
+<linearGradient id="screen" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#21414d"/><stop offset="1" stop-color="#101e2b"/></linearGradient>
+<radialGradient id="halo"><stop stop-color="#65e6cb" stop-opacity=".14"/><stop offset="1" stop-color="#65e6cb" stop-opacity="0"/></radialGradient>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" stroke="#92b9c3" stroke-opacity=".07" fill="none"/></pattern>
+<clipPath id="frame"><rect width="1200" height="420" rx="28"/></clipPath>
+</defs>
+<g clip-path="url(#frame)" stroke-linecap="round" stroke-linejoin="round">
+<rect width="1200" height="420" fill="url(#background)"/><rect width="1200" height="420" fill="url(#grid)"/>
+<rect x="36" y="32" width="518" height="354" rx="20" fill="#102532" stroke="#45636f"/>
+<rect x="646" y="32" width="518" height="354" rx="20" fill="#102532" stroke="#6b8a96" stroke-dasharray="6 9"/>
+<circle cx="293" cy="199" r="205" fill="url(#halo)"/><circle cx="905" cy="199" r="205" fill="url(#halo)"/>
+<!-- Existing observation: two people at a table. -->
+<path d="M70 287h450" stroke="#5d7c85" stroke-width="8"/>
+<path d="M104 295v56M486 295v56" stroke="#45636f" stroke-width="10"/>
+<g transform="translate(78 81)">
+<path d="M8 197v-47c0-34 25-57 55-57 31 0 55 23 55 57v47" fill="#375968" stroke="#7b9da7" stroke-width="2.5"/>
+<path d="M46 96V75h33v21" fill="#b9a79c"/>
+<path d="M34 34c12-24 47-31 70-12 15 13 16 28 12 41l10 12-10 5-4 14c-6 10-19 9-30 4L55 87c-24-9-33-36-21-53Z" fill="#c6b7a9" stroke="#deccbd" stroke-width="2"/>
+<path d="M30 55c-8-35 19-58 45-53 17 2 31 13 36 28-14-4-25-10-33-18-9 22-27 29-48 30Z" fill="#172e39"/>
+<path d="M103 54h4m-1 35h9" stroke="#35515d" stroke-width="2.5"/>
+<path d="M87 129l30 36 48 10" stroke="#c6b7a9" stroke-width="14" fill="none"/>
+</g>
+<g transform="translate(507 81) scale(-1 1)">
+<path d="M8 197v-47c0-34 25-57 55-57 31 0 55 23 55 57v47" fill="#284c59" stroke="#7b9da7" stroke-width="2.5"/>
+<path d="M46 96V75h33v21" fill="#a28d7f"/>
+<path d="M34 34c12-24 47-31 70-12 15 13 16 28 12 41l10 12-10 5-4 14c-6 10-19 9-30 4L55 87c-24-9-33-36-21-53Z" fill="#b7a393" stroke="#d3bead" stroke-width="2"/>
+<path d="M30 55c-8-35 19-58 45-53 17 2 31 13 36 28-14-4-25-10-33-18-9 22-27 29-48 30Z" fill="#243b48"/>
+<path d="M103 54h4m-1 35h9" stroke="#35515d" stroke-width="2.5"/>
+<path d="M87 129l30 36 48 10" stroke="#b7a393" stroke-width="14" fill="none"/>
+</g>
+<g fill="none" stroke="#65e6cb" stroke-width="2.5">
+<path d="M222 143q14 11 0 22m13-33q28 22 0 44m14-55q42 33 0 66" opacity=".8"/>
+<path d="M362 143q-14 11 0 22m-13-33q-28 22 0 44m-14-55q-42 33 0 66" opacity=".65"/>
+</g>
+<g transform="translate(257 204)">
+<rect width="73" height="113" rx="11" fill="#09141e" stroke="#a2c2ca" stroke-width="2.5"/>
+<rect x="5" y="6" width="63" height="101" rx="7" fill="url(#screen)"/>
+<path d="M12 38l6-3 5 5 6-15 6 22 6-14 6 8 7-5 7 3" fill="none" stroke="#65e6cb" stroke-width="1.8"/>
+<g fill="#65e6cb"><rect x="12" y="78" width="5" height="10" rx="1"/><rect x="19" y="70" width="5" height="18" rx="1"/><rect x="26" y="57" width="5" height="31" rx="1"/><rect x="33" y="66" width="5" height="22" rx="1"/><rect x="40" y="51" width="5" height="37" rx="1"/><rect x="47" y="71" width="5" height="17" rx="1"/><rect x="54" y="80" width="5" height="8" rx="1"/></g>
+<path d="M25 98h23" stroke="#91b1b8" stroke-width="2"/>
+</g>
+<!-- Transition to explicitly planned laboratory evaluation -->
+<path d="M570 210h60m-12-12 12 12-12 12" fill="none" stroke="#8aa7b0" stroke-width="3" stroke-dasharray="4 5"/>
+<!-- Future: test desk, abstract instrument and report, no jamming setup. -->
+<path d="M682 287h446" stroke="#5d7c85" stroke-width="8"/>
+<path d="M713 295v56m384-56v56" stroke="#45636f" stroke-width="10"/>
+<g transform="translate(689 91)">
+<rect x="0" y="0" width="250" height="177" rx="13" fill="#0b1621" stroke="#8baab4" stroke-width="3"/>
+<rect x="11" y="11" width="228" height="153" rx="7" fill="url(#screen)"/>
+<g stroke="#45636f" stroke-width="1"><path d="M28 34h195m-195 25h195m-195 25h195m-195 25h195m-195 25h195M52 34v100m40-100v100m40-100v100m40-100v100m40-100v100"/></g>
+<path d="M28 84q8-30 16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0" fill="none" stroke="#65e6cb" stroke-width="2"/>
+<path d="M28 113l10-4 10 5 10-9 10 7 10-3 10 6 10-7 10 9 10-6 10 2 10-3 10 5 10-6 10 4 10-8 10 6 10-2 10 2" fill="none" stroke="#a2c2ca" stroke-width="2" opacity=".8"/>
+<path d="M105 177v19m-35 1h100" stroke="#8baab4" stroke-width="4"/>
+</g>
+<g transform="translate(961 110)">
+<rect width="138" height="174" rx="12" fill="#19313e" stroke="#8baab4" stroke-width="2.5"/>
+<rect x="43" y="-8" width="52" height="19" rx="5" fill="#45636f"/>
+<rect x="18" y="29" width="18" height="18" rx="4" fill="none" stroke="#91b1b8" stroke-width="2"/><path d="M47 33h71m-71 9h43" stroke="#91b1b8" stroke-width="3"/><rect x="18" y="72" width="18" height="18" rx="4" fill="none" stroke="#91b1b8" stroke-width="2"/><path d="M47 76h71m-71 9h43" stroke="#91b1b8" stroke-width="3"/><rect x="18" y="115" width="18" height="18" rx="4" fill="none" stroke="#91b1b8" stroke-width="2"/><path d="M47 119h71m-71 9h43" stroke="#91b1b8" stroke-width="3"/>
+<path d="M52 157h35" stroke="#65e6cb" stroke-width="2"/>
+</g>
+<!-- Status marks remain intentionally different: observed vs pending. -->
+<circle cx="62" cy="58" r="5" fill="#65e6cb"/><circle cx="672" cy="58" r="5" fill="none" stroke="#91b1b8" stroke-width="2"/>
+</g></svg>

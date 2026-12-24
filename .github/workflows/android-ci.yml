@@ -1,0 +1,502 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main, master, 'test/0.1.0-internal', 'dev/0.2-diagnostics', 'fix/P2-ci-release-hardening', 'integration/ci-p2-optimized']
+  pull_request:
+    paths-ignore: ['docs/**', '**/*.md', '*.md']
+  workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: 'Also test Android 15/16; extra runner minutes'
+        type: boolean
+        default: false
+      avd_cache:
+        description: 'Opt in to clean API 23 snapshot and per-API system image cache'
+        type: boolean
+        default: false
+      configuration_cache:
+        description: 'Opt in to Gradle configuration cache for debug build'
+        type: boolean
+        default: false
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      audio: ${{ steps.features.outputs.audio }}
+      apk-sha: ${{ steps.checksums.outputs.apk }}
+      test-sha: ${{ steps.checksums.outputs.test }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify pinned Gradle wrapper JAR
+        run: echo '498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --strict
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+          cache-encryption-key: ${{ inputs.configuration_cache && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && secrets.GRADLE_ENCRYPTION_KEY || '' }}
+
+      - name: Detect test suites in this revision
+        id: features
+        shell: bash
+        run: |
+          audio=false
+          test -f tools/internal_smoke.py
+          if [[ -f app/src/androidTest/java/dev/sentinel/android/AudioDiagnosticsTest.kt ]]; then
+            audio=true
+          fi
+          echo "audio=$audio" >> "$GITHUB_OUTPUT"
+
+      - name: Verify audit documentation and offline dependency scanner tests
+        run: |
+          python3 tools/test_documentation.py
+          python3 tools/test_check_dependencies.py
+
+      - name: Build both APKs, run unit tests and lint
+        shell: bash
+        env:
+          CONFIGURATION_CACHE: ${{ inputs.configuration_cache || false }}
+        run: |
+          set -euo pipefail
+          cc=--no-configuration-cache
+          if [[ "$CONFIGURATION_CACHE" == true ]]; then cc=--configuration-cache; fi
+          ./gradlew --no-daemon --build-cache --parallel "$cc" \
+            :app:testDebugUnitTest :app:lintDebug \
+            :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Record exact APK checksums
+        id: checksums
+        shell: bash
+        run: |
+          echo "apk=$(sha256sum app/build/outputs/apk/debug/app-debug.apk | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "test=$(sha256sum app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: sentinel-debug-${{ github.sha }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 14
+
+      - name: Upload instrumentation APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: sentinel-androidtest-${{ github.sha }}
+          path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 14
+
+  vault-instrumented:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      API_LEVEL: '29'
+      AVD_ARCH: x86_64
+      SDK_TARGET: default
+      HAS_AUDIO: ${{ needs.build.outputs.audio }}
+      EXPECTED_APK_SHA: ${{ needs.build.outputs.apk-sha }}
+      EXPECTED_TEST_SHA: ${{ needs.build.outputs.test-sha }}
+    steps: &emulator_steps
+      - name: Checkout smoke-test script
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Download exact debug APK
+        uses: actions/download-artifact@v7
+        with:
+          name: sentinel-debug-${{ github.sha }}
+          path: ci-apks
+
+      - name: Download exact instrumentation APK
+        if: env.API_LEVEL != '23' || env.HAS_AUDIO == 'true'
+        uses: actions/download-artifact@v7
+        with:
+          name: sentinel-androidtest-${{ github.sha }}
+          path: ci-apks
+
+      - name: Verify exact downloaded APKs
+        shell: bash
+        run: |
+          [[ "$EXPECTED_APK_SHA" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$EXPECTED_APK_SHA" ci-apks/app-debug.apk | sha256sum --check --strict
+          if [[ "$API_LEVEL" != 23 || "$HAS_AUDIO" == true ]]; then
+            [[ "$EXPECTED_TEST_SHA" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "$EXPECTED_TEST_SHA" ci-apks/app-debug-androidTest.apk | sha256sum --check --strict
+          fi
+
+      - name: Ensure free disk space for Android SDK and AVD
+        shell: bash
+        run: |
+          df -h "$ANDROID_HOME" "$HOME"
+          available="$(df -Pk "$ANDROID_HOME" | awk 'NR==2 {print $4}')"
+          if (( available < 15 * 1024 * 1024 )); then
+            # These hosted-runner toolchains are not used by emulator jobs.
+            sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          fi
+          df -h "$ANDROID_HOME" "$HOME"
+
+      - name: Enable KVM when needed
+        id: kvm
+        shell: bash
+        run: |
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle
+          fi
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::error::KVM unavailable; refusing slow software emulation'
+            exit 1
+          fi
+          echo "image=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          cores=$(nproc)
+          ram=2048M
+          if (( API_LEVEL >= 35 )); then
+            (( cores <= 4 )) || cores=4
+            if (( $(awk '/MemTotal/ {print $2}' /proc/meminfo) >= 7 * 1024 * 1024 )); then ram=3072M; fi
+          else
+            (( cores <= 2 )) || cores=2
+          fi
+          printf 'cores=%s\nram=%s\n' "$cores" "$ram" >> "$GITHUB_OUTPUT"
+          # Snapshots are sensitive to host CPU features as well as AVD settings.
+          cpu="$( { grep -m1 "^vendor_id" /proc/cpuinfo; grep -m1 "^model name" /proc/cpuinfo; grep -m1 "^flags" /proc/cpuinfo; } | sha256sum | cut -c1-16 )"
+          echo "cpu=$cpu" >> "$GITHUB_OUTPUT"
+
+      # Expensive cache archives are opt-in. Never cache ADB keys or user data.
+      - name: Restore exact SDK system image (opt-in)
+        id: sdk-image-cache
+        if: inputs.avd_cache && steps.kvm.outputs.image != 'unknown'
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-${{ env.API_LEVEL }}/${{ env.SDK_TARGET }}/${{ env.AVD_ARCH }}
+          key: sdk-image-budget-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.kvm.outputs.image }}-api${{ env.API_LEVEL }}-${{ env.SDK_TARGET }}-${{ env.AVD_ARCH }}
+
+      - name: Restore clean AVD snapshot
+        id: avd-cache
+        if: inputs.avd_cache && env.API_LEVEL == '23' && steps.kvm.outputs.enabled == 'true' && steps.kvm.outputs.image != 'unknown'
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: ~/.android/avd
+          key: avd-budget-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.kvm.outputs.image }}-${{ steps.kvm.outputs.cpu }}-api${{ env.API_LEVEL }}-${{ env.AVD_ARCH }}-pixel2-${{ steps.kvm.outputs.cores }}c-${{ steps.kvm.outputs.ram }}-512M-4096M-audio-novulkan
+
+      # Quick Boot failed on API 29 even on the same host; use one cold boot.
+      - name: Generate clean AVD snapshot
+        id: generate-avd
+        continue-on-error: true
+        if: >-
+          inputs.avd_cache && env.API_LEVEL == '23' && steps.kvm.outputs.image != 'unknown' &&
+          steps.kvm.outputs.enabled == 'true' &&
+          steps.avd-cache.outputs.cache-hit != 'true' &&
+          github.event_name == 'workflow_dispatch' &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.API_LEVEL }}
+          arch: ${{ env.AVD_ARCH }}
+          target: ${{ env.SDK_TARGET }}
+          profile: pixel_2
+          cores: ${{ steps.kvm.outputs.cores }}
+          ram-size: ${{ steps.kvm.outputs.ram }}
+          heap-size: 512M
+          disk-size: 4096M
+          force-avd-creation: false
+          disable-linux-hw-accel: false
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -no-boot-anim
+          script: echo 'Clean AVD snapshot ready'
+
+      - name: Discard incomplete optional snapshot
+        if: steps.avd-cache.outcome == 'failure' || steps.generate-avd.outcome == 'failure'
+        shell: bash
+        run: |
+          echo '::warning::Optional snapshot restore or creation failed; use a clean boot for mandatory tests'
+          rm -rf -- "$HOME/.android/avd/test.avd"
+          rm -f -- "$HOME/.android/avd/test.ini"
+
+      - name: Save clean AVD before installing APKs
+        if: >-
+          inputs.avd_cache && env.API_LEVEL == '23' && steps.kvm.outputs.image != 'unknown' &&
+          steps.generate-avd.outcome == 'success' &&
+          steps.kvm.outputs.enabled == 'true' &&
+          steps.avd-cache.outputs.cache-hit != 'true' &&
+          github.event_name == 'workflow_dispatch' &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: ~/.android/avd
+          key: ${{ steps.avd-cache.outputs.cache-primary-key }}
+
+      - name: Prepare emulator test script
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/sentinel-emulator-tests.sh" <<'SCRIPT'
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          pkg=dev.sentinel.android
+          runner="$pkg.test/androidx.test.runner.AndroidJUnitRunner"
+          app=ci-apks/app-debug.apk
+          tests=ci-apks/app-debug-androidTest.apk
+          mkdir -p ci-results
+          trap 'adb logcat -d -t 1500 > "ci-results/logcat.txt" 2>&1 || true' EXIT
+
+          [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == "$API_LEVEL" ]]
+          sha256sum "$app"
+
+          # Smoke must see a fresh installation with no granted permissions.
+          # A cached AVD must not already contain the app or test package.
+          installed="$(adb shell pm list packages | tr -d '\r')"
+          if grep -Fx -e "package:$pkg" -e "package:$pkg.test" <<< "$installed"; then
+            echo '::error::AVD is not clean'
+            exit 1
+          fi
+          python3 tools/internal_smoke.py "$app" "$API_LEVEL" | tee ci-results/smoke.txt
+          adb uninstall "$pkg"
+          adb shell wm size reset
+          adb shell wm density reset
+
+          if [[ "$API_LEVEL" == 23 && "$HAS_AUDIO" != true ]]; then
+            exit 0
+          fi
+
+          adb install -t "$app"
+          adb install -t "$tests"
+          filters=()
+          if [[ "$API_LEVEL" == 23 ]]; then
+            filters=(-e class dev.sentinel.android.AudioDiagnosticsTest)
+          elif [[ "$API_LEVEL" == 29 && "$HAS_AUDIO" == true ]]; then
+            filters=(-e notClass dev.sentinel.android.AudioDiagnosticsTest)
+          fi
+
+          adb shell am instrument -w -r "${filters[@]}" "$runner" \
+            | tr -d '\r' | tee ci-results/instrumentation.txt
+
+          # adb's exit status alone is not a JUnit test verdict.
+          if ! grep -Eq '^OK \([1-9][0-9]* tests?\)[[:space:]]*$' ci-results/instrumentation.txt ||
+             ! grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' ci-results/instrumentation.txt ||
+             ! grep -Eq '^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*$' ci-results/instrumentation.txt ||
+             grep -Eq '^INSTRUMENTATION_STATUS_CODE: -(1|2|3|4)[[:space:]]*$|FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process crashed' ci-results/instrumentation.txt; then
+            echo '::error::Instrumentation failed or executed zero tests'
+            exit 1
+          fi
+          # Never silently shrink the 45-test audited API 29 suite.
+          count="$(sed -nE 's/^OK \(([0-9]+) tests?\)[[:space:]]*$/\1/p' ci-results/instrumentation.txt)"
+          completed="$(grep -Ec '^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*$' ci-results/instrumentation.txt)"
+          [[ "$count" =~ ^[1-9][0-9]*$ && "$completed" == "$count" ]]
+          if [[ "$API_LEVEL" != 23 && "$count" -lt 45 ]]; then
+            echo "::error::API $API_LEVEL instrumentation coverage below audited 45-test baseline"
+            exit 1
+          fi
+          SCRIPT
+          cat > "$RUNNER_TEMP/sentinel-emulator-entry.sh" <<'READY'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [[ "$API_LEVEL" != 36 ]]; then
+            exec bash "$RUNNER_TEMP/sentinel-emulator-tests.sh"
+          fi
+          wait_ready() {
+            local stage="$1" deadline=$((SECONDS+90)) stable=0 focus boot anim
+            while (( SECONDS < deadline )); do
+              boot=$(adb shell getprop sys.boot_completed | tr -d '\r')
+              anim=$(adb shell getprop init.svc.bootanim | tr -d '\r')
+              focus=$( { adb shell dumpsys window windows; adb shell dumpsys activity activities; } | tr -d '\r' | awk '/mCurrentFocus=/ && !/mCurrentFocus=null/ {if (!seen++) first=$0} END {print first}')
+              printf '%s: boot=%s animation=%s focus=%s\n' "$stage" "$boot" "$anim" "$focus"
+              if [[ "$focus" == *"Application Not Responding"* || "$focus" == *"Application Error"* ]]; then
+                echo "::error::System window blocks UI at $stage before APK installation"
+                return 1
+              fi
+              if [[ "$boot" == 1 && ( "$anim" == stopped || -z "$anim" ) && -n "$focus" ]]; then
+                if (( stable == 0 )); then stable=$SECONDS; fi
+                if (( SECONDS-stable >= 12 )); then return 0; fi
+              else
+                stable=0
+              fi
+              sleep 3
+            done
+            echo "::error::System failed readiness check at $stage"
+            return 1
+          }
+          mkdir -p ci-results
+          capture() {
+            adb shell dumpsys activity activities > ci-results/activity.txt 2>&1 || true
+            adb shell dumpsys window windows > ci-results/window.txt 2>&1 || true
+            adb logcat -d -b crash > ci-results/crash.txt 2>&1 || true
+            adb logcat -d -b events -t 300 > ci-results/events.txt 2>&1 || true
+          }
+          trap capture EXIT
+          [[ "$(adb get-serialno)" == emulator-* ]]
+          [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == 36 ]]
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell input keyevent 82
+          wait_ready initial-boot
+          adb shell wm size 1080x1920
+          adb shell wm density 420
+          wait_ready viewport
+          bash "$RUNNER_TEMP/sentinel-emulator-tests.sh"
+          READY
+
+      - name: Run smoke and instrumentation on one emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.API_LEVEL }}
+          arch: ${{ env.AVD_ARCH }}
+          target: ${{ env.SDK_TARGET }}
+          profile: pixel_2
+          cores: ${{ steps.kvm.outputs.cores }}
+          ram-size: ${{ steps.kvm.outputs.ram }}
+          heap-size: 512M
+          disk-size: 4096M
+          force-avd-creation: false
+          disable-linux-hw-accel: false
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -feature -Vulkan
+            -camera-back none -camera-front none -no-boot-anim
+            ${{ env.API_LEVEL == '23' && ((steps.avd-cache.outcome == 'success' && steps.avd-cache.outputs.cache-hit == 'true') || (steps.avd-cache.outcome != 'failure' && steps.generate-avd.outcome == 'success')) && '-no-snapshot-save' || '-no-snapshot' }}
+          script: bash "$RUNNER_TEMP/sentinel-emulator-entry.sh"
+
+      - name: Save exact SDK system image (opt-in)
+        if: >-
+          inputs.avd_cache && steps.kvm.outputs.image != 'unknown' &&
+          steps.sdk-image-cache.outputs.cache-hit != 'true' &&
+          github.event_name == 'workflow_dispatch' &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-${{ env.API_LEVEL }}/${{ env.SDK_TARGET }}/${{ env.AVD_ARCH }}
+          key: ${{ steps.sdk-image-cache.outputs.cache-primary-key }}
+
+      - name: Upload test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: sentinel-test-results-api${{ env.API_LEVEL }}-${{ github.sha }}
+          path: ci-results/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
+
+  audio-api23:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      API_LEVEL: '23'
+      AVD_ARCH: x86
+      SDK_TARGET: default
+      HAS_AUDIO: ${{ needs.build.outputs.audio }}
+      EXPECTED_APK_SHA: ${{ needs.build.outputs.apk-sha }}
+      EXPECTED_TEST_SHA: ${{ needs.build.outputs.test-sha }}
+    steps: *emulator_steps
+
+  modern-android:
+    # Opt in on manual dispatch or a PR labelled before its next update.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.full_matrix) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci-full-matrix'))
+    needs: build
+    name: modern-api${{ matrix.api }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - api: 35
+            target: google_apis
+          - api: 36
+            target: default
+    env:
+      API_LEVEL: ${{ matrix.api }}
+      AVD_ARCH: x86_64
+      SDK_TARGET: ${{ matrix.target }}
+      HAS_AUDIO: ${{ needs.build.outputs.audio }}
+      EXPECTED_APK_SHA: ${{ needs.build.outputs.apk-sha }}
+      EXPECTED_TEST_SHA: ${{ needs.build.outputs.test-sha }}
+    steps: *emulator_steps
+
+  release-validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify pinned Gradle wrapper JAR
+        run: echo '498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --strict
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - name: Regression-test signature report parsing
+        run: python3 tools/test_verify_release.py
+      - name: Regression-test release ref and master CI policy
+        run: python3 tools/test_verify_release_ref.py
+      - name: Validate release build and signatures with ephemeral CI key
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/sentinel-ci-only.jks"
+          export ANDROID_KEY_ALIAS=ci-only
+          export ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+          export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          echo "::add-mask::$ANDROID_KEYSTORE_PASSWORD"
+          trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
+          keytool -genkeypair -storetype PKCS12 -keystore "$ANDROID_KEYSTORE_PATH" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD \
+            -alias "$ANDROID_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 365 \
+            -dname 'CN=Sentinel CI only'
+          bash tools/build_signed_release.sh
+      - name: Always remove ephemeral signing key
+        if: always()
+        shell: bash
+        run: |
+          rm -f -- "$RUNNER_TEMP/sentinel-ci-only.jks"
+          test ! -e "$RUNNER_TEMP/sentinel-ci-only.jks"

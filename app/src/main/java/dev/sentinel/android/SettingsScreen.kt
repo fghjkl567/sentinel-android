@@ -1,0 +1,1016 @@
+package dev.sentinel.android
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@Composable
+internal fun AppearanceAndBehaviorCard(
+    themeMode: SentinelThemeMode,
+    palette: SentinelPalette,
+    detailedView: Boolean,
+    neighborSpoilerThreshold: Int?,
+    onSelectThemeMode: (SentinelThemeMode) -> Unit,
+    onSelectPalette: (SentinelPalette) -> Unit,
+    onDetailedViewChanged: (Boolean) -> Unit,
+    onSelectNeighborSpoiler: (Int?) -> Unit,
+    onResetAppearance: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    val stack = LocalDensity.current.fontScale > 1.3f
+
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CardHeadingRow(
+                title = UiText.get(context, "Оформление и темы", "Appearance & themes"),
+                helpTopicId = "appearance"
+            )
+
+            Text(
+                UiText.get(context, "Режим яркости", "Brightness mode"),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (stack) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    for (mode in SentinelThemeMode.entries) {
+                        ThemeModeChip(
+                            label = mode.label(isRussian),
+                            selected = themeMode == mode,
+                            onClick = { onSelectThemeMode(mode) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)
+                ) {
+                    for (mode in SentinelThemeMode.entries) {
+                        ThemeModeChip(
+                            label = mode.label(isRussian),
+                            selected = themeMode == mode,
+                            onClick = { onSelectThemeMode(mode) },
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
+                    }
+                }
+            }
+
+            Text(
+                UiText.get(context, "Цветовая палитра", "Color palette"),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            val palettes = SentinelPalette.entries
+            if (stack) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    for (item in palettes) {
+                        PaletteSwatchCard(
+                            palette = item,
+                            selected = palette == item,
+                            isRussian = isRussian,
+                            onClick = { onSelectPalette(item) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    for (pair in palettes.chunked(2)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)
+                        ) {
+                            PaletteSwatchCard(
+                                palette = pair[0],
+                                selected = palette == pair[0],
+                                isRussian = isRussian,
+                                onClick = { onSelectPalette(pair[0]) },
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            )
+                            if (pair.size > 1) {
+                                PaletteSwatchCard(
+                                    palette = pair[1],
+                                    selected = palette == pair[1],
+                                    isRussian = isRussian,
+                                    onClick = { onSelectPalette(pair[1]) },
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Подробный / инженерный вид (FFT, MCC, квоты)",
+                    "Detailed / engineering view (FFT, MCC, quotas)"
+                ),
+                checked = detailedView,
+                onCheckedChange = onDetailedViewChanged
+            )
+
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Сворачивать соседние соты под спойлер",
+                    "Collapse neighbor cells under a spoiler"
+                ),
+                checked = neighborSpoilerThreshold != null,
+                onCheckedChange = { enabled ->
+                    onSelectNeighborSpoiler(
+                        if (enabled) StorageBudgetCatalog.DEFAULT_NEIGHBOR_SPOILER_THRESHOLD else null
+                    )
+                }
+            )
+            if (neighborSpoilerThreshold != null) {
+                Text(
+                    text = if (neighborSpoilerThreshold == 0) {
+                        UiText.get(context, "Порог спойлера: всегда под спойлер (0)", "Spoiler threshold: always collapsed (0)")
+                    } else {
+                        UiText.get(context, "Порог спойлера: если больше $neighborSpoilerThreshold сот", "Spoiler threshold: collapse if > $neighborSpoilerThreshold cells")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Slider(
+                    value = neighborSpoilerThreshold.coerceIn(0, 20).toFloat(),
+                    onValueChange = { onSelectNeighborSpoiler(it.roundToInt().coerceIn(0, 20)) },
+                    valueRange = 0f..20f
+                )
+            }
+
+            OutlinedButton(
+                onClick = onResetAppearance,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(UiText.get(context, "Сбросить оформление и вид", "Reset appearance & view"))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BackgroundMonitoringCard(
+    monitorConfig: BackgroundMonitorConfig,
+    serviceState: MonitorServiceState,
+    offlineOnly: Boolean = BuildConfig.OFFLINE_ONLY,
+    onUpdateConfig: (BackgroundMonitorConfig) -> Unit,
+    onRequestAllPermissions: () -> Unit = {},
+    onToggleServiceRunning: () -> Unit,
+    onOpenAirplaneSettings: () -> Unit,
+    onResetMonitoring: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    val startup = monitorConfig.startupPermissions
+
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardHeadingRow(
+                title = UiText.get(context, "Фоновый мониторинг и старт", "Background monitor & startup"),
+                helpTopicId = "monitoring",
+                trailing = {
+                    StatusPill(
+                        text = if (serviceState.isRunning) UiText.get(context, "Активен", "Running") else UiText.get(context, "Выкл", "Off"),
+                        tone = if (serviceState.isRunning) StatusTone.OK else StatusTone.NEUTRAL
+                    )
+                }
+            )
+
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Спрашивать недостающие разрешения при старте",
+                    "Prompt for missing permissions on startup"
+                ),
+                checked = startup.promptOnStartup && !startup.rememberChoice,
+                onCheckedChange = { enabled ->
+                    onUpdateConfig(
+                        monitorConfig.copy(
+                            startupPermissions = startup.copy(
+                                promptOnStartup = enabled,
+                                rememberChoice = !enabled
+                            )
+                        )
+                    )
+                }
+            )
+
+            if (startup.promptOnStartup && !startup.rememberChoice) {
+                FlexibleTimingSlider(
+                    label = UiText.get(context, "Задержка при старте", "Startup prompt delay"),
+                    spec = startup.delayTiming,
+                    zeroButtonLabelRu = "Сразу (0)",
+                    zeroButtonLabelEn = "Now (0)",
+                    zeroSummaryRu = "Сразу (0 с)",
+                    zeroSummaryEn = "Immediately (0 s)",
+                    onChange = { nextSpec ->
+                        onUpdateConfig(
+                            monitorConfig.copy(startupPermissions = startup.withDelayTiming(nextSpec))
+                        )
+                    }
+                )
+            }
+
+            OutlinedButton(
+                onClick = onRequestAllPermissions,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(
+                    UiText.get(
+                        context,
+                        "Запросить разрешения сейчас (Микрофон / Гео / Уведомления)",
+                        "Request permissions now (Mic / Location / Notifications)"
+                    )
+                )
+            }
+
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Автостарт спектра сразу при наличии / выдаче микрофона",
+                    "Auto-start spectrum whenever mic permission is granted"
+                ),
+                checked = monitorConfig.autoStartSpectrumOnMicGrant,
+                onCheckedChange = { onUpdateConfig(monitorConfig.copy(autoStartSpectrumOnMicGrant = it)) }
+            )
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Постоянная работа спектра и микрофона в фоне (по умолчанию)",
+                    "Keep spectrum & microphone running in background (default)"
+                ),
+                checked = monitorConfig.backgroundMonitoringEnabled,
+                onCheckedChange = { onUpdateConfig(monitorConfig.copy(backgroundMonitoringEnabled = it)) }
+            )
+            FlexibleTimingSlider(
+                label = UiText.get(context, "Запись истории спектра в журнал", "Log spectrum history to journal"),
+                spec = monitorConfig.spectrumJournalTiming,
+                zeroButtonLabelRu = "Только пики",
+                zeroButtonLabelEn = "Peaks only",
+                zeroSummaryRu = "Только пики и ВЧ/УЗ",
+                zeroSummaryEn = "Peaks & HF/US only",
+                onChange = { nextSpec ->
+                    onUpdateConfig(monitorConfig.withSpectrumJournalTiming(nextSpec))
+                }
+            )
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Уведомления о тревогах и событиях (глобально)",
+                    "Alert & event notifications (global master)"
+                ),
+                checked = monitorConfig.notificationsEnabled,
+                onCheckedChange = { onUpdateConfig(monitorConfig.copy(notificationsEnabled = it)) }
+            )
+            if (monitorConfig.notificationsEnabled) {
+                RowSwitch(
+                    label = UiText.get(
+                        context,
+                        "Уведомления о занятии камеры",
+                        "Camera occupancy notifications"
+                    ),
+                    checked = monitorConfig.cameraAlertsNotify,
+                    onCheckedChange = { onUpdateConfig(monitorConfig.copy(cameraAlertsNotify = it)) }
+                )
+                RowSwitch(
+                    label = UiText.get(
+                        context,
+                        "Уведомления об аномалиях базовых станций",
+                        "Cell tower anomaly notifications"
+                    ),
+                    checked = monitorConfig.cellAlertsNotify,
+                    onCheckedChange = { onUpdateConfig(monitorConfig.copy(cellAlertsNotify = it)) }
+                )
+                SentinelDropdownButton(
+                    label = UiText.get(context, "Всплывающий баннер тревоги", "Alert popup banner"),
+                    options = AlertPopupMode.entries.map { it to it.label(isRussian) },
+                    selected = monitorConfig.alertPopupMode,
+                    onSelect = { mode ->
+                        onUpdateConfig(monitorConfig.copy(alertPopupMode = mode))
+                    }
+                )
+            }
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Кнопка «Авиарежим» в уведомлении шторки",
+                    "Airplane mode button in notification shade"
+                ),
+                checked = monitorConfig.alertAirplaneShortcut,
+                onCheckedChange = { onUpdateConfig(monitorConfig.copy(alertAirplaneShortcut = it)) }
+            )
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Кнопка «Музыка / Шум» в уведомлении шторки",
+                    "Music / Noise button in notification shade"
+                ),
+                checked = monitorConfig.alertMusicShortcut,
+                onCheckedChange = { onUpdateConfig(monitorConfig.copy(alertMusicShortcut = it)) }
+            )
+            if (!offlineOnly) {
+                RowSwitch(
+                    label = UiText.get(
+                        context,
+                        "Онлайн-тайлы карт (OSM / Google / Яндекс)",
+                        "Online map tiles (OSM / Google / Yandex)"
+                    ),
+                    checked = monitorConfig.onlineMapTilesEnabled,
+                    onCheckedChange = { onUpdateConfig(monitorConfig.copy(onlineMapTilesEnabled = it)) }
+                )
+            }
+
+            Button(
+                onClick = onToggleServiceRunning,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(
+                    if (serviceState.isRunning) UiText.get(context, "Остановить фоновый мониторинг", "Stop background monitoring")
+                    else UiText.get(context, "Запустить фоновый мониторинг (уведомление)", "Start background monitoring (notification)")
+                )
+            }
+
+            OutlinedButton(
+                onClick = onOpenAirplaneSettings,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(UiText.get(context, "Быстрый переход в Авиарежим", "Quick open Airplane mode"))
+            }
+
+            OutlinedButton(
+                onClick = onResetMonitoring,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(UiText.get(context, "Сбросить мониторинг и старт", "Reset monitor & startup"))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ReactionTriggerCard(
+    title: String,
+    subtitle: String,
+    helpTopicId: String = "trigger_us",
+    enabled: Boolean,
+    notifyOnTrigger: Boolean = true,
+    alertCount: Int,
+    cooldownTiming: FlexibleTimingSpec,
+    thresholdDbfs: Double? = null,
+    reaction: SurveillanceReactionConfig,
+    playbackState: ContinuousPlaybackState = ContinuousPlaybackState(),
+    onEnabledChanged: (Boolean) -> Unit,
+    onNotifyChanged: (Boolean) -> Unit = {},
+    onThresholdChanged: ((Double) -> Unit)? = null,
+    onCooldownTimingChanged: (FlexibleTimingSpec) -> Unit,
+    onReactionChanged: (SurveillanceReactionConfig) -> Unit,
+    onTestReaction: () -> Unit,
+    onToggleContinuousPlayback: () -> Unit = onTestReaction,
+    onResetCard: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardHeadingRow(
+                title = title,
+                helpTopicId = helpTopicId,
+                trailing = {
+                    StatusPill(
+                        text = if (enabled) UiText.get(context, "ВКЛ · $alertCount", "ON · $alertCount") else UiText.get(context, "ВЫКЛ", "OFF"),
+                        tone = if (enabled) StatusTone.OK else StatusTone.NEUTRAL
+                    )
+                }
+            )
+
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            RowSwitch(
+                label = UiText.get(context, "Активировать этот триггер в фоне", "Enable this trigger in background"),
+                checked = enabled,
+                onCheckedChange = onEnabledChanged
+            )
+            RowSwitch(
+                label = UiText.get(context, "Уведомления при срабатывании триггера", "Notify when this trigger fires"),
+                checked = notifyOnTrigger,
+                onCheckedChange = onNotifyChanged
+            )
+
+            if (thresholdDbfs != null && onThresholdChanged != null) {
+                Text(
+                    UiText.get(context, "Порог срабатывания: ${thresholdDbfs.roundToInt()} dBFS", "Threshold: ${thresholdDbfs.roundToInt()} dBFS"),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Slider(
+                    value = thresholdDbfs.toFloat(),
+                    onValueChange = { onThresholdChanged(it.toDouble()) },
+                    valueRange = -50f..-10f
+                )
+            }
+
+            FlexibleTimingSlider(
+                label = UiText.get(context, "Пауза (кулдаун)", "Cooldown"),
+                spec = cooldownTiming,
+                zeroButtonLabelRu = "Без паузы",
+                zeroButtonLabelEn = "No pause",
+                zeroSummaryRu = "Без паузы (0)",
+                zeroSummaryEn = "No pause (0)",
+                onChange = onCooldownTimingChanged
+            )
+
+            SentinelDropdownButton(
+                label = UiText.get(context, "Действие", "Action"),
+                options = SurveillanceReactionAction.entries.map { it to it.label(isRussian) },
+                selected = reaction.action,
+                onSelect = { onReactionChanged(reaction.copy(action = it)) }
+            )
+
+            if (reaction.action == SurveillanceReactionAction.EXTERNAL_MEDIA_APP) {
+                SentinelDropdownButton(
+                    label = UiText.get(context, "Приложение / радио", "App / FM radio"),
+                    options = ExternalMediaTarget.entries.map { target ->
+                        val installed = TriggerActionExecutor.isTargetAvailable(context, target)
+                        val suffix = if (installed) "" else UiText.get(context, " (не найдено)", " (not installed)")
+                        target to (target.label(isRussian) + suffix)
+                    },
+                    selected = reaction.mediaTarget,
+                    onSelect = { onReactionChanged(reaction.copy(mediaTarget = it)) }
+                )
+                RowSwitch(
+                    label = UiText.get(
+                        context,
+                        "Переключаться на экран плеера (фокус)",
+                        "Switch to music app window (focus)"
+                    ),
+                    checked = reaction.focusMediaApp,
+                    onCheckedChange = { onReactionChanged(reaction.copy(focusMediaApp = it)) }
+                )
+            }
+
+            if (reaction.action == SurveillanceReactionAction.HIGH_FREQ_SIGNAL) {
+                Text(
+                    UiText.get(
+                        context,
+                        "Частота ВЧ/УЗ: ${String.format(Locale.US, "%.1f", reaction.safeHighFreqHz / 1000.0)} кГц (14,0–20,0 кГц)",
+                        "HF/US frequency: ${String.format(Locale.US, "%.1f", reaction.safeHighFreqHz / 1000.0)} kHz (14.0–20.0 kHz)"
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Slider(
+                    value = reaction.safeHighFreqHz.toFloat(),
+                    onValueChange = { hz ->
+                        val stepped = ((hz / 100f).roundToInt() * 100).coerceIn(14_000, 20_000)
+                        onReactionChanged(reaction.copy(highFreqHz = stepped))
+                    },
+                    valueRange = 14_000f..20_000f
+                )
+                SentinelDropdownButton(
+                    label = UiText.get(context, "Форма волны", "Waveform"),
+                    options = HfWaveformMode.entries.map { it to it.label(isRussian) },
+                    selected = reaction.hfWaveform,
+                    onSelect = { onReactionChanged(reaction.copy(hfWaveform = it)) }
+                )
+            }
+
+            if (reaction.action in setOf(
+                    SurveillanceReactionAction.MASKING_PINK_NOISE,
+                    SurveillanceReactionAction.MASKING_SPEECH_NOISE,
+                    SurveillanceReactionAction.MASKING_WHITE_NOISE,
+                    SurveillanceReactionAction.HIGH_FREQ_SIGNAL
+                )
+            ) {
+                FlexibleTimingSlider(
+                    label = UiText.get(context, "Длительность", "Duration"),
+                    spec = reaction.durationTiming,
+                    zeroButtonLabelRu = "∞ Бесконечно",
+                    zeroButtonLabelEn = "∞ Infinite",
+                    zeroSummaryRu = "Бесконечно (∞)",
+                    zeroSummaryEn = "Continuous (∞)",
+                    onChange = { nextSpec ->
+                        onReactionChanged(reaction.withDurationTiming(nextSpec))
+                    }
+                )
+                Text(
+                    UiText.get(context, "Громкость реакции: ${reaction.maxVolumePercent}% (макс. 85%)", "Reaction volume: ${reaction.maxVolumePercent}% (max 85%)"),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Slider(
+                    value = reaction.maxVolumePercent.toFloat(),
+                    onValueChange = { onReactionChanged(reaction.copy(maxVolumePercent = it.roundToInt())) },
+                    valueRange = 10f..85f
+                )
+                Button(
+                    onClick = onToggleContinuousPlayback,
+                    colors = if (playbackState.isPlaying) {
+                        ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        )
+                    } else {
+                        ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        if (playbackState.isPlaying) {
+                            UiText.get(context, "Остановить проигрывание", "Stop continuous playback")
+                        } else {
+                            UiText.get(context, "Включить постоянное проигрывание (∞)", "Start continuous playback (∞)")
+                        }
+                    )
+                }
+            }
+
+            if (reaction.action != SurveillanceReactionAction.NOTIFY_ONLY) {
+                OutlinedButton(
+                    onClick = onTestReaction,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        if (playbackState.isPlaying) UiText.get(context, "Остановить тест / звук", "Stop active audio")
+                        else UiText.get(context, "Проверить реакцию", "Test reaction")
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = onResetCard,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(UiText.get(context, "Сбросить этот триггер", "Reset this trigger"))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun StartupPermissionsDialog(
+    missingLabels: List<String>,
+    onGrantNow: (rememberChoice: Boolean) -> Unit,
+    onLater: (rememberChoice: Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    var rememberChoice by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { onLater(rememberChoice) },
+        title = { Text(UiText.get(context, "Разрешения Sentinel", "Sentinel permissions")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    UiText.get(
+                        context,
+                        "Для работы спектра, локальных БС, карты и фоновых предупреждений требуются разрешения:",
+                        "The following permissions are needed for spectrum, local cell info, map and background alerts:"
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                for (item in missingLabels) {
+                    Text("• $item", style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { rememberChoice = !rememberChoice },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = rememberChoice, onCheckedChange = { rememberChoice = it })
+                    Text(
+                        UiText.get(context, "Запомнить выбор (не спрашивать при старте)", "Remember choice (don't ask on startup)"),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onGrantNow(rememberChoice) }) {
+                Text(UiText.get(context, "Выдать", "Grant"))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onLater(rememberChoice) }) {
+                Text(UiText.get(context, "Позже", "Later"))
+            }
+        }
+    )
+}
+
+@Composable
+internal fun GlobalResetCard(
+    onConfirmResetAll: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var showConfirm by remember { mutableStateOf(false) }
+
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CardHeadingRow(
+                title = UiText.get(context, "Общий сброс настроек", "Reset all settings"),
+                helpTopicId = "reset_all"
+            )
+            Text(
+                UiText.get(
+                    context,
+                    "Вернёт тему (AMOLED Кобальт), модули, карту, спойлер сот, триггеры, маскирование, квоты и фильтры журнала к значениям по умолчанию. PIN и зашифрованный журнал не удаляются.",
+                    "Restores theme (AMOLED Cobalt), modules, map, cell spoiler, triggers, masking, quotas and journal filters to defaults. PIN and encrypted journal are preserved."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = { showConfirm = true },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(UiText.get(context, "Сбросить ВСЕ настройки", "Reset ALL settings"))
+            }
+        }
+    }
+
+    if (showConfirm) {
+        AlertDialog(
+            onDismissRequest = { showConfirm = false },
+            title = { Text(UiText.get(context, "Сбросить все настройки?", "Reset all settings?")) },
+            text = {
+                Text(
+                    UiText.get(
+                        context,
+                        "Все настройки интерфейса, модулей, карт, триггеров, реакций и лимитов вернутся по умолчанию. PIN-защита и зашифрованный журнал останутся нетронутыми.",
+                        "All UI, module, map, trigger, reaction and quota settings will return to defaults. Your PIN and encrypted journal will remain untouched."
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirm = false
+                        onConfirmResetAll()
+                    }
+                ) {
+                    Text(UiText.get(context, "Сбросить", "Reset"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirm = false }) {
+                    Text(UiText.get(context, "Отмена", "Cancel"))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+internal fun ProviderKeysCard(
+    openCellIdKey: String,
+    unwiredLabsToken: String,
+    mapProviderApiKey: String = "",
+    openCellIdEnabled: Boolean,
+    onOpenCellIdKeyChanged: (String) -> Unit,
+    onUnwiredLabsTokenChanged: (String) -> Unit,
+    onMapProviderApiKeyChanged: (String) -> Unit = {},
+    onClearSavedKeys: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val hasAnyKey = openCellIdKey.isNotBlank() || unwiredLabsToken.isNotBlank() || mapProviderApiKey.isNotBlank()
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardHeadingRow(
+                title = UiText.get(context, "API-ключи провайдеров", "Provider API keys"),
+                helpTopicId = "api_keys",
+                trailing = {
+                    StatusPill(
+                        text = if (hasAnyKey) "AES-256-GCM" else UiText.get(context, "Не заданы", "Empty"),
+                        tone = if (hasAnyKey) StatusTone.OK else StatusTone.NEUTRAL
+                    )
+                }
+            )
+            Text(
+                UiText.get(
+                    context,
+                    "Ключи сохраняются постоянно в зашифрованном хранилище (AES-256-GCM / Android Keystore, без облачного бэкапа) и выгружаются из ОЗУ при блокировке.",
+                    "Keys are persisted encrypted on-device (AES-256-GCM / Android Keystore, excluded from cloud backup) and cleared from RAM when locked."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = openCellIdKey,
+                onValueChange = onOpenCellIdKeyChanged,
+                label = { Text(UiText.get(context, "API-ключ OpenCellID")) },
+                singleLine = true,
+                enabled = openCellIdEnabled,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = unwiredLabsToken,
+                onValueChange = onUnwiredLabsTokenChanged,
+                label = { Text(UiText.get(context, "Токен Unwired Labs (резерв, опционально)", "Unwired Labs token (fallback, optional)")) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = mapProviderApiKey,
+                onValueChange = onMapProviderApiKeyChanged,
+                label = { Text(UiText.get(context, "API-ключ карт-провайдера (опционально)", "Map provider API key (optional)")) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (hasAnyKey) {
+                OutlinedButton(
+                    onClick = onClearSavedKeys,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(UiText.get(context, "Очистить сохранённые ключи", "Clear saved API keys"))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CardOrderEditorCard(
+    config: CardOrderConfig,
+    onToggleInlineButtons: (Boolean) -> Unit,
+    onMoveUp: (ReorderableTab, String) -> Unit,
+    onMoveDown: (ReorderableTab, String) -> Unit,
+    onResetTab: (ReorderableTab) -> Unit,
+    onResetAll: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    var selectedTab by remember { mutableStateOf(ReorderableTab.OVERVIEW) }
+    val cards = config.forTab(selectedTab)
+
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardHeadingRow(
+                title = UiText.get(context, "Порядок карточек в меню", "Card order in menus"),
+                helpTopicId = "card_order"
+            )
+            Text(
+                UiText.get(
+                    context,
+                    "Настройте удобную последовательность карточек в каждом разделе («Обзор», «Звук», «Сеть», «Настройки»). Можно менять здесь или включить кнопки ↑ / ↓ прямо на карточках.",
+                    "Customize card order in each tab (Overview, Audio, Network, Settings). Reorder below or enable inline ↑ / ↓ buttons on every card."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            RowSwitch(
+                label = UiText.get(context, "Кнопки ↑ / ↓ прямо на карточках во всех меню", "Inline ↑ / ↓ buttons on cards in all tabs"),
+                checked = config.showInlineReorderButtons,
+                onCheckedChange = onToggleInlineButtons
+            )
+            SentinelDropdownButton(
+                label = UiText.get(context, "Раздел меню", "Menu tab"),
+                options = ReorderableTab.entries.map { it to it.label(isRussian) },
+                selected = selectedTab,
+                onSelect = { selectedTab = it }
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                cards.forEachIndexed { idx, cardId ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${idx + 1}. ${CardOrderConfig.cardTitle(selectedTab, cardId, isRussian)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = { onMoveUp(selectedTab, cardId) },
+                                enabled = idx > 0,
+                                modifier = Modifier.heightIn(min = 40.dp)
+                            ) {
+                                Text("↑")
+                            }
+                            OutlinedButton(
+                                onClick = { onMoveDown(selectedTab, cardId) },
+                                enabled = idx < cards.lastIndex,
+                                modifier = Modifier.heightIn(min = 40.dp)
+                            ) {
+                                Text("↓")
+                            }
+                        }
+                    }
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)
+            ) {
+                OutlinedButton(
+                    onClick = { onResetTab(selectedTab) },
+                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        UiText.get(context, "Сбросить вкладку", "Reset tab"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = onResetAll,
+                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        UiText.get(context, "Сбросить везде", "Reset all"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeModeChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.small,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaletteSwatchCard(
+    palette: SentinelPalette,
+    selected: Boolean,
+    isRussian: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.medium,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(palette.swatchLight),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(13.dp)
+                        .clip(CircleShape)
+                        .background(palette.swatchDark)
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = palette.label(isRussian),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = palette.subtitle(isRussian),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun AppearanceCardPreview() {
+    MaterialTheme(colorScheme = sentinelAmoledCobaltDark, shapes = sentinelShapes) {
+        AppearanceAndBehaviorCard(
+            themeMode = SentinelThemeMode.DARK,
+            palette = SentinelPalette.AMOLED_COBALT,
+            detailedView = false,
+            neighborSpoilerThreshold = 4,
+            onSelectThemeMode = {},
+            onSelectPalette = {},
+            onDetailedViewChanged = {},
+            onSelectNeighborSpoiler = {}
+        )
+    }
+}

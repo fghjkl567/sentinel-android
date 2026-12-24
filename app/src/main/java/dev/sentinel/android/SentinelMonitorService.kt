@@ -1,0 +1,721 @@
+package dev.sentinel.android
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.hardware.camera2.CameraManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+internal data class MonitorServiceState(
+    val isRunning: Boolean = false,
+    val stoppedByUser: Boolean = false,
+    val lastDbfs: Double? = null,
+    val latestSample: AudioDiagnostics.Sample? = null,
+    val spectrumHistory: List<SpectrumHistoryEntry> = emptyList(),
+    val pendingJournalEntries: List<SpectrumHistoryEntry> = emptyList(),
+    val activeCameraIds: Set<String> = emptySet(),
+    val cameraAlerts: Int = 0,
+    val pendingCameraEvents: List<Pair<Long, String>> = emptyList(),
+    val cellModerateAlerts: Int = 0,
+    val pendingCellEvents: List<Pair<Long, String>> = emptyList(),
+    val spectrumAlerts: Int = 0,
+    val ultrasonicAlerts: Int = 0,
+    val barkTriggers: Int = 0,
+    val pendingTriggerEvents: List<Triple<Long, String, String>> = emptyList(),
+    val lastAlertSummary: String? = null
+)
+
+/**
+ * Explicit opt-in Foreground Service for continuous background acoustic monitoring
+ * (spectrum threshold / ultrasonic beacon alerts + configurable bark/burst trigger)
+ * with persistent notification and 1-tap Airplane Mode settings action.
+ */
+class SentinelMonitorService : Service() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var monitorJob: Job? = null
+    private var cellMonitorJob: Job? = null
+    private var cameraCallback: CameraManager.AvailabilityCallback? = null
+    private val barkDetector = BarkBurstDetector()
+    private val beaconDetector = UltrasonicBeaconDetector()
+    private val historyTracker = SpectrumHistoryTracker(maxEntries = 32)
+    private val spectrumGate = TriggerCooldownGate()
+    private val ultrasonicGate = TriggerCooldownGate()
+    @Volatile
+    private var activeReactionJob: Job? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                _state.value = _state.value.copy(stoppedByUser = true)
+                TriggerActionExecutor.stopActivePlayback()
+                stopMonitoring()
+                (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(ALERT_NOTIFICATION_ID)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_REFRESH_NOTIFICATION -> {
+                if (_state.value.isRunning) {
+                    val monCfg = MonitorConfigStore(applicationContext).loadMonitor()
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    nm?.notify(ONGOING_NOTIFICATION_ID, buildOngoingNotification(_state.value.lastAlertSummary, monCfg))
+                }
+                return if (_state.value.isRunning) START_STICKY else START_NOT_STICKY
+            }
+            ACTION_PLAY_MUSIC -> {
+                val monCfg = MonitorConfigStore(applicationContext).loadMonitor()
+                val reaction = monCfg.ultrasonicTrigger.reaction
+                serviceScope.launch(Dispatchers.Default) {
+                    val launched = TriggerActionExecutor.launchMediaTarget(
+                        applicationContext,
+                        reaction.mediaTarget,
+                        focusApp = reaction.focusMediaApp
+                    )
+                    if (!launched) {
+                        TriggerActionExecutor.playMaskingBurstBlocking(MaskingNoiseProfile.PINK, 5_000, 0.45f)
+                    }
+                }
+                return if (_state.value.isRunning) START_STICKY else START_NOT_STICKY
+            }
+        }
+        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!hasMic) {
+            _state.value = _state.value.copy(
+                isRunning = false,
+                lastAlertSummary = UiText.get(this, "Для фонового мониторинга нужно разрешение микрофона.", "Microphone permission is required for background monitoring.")
+            )
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        ensureChannels()
+        val initialCfg = MonitorConfigStore(applicationContext).loadMonitor()
+        val notification = buildOngoingNotification(null, initialCfg)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    ONGOING_NOTIFICATION_ID,
+                    notification,
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+                )
+            } else {
+                startForeground(ONGOING_NOTIFICATION_ID, notification)
+            }
+        } catch (_: SecurityException) {
+            _state.value = _state.value.copy(isRunning = false)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        startMonitoringLoop()
+        return START_STICKY
+    }
+
+    private fun startMonitoringLoop() {
+        monitorJob?.cancel()
+        cellMonitorJob?.cancel()
+        unregisterCameraCallback()
+        activeReactionJob?.cancel()
+        activeReactionJob = null
+        barkDetector.reset()
+        beaconDetector.reset()
+        spectrumGate.reset()
+        ultrasonicGate.reset()
+        val store = MonitorConfigStore(applicationContext)
+        _state.value = _state.value.copy(isRunning = true, stoppedByUser = false)
+        registerCameraCallback(store)
+        startBackgroundCellularCheck(store)
+        monitorJob = serviceScope.launch {
+            try {
+                AudioDiagnostics.capture(
+                    context = applicationContext,
+                    onSample = { sample ->
+                        val monCfg = store.loadMonitor()
+                        val trigCfg = store.loadTrigger()
+                        val now = SystemClock.elapsedRealtime()
+                        val wallNow = System.currentTimeMillis()
+                        val normalizedSpec = sample.normalized
+
+                        // Ultrasonic scan first so spectrum history tags HF/US events accurately
+                        val usCfg = monCfg.ultrasonicTrigger
+                        val beaconScan = if (normalizedSpec != null) {
+                            beaconDetector.analyze(normalizedSpec, emptyList())
+                        } else null
+                        val ultrasonicDetected = beaconScan is BeaconScanResult.Detected
+
+                        val peakFreqHz = SpectrumHistoryTracker.dominantFrequencyHz(normalizedSpec)
+                        val histObs = historyTracker.observe(
+                            timestampMs = wallNow,
+                            dbfs = sample.dbfs,
+                            peakFreqHz = peakFreqHz,
+                            ultrasonicDetected = ultrasonicDetected,
+                            background = true,
+                            uiIntervalMs = 3_000L,
+                            journalIntervalMs = monCfg.spectrumJournalTiming.resolveMillis()
+                        )
+                        val cur = _state.value
+                        val loggedEntry = histObs.journalEntryToLog
+                        val nextPendingJournal = if (loggedEntry != null) {
+                            (cur.pendingJournalEntries + loggedEntry).takeLast(64)
+                        } else {
+                            cur.pendingJournalEntries
+                        }
+                        _state.value = cur.copy(
+                            isRunning = true,
+                            lastDbfs = sample.dbfs,
+                            latestSample = sample,
+                            spectrumHistory = histObs.history,
+                            pendingJournalEntries = nextPendingJournal
+                        )
+
+                        val reactionBusy = activeReactionJob?.isActive == true
+                        val musicAlreadyPlaying = TriggerActionExecutor.isMusicPlaying(applicationContext)
+
+                        // 1. Independent Trigger #1: Broadband spectrum RMS peak
+                        val peakCfg = monCfg.spectrumPeakTrigger
+                        val peakDetected = peakCfg.enabled && sample.dbfs >= peakCfg.thresholdDbfs
+                        if (spectrumGate.evaluateWithSpec(
+                                detected = peakDetected,
+                                nowMs = now,
+                                cooldownTiming = peakCfg.cooldownTiming,
+                                reactionBusy = reactionBusy,
+                                musicAlreadyPlaying = musicAlreadyPlaying,
+                                isMusicReaction = peakCfg.reaction.isMusicAction
+                            )
+                        ) {
+                            val msg = UiText.get(
+                                applicationContext,
+                                "Пик спектра: ${String.format(Locale.US, "%.1f", sample.dbfs)} dBFS",
+                                "Spectrum peak: ${String.format(Locale.US, "%.1f", sample.dbfs)} dBFS"
+                            )
+                            val wallNow = System.currentTimeMillis()
+                            val pendingTrig = (_state.value.pendingTriggerEvents + Triple(wallNow, "TRIGGER", msg)).takeLast(16)
+                            _state.value = _state.value.copy(
+                                spectrumAlerts = _state.value.spectrumAlerts + 1,
+                                pendingTriggerEvents = pendingTrig,
+                                lastAlertSummary = msg
+                            )
+                            if (monCfg.shouldPostAlert(peakCfg.notifyOnTrigger)) {
+                                postAlertNotification(msg, monCfg)
+                            }
+                            executeSurveillanceReactionAsync(peakCfg.reaction)
+                        }
+
+                        // 2. Independent Trigger #2: Ultrasonic / HF surveillance beacon (>= 17.5 kHz)
+                        val usDetected = usCfg.enabled && beaconScan is BeaconScanResult.Detected
+                        if (ultrasonicGate.evaluateWithSpec(
+                                detected = usDetected,
+                                nowMs = now,
+                                cooldownTiming = usCfg.cooldownTiming,
+                                reactionBusy = activeReactionJob?.isActive == true,
+                                musicAlreadyPlaying = musicAlreadyPlaying,
+                                isMusicReaction = usCfg.reaction.isMusicAction
+                            ) && beaconScan is BeaconScanResult.Detected
+                        ) {
+                            val khz = String.format(Locale.US, "%.2f", beaconScan.detection.frequencyHz / 1000.0)
+                            val msg = UiText.get(
+                                applicationContext,
+                                "ВЧ/УЗ-сигнал: $khz кГц (${String.format(Locale.US, "%.1f", beaconScan.detection.peakDbfs)} dBFS)",
+                                "HF/Ultrasonic signal: $khz kHz (${String.format(Locale.US, "%.1f", beaconScan.detection.peakDbfs)} dBFS)"
+                            )
+                            val wallNow = System.currentTimeMillis()
+                            val pendingTrig = (_state.value.pendingTriggerEvents + Triple(wallNow, "BEACON", msg)).takeLast(16)
+                            _state.value = _state.value.copy(
+                                ultrasonicAlerts = _state.value.ultrasonicAlerts + 1,
+                                pendingTriggerEvents = pendingTrig,
+                                lastAlertSummary = msg
+                            )
+                            if (monCfg.shouldPostAlert(usCfg.notifyOnTrigger)) {
+                                postAlertNotification(msg, monCfg)
+                            }
+                            executeSurveillanceReactionAsync(usCfg.reaction)
+                        }
+
+                        // 3. Opt-in bark / impulsive burst trigger
+                        if (monCfg.monitorBarkTrigger && activeReactionJob?.isActive != true) {
+                            val event = barkDetector.processFrame(
+                                dbfs = sample.dbfs,
+                                spectrum = normalizedSpec,
+                                nowMs = now,
+                                config = trigCfg
+                            )
+                            if (event != null && !(trigCfg.responseMode == TriggerResponseMode.EXTERNAL_MEDIA_APP && musicAlreadyPlaying)) {
+                                val msg = UiText.get(
+                                    applicationContext,
+                                    "Триггер лая/всплеска (${event.burstCount} имп., ${String.format(Locale.US, "%.1f", event.peakDbfs)} dBFS)",
+                                    "Bark/burst trigger (${event.burstCount} bursts, ${String.format(Locale.US, "%.1f", event.peakDbfs)} dBFS)"
+                                )
+                                val wallNow = System.currentTimeMillis()
+                                val pendingTrig = (_state.value.pendingTriggerEvents + Triple(wallNow, "TRIGGER", msg)).takeLast(16)
+                                _state.value = _state.value.copy(
+                                    barkTriggers = _state.value.barkTriggers + 1,
+                                    pendingTriggerEvents = pendingTrig,
+                                    lastAlertSummary = msg
+                                )
+                                if (monCfg.shouldPostAlert(trigCfg.notifyOnTrigger)) {
+                                    postAlertNotification(msg, monCfg)
+                                }
+                                if (trigCfg.responseMode != TriggerResponseMode.NOTIFY_ONLY) {
+                                    playTriggerResponseAsync(trigCfg)
+                                }
+                            }
+                        }
+                    }
+                )
+            } catch (_: Throwable) {
+                // Clean exit on cancellation or audio focus loss
+            } finally {
+                _state.value = _state.value.copy(isRunning = false)
+            }
+        }
+    }
+
+    private fun executeSurveillanceReactionAsync(reaction: SurveillanceReactionConfig) {
+        if (reaction.action == SurveillanceReactionAction.NOTIFY_ONLY) return
+        if (activeReactionJob?.isActive == true) return
+        val resolvedDurMs = reaction.resolveDurationMs()
+        activeReactionJob = serviceScope.launch(Dispatchers.Default) {
+            try {
+                when (reaction.action) {
+                    SurveillanceReactionAction.NOTIFY_ONLY -> Unit
+                    SurveillanceReactionAction.OPEN_AIRPLANE_MODE -> {
+                        // Notification already includes 1-tap Airplane mode shortcut; also open settings if permitted
+                        TriggerActionExecutor.openAirplaneModeSettings(applicationContext)
+                    }
+                    SurveillanceReactionAction.MASKING_PINK_NOISE -> {
+                        TriggerActionExecutor.playMaskingBurstBlocking(MaskingNoiseProfile.PINK, resolvedDurMs, reaction.safeVolumeFraction)
+                    }
+                    SurveillanceReactionAction.MASKING_SPEECH_NOISE -> {
+                        TriggerActionExecutor.playMaskingBurstBlocking(MaskingNoiseProfile.SPEECH_SHAPED, resolvedDurMs, reaction.safeVolumeFraction)
+                    }
+                    SurveillanceReactionAction.MASKING_WHITE_NOISE -> {
+                        TriggerActionExecutor.playMaskingBurstBlocking(MaskingNoiseProfile.WHITE, resolvedDurMs, reaction.safeVolumeFraction)
+                    }
+                    SurveillanceReactionAction.LOCAL_MUSIC_SAF -> {
+                        TriggerActionExecutor.dispatchMediaPlayKey(applicationContext, onlyIfNotPlaying = true)
+                    }
+                    SurveillanceReactionAction.EXTERNAL_MEDIA_APP -> {
+                        TriggerActionExecutor.launchMediaTarget(
+                            applicationContext,
+                            reaction.mediaTarget,
+                            focusApp = reaction.focusMediaApp
+                        )
+                    }
+                    SurveillanceReactionAction.HIGH_FREQ_SIGNAL -> {
+                        TriggerActionExecutor.playToneBlocking(
+                            mode = TriggerResponseMode.HIGH_FREQ_TONE,
+                            highFreqHz = reaction.safeHighFreqHz,
+                            waveform = reaction.hfWaveform,
+                            durationMs = resolvedDurMs,
+                            volumeFraction = reaction.safeVolumeFraction
+                        )
+                    }
+                }
+            } finally {
+                val finishedMs = SystemClock.elapsedRealtime()
+                spectrumGate.onReactionFinished(finishedMs)
+                ultrasonicGate.onReactionFinished(finishedMs)
+            }
+        }
+    }
+
+    private fun playTriggerResponseAsync(config: AcousticTriggerConfig) {
+        if (config.responseMode == TriggerResponseMode.NOTIFY_ONLY) return
+        if (activeReactionJob?.isActive == true) return
+        val resolvedDurMs = config.resolveDurationMs()
+        activeReactionJob = serviceScope.launch(Dispatchers.Default) {
+            try {
+                when (config.responseMode) {
+                    TriggerResponseMode.NOTIFY_ONLY -> Unit
+                    TriggerResponseMode.EXTERNAL_MEDIA_APP -> {
+                        TriggerActionExecutor.launchMediaTarget(
+                            applicationContext,
+                            config.mediaTarget,
+                            focusApp = config.focusMediaApp
+                        )
+                    }
+                    TriggerResponseMode.MASKING_PINK_NOISE -> {
+                        TriggerActionExecutor.playMaskingBurstBlocking(
+                            MaskingNoiseProfile.PINK,
+                            resolvedDurMs,
+                            config.safeVolumeFraction
+                        )
+                    }
+                    else -> {
+                        TriggerActionExecutor.playToneBlocking(
+                            mode = config.responseMode,
+                            highFreqHz = config.safeHighFreqHz,
+                            waveform = config.hfWaveform,
+                            durationMs = resolvedDurMs,
+                            volumeFraction = config.safeVolumeFraction
+                        )
+                    }
+                }
+            } finally {
+                val finishedMs = SystemClock.elapsedRealtime()
+                spectrumGate.onReactionFinished(finishedMs)
+                ultrasonicGate.onReactionFinished(finishedMs)
+            }
+        }
+    }
+
+    private fun registerCameraCallback(store: MonitorConfigStore) {
+        val cm = getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+        val knownAvailable = hashSetOf<String>()
+        var initialSyncDone = false
+        val mainHandler = Handler(Looper.getMainLooper())
+        mainHandler.postDelayed({ initialSyncDone = true }, 1_200L)
+        val cb = object : CameraManager.AvailabilityCallback() {
+            override fun onCameraAvailable(cameraId: String) {
+                knownAvailable += cameraId
+                val cur = _state.value
+                if (cameraId in cur.activeCameraIds) {
+                    val nowMs = System.currentTimeMillis()
+                    val msg = UiText.get(
+                        applicationContext,
+                        "Камера (ID $cameraId) освобождена",
+                        "Camera (ID $cameraId) released"
+                    )
+                    _state.value = cur.copy(
+                        activeCameraIds = cur.activeCameraIds - cameraId,
+                        pendingCameraEvents = (cur.pendingCameraEvents + (nowMs to msg)).takeLast(32)
+                    )
+                }
+            }
+
+            override fun onCameraUnavailable(cameraId: String) {
+                val cur = _state.value
+                val nextBusy = cur.activeCameraIds + cameraId
+                if (!initialSyncDone && cameraId !in knownAvailable) {
+                    _state.value = cur.copy(activeCameraIds = nextBusy)
+                    return
+                }
+                val nowMs = System.currentTimeMillis()
+                val msg = UiText.get(
+                    applicationContext,
+                    "Камера (ID $cameraId) занята сторонним приложением",
+                    "Camera (ID $cameraId) in use by another app"
+                )
+                _state.value = cur.copy(
+                    activeCameraIds = nextBusy,
+                    cameraAlerts = cur.cameraAlerts + 1,
+                    lastAlertSummary = msg,
+                    pendingCameraEvents = (cur.pendingCameraEvents + (nowMs to msg)).takeLast(32)
+                )
+                val monCfg = store.loadMonitor()
+                if (monCfg.shouldPostAlert(monCfg.cameraAlertsNotify)) {
+                    postAlertNotification(msg, monCfg)
+                }
+            }
+        }
+        cameraCallback = cb
+        runCatching { cm.registerAvailabilityCallback(cb, mainHandler) }
+    }
+
+    private fun unregisterCameraCallback() {
+        val cb = cameraCallback ?: return
+        cameraCallback = null
+        val cm = getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+        runCatching { cm.unregisterAvailabilityCallback(cb) }
+    }
+
+    private fun startBackgroundCellularCheck(store: MonitorConfigStore) {
+        cellMonitorJob?.cancel()
+        cellMonitorJob = serviceScope.launch(Dispatchers.IO) {
+            var previousSamples: List<CellularRiskAnalyzer.CellSample> = emptyList()
+            while (true) {
+                try {
+                    val hasLoc = ContextCompat.checkSelfPermission(
+                        applicationContext,
+                        Manifest.permission.ACCESS_FINE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasLoc) {
+                        val res = CellularDiagnostics.read(applicationContext)
+                        val currentSamples = res.cells.map { c ->
+                            CellularRiskAnalyzer.CellSample(
+                                technology = c.technology,
+                                registered = c.registered,
+                                identity = c.identity,
+                                signalDbm = c.signalDbm,
+                                mcc = c.mcc,
+                                mnc = c.mnc,
+                                areaCode = c.areaCode,
+                                cellId = c.cellId,
+                                ageSeconds = c.ageSeconds,
+                                channelNumber = c.channelNumber
+                            )
+                        }
+                        if (currentSamples.isNotEmpty()) {
+                            val findings = CellularRiskAnalyzer.evaluate(
+                                current = currentSamples,
+                                previous = previousSamples,
+                                isRussian = UiText.isRussian(applicationContext)
+                            )
+                            val moderate = findings.filter { it.severity == CellularRiskAnalyzer.Severity.MODERATE }
+                            if (moderate.isNotEmpty()) {
+                                val nowMs = System.currentTimeMillis()
+                                val msg = moderate.joinToString("; ") { it.title }
+                                val cur = _state.value
+                                _state.value = cur.copy(
+                                    cellModerateAlerts = cur.cellModerateAlerts + 1,
+                                    lastAlertSummary = msg,
+                                    pendingCellEvents = (cur.pendingCellEvents + (nowMs to msg)).takeLast(32)
+                                )
+                                val monCfg = store.loadMonitor()
+                                if (monCfg.shouldPostAlert(monCfg.cellAlertsNotify)) {
+                                    postAlertNotification(msg, monCfg)
+                                }
+                            }
+                            previousSamples = currentSamples
+                        }
+                    }
+                } catch (_: Throwable) {
+                    // Best-effort offline cellular guard
+                }
+                delay(30_000L)
+            }
+        }
+    }
+
+    private fun stopMonitoring() {
+        monitorJob?.cancel()
+        monitorJob = null
+        cellMonitorJob?.cancel()
+        cellMonitorJob = null
+        unregisterCameraCallback()
+        _state.value = _state.value.copy(isRunning = false, activeCameraIds = emptySet())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+    }
+
+    override fun onDestroy() {
+        stopMonitoring()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun ensureChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val ongoing = NotificationChannel(
+            CHANNEL_ONGOING,
+            UiText.get(this, "Фоновый мониторинг Sentinel", "Sentinel background monitor"),
+            NotificationManager.IMPORTANCE_LOW
+        )
+        val alerts = NotificationChannel(
+            CHANNEL_ALERTS,
+            UiText.get(this, "Предупреждения Sentinel", "Sentinel alerts"),
+            NotificationManager.IMPORTANCE_HIGH
+        )
+        nm.createNotificationChannel(ongoing)
+        nm.createNotificationChannel(alerts)
+    }
+
+    private fun buildOngoingNotification(detail: String?, config: BackgroundMonitorConfig): Notification {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val openApp = PendingIntent.getActivity(
+            this,
+            10,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            flags
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            11,
+            Intent(this, SentinelMonitorService::class.java).setAction(ACTION_STOP),
+            flags
+        )
+        val airplaneIntent = PendingIntent.getActivity(
+            this,
+            12,
+            Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            flags
+        )
+        val musicIntent = PendingIntent.getService(
+            this,
+            13,
+            Intent(this, SentinelMonitorService::class.java).setAction(ACTION_PLAY_MUSIC),
+            flags
+        )
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ONGOING)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        builder
+            .setSmallIcon(R.drawable.sentinel_shield)
+            .setContentTitle(UiText.get(this, "Sentinel · мониторинг активен", "Sentinel · monitoring active"))
+            .setContentText(detail ?: UiText.get(this, "Микрофон работает в памяти (0 файлов). Нажмите «Стоп» для выключения.", "In-memory mic monitor (0 files). Tap Stop to disable."))
+            .setOngoing(true)
+            .setContentIntent(openApp)
+            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, UiText.get(this, "Стоп", "Stop"), stopIntent).build())
+        if (config.alertAirplaneShortcut) {
+            builder.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, UiText.get(this, "Авиарежим", "Airplane"), airplaneIntent).build())
+        }
+        if (config.alertMusicShortcut) {
+            builder.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, UiText.get(this, "Музыка", "Music"), musicIntent).build())
+        }
+        return builder.build()
+    }
+
+    private fun postAlertNotification(message: String, config: BackgroundMonitorConfig) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val appInForeground = runCatching {
+            ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }.getOrDefault(false)
+        if (!config.shouldShowHeadsUp(appInForeground)) {
+            // Silently update ongoing notification without dropping a heads-up banner over Sentinel UI
+            if (_state.value.isRunning) {
+                nm.notify(ONGOING_NOTIFICATION_ID, buildOngoingNotification(message, config))
+            }
+            return
+        }
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val openApp = PendingIntent.getActivity(
+            this,
+            20,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            flags
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            22,
+            Intent(this, SentinelMonitorService::class.java).setAction(ACTION_STOP),
+            flags
+        )
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ALERTS)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        builder
+            .setSmallIcon(R.drawable.sentinel_shield)
+            .setContentTitle(UiText.get(this, "Sentinel · обнаружено событие", "Sentinel · event detected"))
+            .setContentText(message)
+            .setStyle(Notification.BigTextStyle().bigText(message))
+            .setAutoCancel(true)
+            .setContentIntent(openApp)
+            .addAction(
+                Notification.Action.Builder(
+                    null as android.graphics.drawable.Icon?,
+                    UiText.get(this, "Стоп", "Stop"),
+                    stopIntent
+                ).build()
+            )
+        if (config.alertAirplaneShortcut) {
+            val airplaneIntent = PendingIntent.getActivity(
+                this,
+                21,
+                Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                flags
+            )
+            builder.addAction(
+                Notification.Action.Builder(
+                    null as android.graphics.drawable.Icon?,
+                    UiText.get(this, "Авиарежим", "Airplane"),
+                    airplaneIntent
+                ).build()
+            )
+        }
+        if (config.alertMusicShortcut) {
+            val musicIntent = PendingIntent.getService(
+                this,
+                23,
+                Intent(this, SentinelMonitorService::class.java).setAction(ACTION_PLAY_MUSIC),
+                flags
+            )
+            builder.addAction(
+                Notification.Action.Builder(
+                    null as android.graphics.drawable.Icon?,
+                    UiText.get(this, "Музыка", "Music"),
+                    musicIntent
+                ).build()
+            )
+        }
+        nm.notify(ALERT_NOTIFICATION_ID, builder.build())
+    }
+
+    companion object {
+        const val ACTION_START = "dev.sentinel.android.action.START_MONITOR"
+        const val ACTION_STOP = "dev.sentinel.android.action.STOP_MONITOR"
+        const val ACTION_PLAY_MUSIC = "dev.sentinel.android.action.PLAY_MUSIC_SHORTCUT"
+        const val ACTION_REFRESH_NOTIFICATION = "dev.sentinel.android.action.REFRESH_MONITOR_NOTIFICATION"
+        private const val CHANNEL_ONGOING = "sentinel_monitor_ongoing"
+        private const val CHANNEL_ALERTS = "sentinel_monitor_alerts"
+        private const val ONGOING_NOTIFICATION_ID = 4101
+        private const val ALERT_NOTIFICATION_ID = 4102
+        private const val ALERT_COOLDOWN_MS = 10_000L
+
+        private val _state = MutableStateFlow(MonitorServiceState())
+        internal val state: StateFlow<MonitorServiceState> = _state.asStateFlow()
+
+        fun start(context: Context) {
+            val intent = Intent(context, SentinelMonitorService::class.java).setAction(ACTION_START)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun stop(context: Context) {
+            runCatching {
+                context.startService(Intent(context, SentinelMonitorService::class.java).setAction(ACTION_STOP))
+            }
+        }
+
+        fun refreshNotification(context: Context) {
+            if (!_state.value.isRunning) return
+            runCatching {
+                context.startService(
+                    Intent(context, SentinelMonitorService::class.java).setAction(ACTION_REFRESH_NOTIFICATION)
+                )
+            }
+        }
+    }
+}

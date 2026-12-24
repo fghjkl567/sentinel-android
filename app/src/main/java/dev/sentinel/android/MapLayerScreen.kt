@@ -1,0 +1,733 @@
+package dev.sentinel.android
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@Composable
+internal fun MapLayerScreen(
+    state: MapLayerUiState,
+    detailedView: Boolean,
+    offlineOnly: Boolean = BuildConfig.OFFLINE_ONLY,
+    onlineTilesEnabled: Boolean = true,
+    onCycleProvider: () -> Unit,
+    onSelectProvider: (MapProvider) -> Unit = { _ -> onCycleProvider() },
+    onUserApiKeyChanged: (String) -> Unit,
+    onCycleMaxAnnotations: () -> Unit,
+    onToggleSafeTowers: (Boolean) -> Unit = {},
+    onToggleDangerousTowers: (Boolean) -> Unit = {},
+    onToggleUserAnnotations: (Boolean) -> Unit = {},
+    onLoadRoomTowers: () -> Unit = {},
+    onRequestSingleFix: () -> Unit,
+    onAddAnnotation: () -> Unit,
+    onImportGeoJson: () -> Unit,
+    onExportGeoJson: () -> Unit,
+    onOpenExternalMap: (String) -> Unit,
+    onClearPins: () -> Unit,
+    onResetMap: () -> Unit = onClearPins,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    val stackButtons = LocalDensity.current.fontScale > 1.3f
+    val allPins = state.allPins
+    val visiblePins = state.visiblePins
+    var zoom by remember(visiblePins.isNotEmpty()) {
+        mutableIntStateOf(if (visiblePins.isNotEmpty()) MapTileMath.DEFAULT_ZOOM else 4)
+    }
+    var preferredTileSourceIdx by remember(state.provider) { mutableIntStateOf(0) }
+
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardHeadingRow(
+                title = UiText.get(context, "Карта и базовые станции", "Map & base stations"),
+                helpTopicId = "map",
+                trailing = {
+                    StatusPill(
+                        text = state.provider.label(isRussian),
+                        tone = if (state.dangerousTowerCount > 0) StatusTone.ALERT else StatusTone.OK
+                    )
+                }
+            )
+
+            TacticalMapViewport(
+                pins = visiblePins,
+                provider = state.provider,
+                safeTowerCount = state.safeTowerCount,
+                dangerousTowerCount = state.dangerousTowerCount,
+                onlineTilesEnabled = onlineTilesEnabled && !offlineOnly,
+                zoom = zoom,
+                preferredTileSourceIdx = preferredTileSourceIdx,
+                compact = false
+            )
+
+            // Map render engine controls: zoom & switch tile mirror / fallback
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = { zoom = (zoom - 1).coerceAtLeast(MapTileMath.MIN_ZOOM) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("−")
+                }
+                OutlinedButton(
+                    onClick = { zoom = (zoom + 1).coerceAtMost(MapTileMath.MAX_ZOOM) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("+")
+                }
+                if (!offlineOnly && onlineTilesEnabled) {
+                    OutlinedButton(
+                        onClick = { preferredTileSourceIdx = (preferredTileSourceIdx + 1) % 3 },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            UiText.get(context, "Резервный сервер тайлов", "Switch tile mirror"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            MapLegendRow()
+
+            state.status?.let { statusText ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.small
+                ) {
+                    Text(
+                        statusText,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+
+            if (stackButtons) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = onRequestSingleFix,
+                        enabled = !state.isRequestingFix,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(UiText.get(context, "Координата (без фона)", "Single fix (no bg)"))
+                    }
+                    OutlinedButton(
+                        onClick = onLoadRoomTowers,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(UiText.get(context, "БС из базы Room", "Plot Room towers"))
+                    }
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)
+                ) {
+                    Button(
+                        onClick = onRequestSingleFix,
+                        enabled = !state.isRequestingFix,
+                        modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            UiText.get(context, "Координата", "Single fix"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onLoadRoomTowers,
+                        modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            UiText.get(context, "БС из Room", "Room towers"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            ) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    RowSwitch(
+                        label = UiText.get(
+                            context,
+                            "Неопасные / подтверждённые БС (${state.safeTowerCount})",
+                            "Safe / verified towers (${state.safeTowerCount})"
+                        ),
+                        checked = state.filters.showSafeTowers,
+                        onCheckedChange = onToggleSafeTowers
+                    )
+                    RowSwitch(
+                        label = UiText.get(
+                            context,
+                            "Опасные / подозрительные БС (${state.dangerousTowerCount})",
+                            "Dangerous / suspicious towers (${state.dangerousTowerCount})"
+                        ),
+                        checked = state.filters.showDangerousTowers,
+                        onCheckedChange = onToggleDangerousTowers
+                    )
+                    RowSwitch(
+                        label = UiText.get(context, "Пользовательские заметки", "User annotations"),
+                        checked = state.filters.showUserAnnotations,
+                        onCheckedChange = onToggleUserAnnotations
+                    )
+                }
+            }
+
+            SentinelDropdownButton(
+                label = UiText.get(context, "Карта", "Map"),
+                options = MapProvider.entries.map { it to it.label(isRussian) },
+                selected = state.provider,
+                onSelect = onSelectProvider
+            )
+
+            if (detailedView && state.provider.requiresUserApiKey && !offlineOnly) {
+                OutlinedTextField(
+                    value = state.userProviderApiKey,
+                    onValueChange = onUserApiKeyChanged,
+                    label = {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Пользовательский ключ ${state.provider.label(true)} (только в ОЗУ)",
+                                "User ${state.provider.label(false)} key (RAM only)"
+                            )
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (state.currentLocationPin != null) {
+                OutlinedButton(
+                    onClick = onAddAnnotation,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(UiText.get(context, "Поставить заметку в текущей точке", "Add annotation at current fix"))
+                }
+            }
+
+            if (!offlineOnly && visiblePins.isNotEmpty()) {
+                val target = state.currentLocationPin ?: visiblePins.last()
+                OutlinedButton(
+                    onClick = { onOpenExternalMap(state.provider.externalUrl(target.latitude, target.longitude)) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        UiText.get(
+                            context,
+                            "Открыть точку в ${state.provider.label(true)}",
+                            "Open point in ${state.provider.label(false)}"
+                        )
+                    )
+                }
+            }
+
+            if (stackButtons) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onImportGeoJson,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(UiText.get(context, "Импорт GeoJSON (SAF)", "Import GeoJSON (SAF)"))
+                    }
+                    if (allPins.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = onExportGeoJson,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text(UiText.get(context, "Экспорт GeoJSON (SAF)", "Export GeoJSON (SAF)"))
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)
+                ) {
+                    OutlinedButton(
+                        onClick = onImportGeoJson,
+                        modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                    ) {
+                        Text(UiText.get(context, "Импорт GeoJSON", "Import GeoJSON"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (allPins.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = onExportGeoJson,
+                            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                        ) {
+                            Text(UiText.get(context, "Экспорт", "Export"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+
+            if (allPins.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = onClearPins,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(UiText.get(context, "Очистить метки карты", "Clear map pins"))
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    zoom = 4
+                    preferredTileSourceIdx = 0
+                    onResetMap()
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(UiText.get(context, "Сбросить настройки карты", "Reset map settings"))
+            }
+
+            if (detailedView) {
+                val capLabel = state.maxAnnotations?.toString() ?: UiText.get(context, "Без лимита", "Unlimited")
+                OutlinedButton(
+                    onClick = onCycleMaxAnnotations,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(UiText.get(context, "Лимит меток карты: $capLabel · изменить", "Map pin limit: $capLabel · change"))
+                }
+                for (pin in visiblePins.takeLast(5).asReversed()) {
+                    val lat = "%.4f".format(Locale.US, pin.latitude)
+                    val lon = "%.4f".format(Locale.US, pin.longitude)
+                    val acc = pin.accuracyMeters?.let { " ±${it}m" } ?: ""
+                    val tag = when (pin.towerRisk) {
+                        MapTowerRisk.SUSPICIOUS_DANGEROUS -> UiText.get(context, "[ОПАСНАЯ БС]", "[ALERT TOWER]")
+                        MapTowerRisk.SAFE_VERIFIED -> UiText.get(context, "[БС ОК]", "[SAFE TOWER]")
+                        MapTowerRisk.NONE -> pin.kind.name
+                    }
+                    Text("$tag: ${pin.label} ($lat, $lon$acc)", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            Text(
+                "${state.provider.attribution} · © CARTO · " + UiText.get(
+                    context,
+                    "тайлы проверяются на рендер с автопереключением Carto → OSM → Офлайн-холст.",
+                    "tiles are health-checked with automatic Carto → OSM → Offline fallback."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TacticalMapViewport(
+    pins: List<MapPin>,
+    provider: MapProvider,
+    safeTowerCount: Int,
+    dangerousTowerCount: Int,
+    onlineTilesEnabled: Boolean = !BuildConfig.OFFLINE_ONLY,
+    zoom: Int = if (pins.isNotEmpty()) MapTileMath.DEFAULT_ZOOM else 4,
+    preferredTileSourceIdx: Int = 0,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    val bgColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    val isDarkSurface = bgColor.luminance() < 0.35f
+    val gridMinor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+    val gridMajor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val ringColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+    val locColor = MaterialTheme.colorScheme.primary
+    val safeTowerColor = MaterialTheme.colorScheme.tertiary
+    val dangerousTowerColor = MaterialTheme.colorScheme.error
+    val noteColor = MaterialTheme.colorScheme.secondary
+    val bounds = MapProjection.computeBounds(pins)
+
+    val centerLat = bounds?.let { (it.minLat + it.maxLat) / 2.0 } ?: 48.0
+    val centerLon = bounds?.let { (it.minLon + it.maxLon) / 2.0 } ?: 45.0
+    val effectiveZoom = zoom.coerceIn(MapTileMath.MIN_ZOOM, MapTileMath.MAX_ZOOM)
+
+    var tileGrid by remember { mutableStateOf<MapTileGridResult?>(null) }
+    var tileLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(centerLat, centerLon, effectiveZoom, isDarkSurface, onlineTilesEnabled, provider, preferredTileSourceIdx) {
+        if (!onlineTilesEnabled || BuildConfig.OFFLINE_ONLY) {
+            tileGrid = null
+            tileLoading = false
+        } else {
+            tileLoading = true
+            tileGrid = MapTileLoader.loadGrid(
+                lat = centerLat,
+                lon = centerLon,
+                zoom = effectiveZoom,
+                darkTheme = isDarkSurface,
+                onlineAllowed = true,
+                provider = provider,
+                preferredSourceIndex = preferredTileSourceIdx
+            )
+            tileLoading = false
+        }
+    }
+
+    val activeGrid = tileGrid
+    val hasLiveTiles = activeGrid != null && activeGrid.tiles.isNotEmpty()
+    val renderBadgeText = when {
+        tileLoading -> UiText.get(context, "Проверка карты…", "Verifying tiles…")
+        activeGrid?.health == MapTileHealth.HEALTHY_PRIMARY -> "${activeGrid.activeSource.label(isRussian)} · OK"
+        activeGrid?.health == MapTileHealth.FALLBACK_ALTERNATIVE -> UiText.get(
+            context,
+            "Резерв: ${activeGrid.activeSource.label(true)} OK",
+            "Fallback: ${activeGrid.activeSource.label(false)} OK"
+        )
+        else -> UiText.get(context, "Офлайн-холст · z$effectiveZoom", "Offline canvas · z$effectiveZoom")
+    }
+    val renderBadgeTone = when {
+        activeGrid?.health == MapTileHealth.HEALTHY_PRIMARY -> StatusTone.OK
+        activeGrid?.health == MapTileHealth.FALLBACK_ALTERNATIVE -> StatusTone.WARN
+        else -> StatusTone.NEUTRAL
+    }
+
+    val desc = UiText.get(
+        context,
+        "Карта Sentinel ($renderBadgeText): ${pins.size} меток (БС норм $safeTowerCount, опасных $dangerousTowerCount)",
+        "Sentinel map ($renderBadgeText): ${pins.size} pins (safe towers $safeTowerCount, alert towers $dangerousTowerCount)"
+    )
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(if (compact) 168.dp else 256.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = bgColor,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Box(modifier = Modifier.fillMaxSize().semantics { contentDescription = desc }) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+
+                if (hasLiveTiles) {
+                    val grid = activeGrid
+                    val tilePx = (minOf(w, h) * 0.78f).coerceAtLeast(180f)
+                    val useEllipsoid = grid.activeSource.usesEllipsoidalMercator
+                    val centerFrac = MapTileMath.latLonToFractionalTile(
+                        grid.centerLat,
+                        grid.centerLon,
+                        grid.centerTile.zoom,
+                        useEllipsoid
+                    )
+                    for ((delta, bmp) in grid.tiles) {
+                        val (dx, dy) = delta
+                        val left = cx + ((grid.centerTile.x + dx) - centerFrac.x) * tilePx
+                        val top = cy + ((grid.centerTile.y + dy) - centerFrac.y) * tilePx
+                        drawImage(
+                            image = bmp,
+                            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                            dstSize = IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1)
+                        )
+                    }
+                    // Subtle tactical tint overlay so pins remain ultra-legible
+                    drawRect(color = bgColor.copy(alpha = 0.14f), size = size)
+
+                    // Draw pins aligned to exact tile coordinates (Web Mercator or Yandex EPSG:3395)
+                    for (pin in pins) {
+                        val pf = MapTileMath.latLonToFractionalTile(
+                            pin.latitude,
+                            pin.longitude,
+                            activeGrid.centerTile.zoom,
+                            useEllipsoid
+                        )
+                        val px = cx + ((pf.x - centerFrac.x) * tilePx).toFloat()
+                        val py = cy + ((pf.y - centerFrac.y) * tilePx).toFloat()
+                        if (px in -40f..(w + 40f) && py in -40f..(h + 40f)) {
+                            drawMapPinGlyph(
+                                pin = pin,
+                                center = Offset(px, py),
+                                bgColor = bgColor,
+                                locColor = locColor,
+                                safeTowerColor = safeTowerColor,
+                                dangerousTowerColor = dangerousTowerColor,
+                                noteColor = noteColor
+                            )
+                        }
+                    }
+                } else {
+                    // Crisp offline tactical graticule & radar canvas
+                    val cols = 8
+                    val rows = 6
+                    for (c in 1 until cols) {
+                        val x = w * c / cols
+                        drawLine(
+                            color = if (c == cols / 2) gridMajor else gridMinor,
+                            start = Offset(x, 0f),
+                            end = Offset(x, h),
+                            strokeWidth = if (c == cols / 2) 1.5f else 1f
+                        )
+                    }
+                    for (r in 1 until rows) {
+                        val y = h * r / rows
+                        drawLine(
+                            color = if (r == rows / 2) gridMajor else gridMinor,
+                            start = Offset(0f, y),
+                            end = Offset(w, y),
+                            strokeWidth = if (r == rows / 2) 1.5f else 1f
+                        )
+                    }
+                    val maxR = minOf(w, h) * 0.44f
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+                    for (frac in floatArrayOf(0.35f, 0.68f, 1.0f)) {
+                        drawCircle(
+                            color = ringColor,
+                            radius = maxR * frac,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 1.4f, pathEffect = if (frac < 1f) dash else null)
+                        )
+                    }
+                    if (bounds == null) {
+                        drawCircle(color = locColor.copy(alpha = 0.22f), radius = 14f, center = Offset(cx, cy))
+                        drawCircle(color = locColor, radius = 4.5f, center = Offset(cx, cy))
+                    } else {
+                        for (pin in pins) {
+                            val pt = MapProjection.project(pin.latitude, pin.longitude, bounds)
+                            drawMapPinGlyph(
+                                pin = pin,
+                                center = Offset(pt.xFraction * w, pt.yFraction * h),
+                                bgColor = bgColor,
+                                locColor = locColor,
+                                safeTowerColor = safeTowerColor,
+                                dangerousTowerColor = dangerousTowerColor,
+                                noteColor = noteColor
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Top-left overlay: render health verification pill
+            StatusPill(
+                text = renderBadgeText,
+                tone = renderBadgeTone,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+            )
+
+            // Top-right overlay: North compass rose
+            Surface(
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                shape = CircleShape
+            ) {
+                Text(
+                    text = "N ↑",
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            // Bottom overlay: coordinates or status
+            Surface(
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                val footerText = if (bounds != null) {
+                    val cLat = "%.3f".format(Locale.US, centerLat)
+                    val cLon = "%.3f".format(Locale.US, centerLon)
+                    "$cLat, $cLon · " + UiText.get(
+                        context,
+                        "БС норм $safeTowerCount / опасн $dangerousTowerCount",
+                        "BS safe $safeTowerCount / alert $dangerousTowerCount"
+                    )
+                } else {
+                    UiText.get(
+                        context,
+                        "z$effectiveZoom · запросите координату или загрузите БС из Room",
+                        "z$effectiveZoom · request fix or plot Room towers"
+                    )
+                }
+                Text(
+                    text = footerText,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMapPinGlyph(
+    pin: MapPin,
+    center: Offset,
+    bgColor: Color,
+    locColor: Color,
+    safeTowerColor: Color,
+    dangerousTowerColor: Color,
+    noteColor: Color
+) {
+    val isDangerous = pin.kind == MapPinKind.CELL_OBSERVATION &&
+        pin.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS
+    val isSafeTower = pin.kind == MapPinKind.CELL_OBSERVATION && !isDangerous
+    val color = when {
+        isDangerous -> dangerousTowerColor
+        pin.kind == MapPinKind.CURRENT_LOCATION -> locColor
+        isSafeTower -> safeTowerColor
+        else -> noteColor
+    }
+    val acc = pin.accuracyMeters
+    if (isDangerous) {
+        drawCircle(color = color.copy(alpha = 0.24f), radius = 30f, center = center)
+        drawCircle(color = color.copy(alpha = 0.90f), radius = 30f, center = center, style = Stroke(width = 2.5f))
+        val tri = Path().apply {
+            moveTo(center.x, center.y - 10f)
+            lineTo(center.x + 9f, center.y + 7f)
+            lineTo(center.x - 9f, center.y + 7f)
+            close()
+        }
+        drawPath(tri, color = color)
+    } else if (isSafeTower) {
+        if (acc != null && acc > 0) {
+            drawCircle(color = color.copy(alpha = 0.18f), radius = 22f, center = center)
+            drawCircle(color = color.copy(alpha = 0.65f), radius = 22f, center = center, style = Stroke(width = 1.5f))
+        }
+        val diamond = Path().apply {
+            moveTo(center.x, center.y - 9f)
+            lineTo(center.x + 8f, center.y)
+            lineTo(center.x, center.y + 9f)
+            lineTo(center.x - 8f, center.y)
+            close()
+        }
+        drawPath(diamond, color = color)
+    } else {
+        if (acc != null && acc > 0) {
+            drawCircle(color = color.copy(alpha = 0.20f), radius = 20f, center = center)
+            drawCircle(color = color.copy(alpha = 0.70f), radius = 20f, center = center, style = Stroke(width = 1.5f))
+        }
+        drawCircle(color = color, radius = 8f, center = center)
+        drawCircle(color = bgColor, radius = 3.2f, center = center)
+    }
+}
+
+@Composable
+private fun MapLegendRow() {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LegendDot(MaterialTheme.colorScheme.primary, UiText.get(context, "Точка", "Fix"))
+        LegendDot(MaterialTheme.colorScheme.tertiary, UiText.get(context, "БС норм", "Safe BS"))
+        LegendDot(MaterialTheme.colorScheme.error, UiText.get(context, "БС опасн", "Alert BS"))
+        LegendDot(MaterialTheme.colorScheme.secondary, UiText.get(context, "Заметка", "Note"))
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun MapLayerScreenPreview() {
+    MaterialTheme(colorScheme = sentinelAmoledCobaltDark, shapes = sentinelShapes) {
+        MapLayerScreen(
+            state = MapLayerUiState(
+                pins = listOf(
+                    MapPin("1", 52.52, 13.405, 120, MapPinKind.CELL_OBSERVATION, "LTE B3", 1L, towerRisk = MapTowerRisk.SAFE_VERIFIED),
+                    MapPin("2", 52.524, 13.412, 240, MapPinKind.CELL_OBSERVATION, "GSM 2G", 2L, towerRisk = MapTowerRisk.SUSPICIOUS_DANGEROUS)
+                )
+            ),
+            detailedView = true,
+            onlineTilesEnabled = false,
+            onCycleProvider = {},
+            onUserApiKeyChanged = {},
+            onCycleMaxAnnotations = {},
+            onRequestSingleFix = {},
+            onAddAnnotation = {},
+            onImportGeoJson = {},
+            onExportGeoJson = {},
+            onOpenExternalMap = {},
+            onClearPins = {}
+        )
+    }
+}

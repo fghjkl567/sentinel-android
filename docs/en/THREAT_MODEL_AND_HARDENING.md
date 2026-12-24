@@ -1,0 +1,20 @@
+# Threat Model & Honest Defensive Boundaries
+
+> **Core Sentinel Principle:** zero security theater. An unprivileged Android app cannot reliably detect kernel-level zero-click implants or carrier-core lawful-intercept taps — and never pretends to. Instead, Sentinel maximizes **local observability, attack-surface hygiene, and rapid user response** within Android's public APIs.
+
+## Threat Matrix & Countermeasures
+
+| Threat Family / Vendors | Primary Vector | What Sentinel Monitors & Hardens Locally | What Android Apps Cannot See + Operational Measures |
+|---|---|---|---|
+| **Pegasus** (NSO Group), **Predator** (Intellexa / Cytrox) | Remote mobile exploitation (0-click/1-click), mic & camera capture | • Real-time camera occupancy (`CameraManager.AvailabilityCallback`) & active recordings (`activeRecordingConfigurations`)<br>• **Outdated Android security patch** & **reboot-hygiene uptime** indicator (`REBOOT_HYGIENE`)<br>• Contextual **App Permission Audit** (collectors × exfiltration) & local DNS VPN inspector | Kernel/SELinux implants can hide from user-space APIs.<br>**Measures:** timely OS updates, periodic full reboots (evicts purely in-memory 0-click implants), disabling auto-download of untrusted media, Private DNS. |
+| **Graphite** (Paragon Solutions) | Remote interception of encrypted messenger data | • **Enabled Accessibility Services** audit (services capable of reading encrypted messenger screens)<br>• App permission exfiltration audit, camera monitor & local DNS log | Cannot inspect in-memory exploits inside another app or kernel.<br>**Measures:** disappearing messages, periodic reboots, keep OS & messengers updated, disable unnecessary Accessibility services. |
+| **DevilsTongue** (Candiru / Saito Tech) | Desktop (Windows) surveillance & browser/malvertising exploits | • On-device **DNS VPN inspector**, Private DNS (DoT) & proxy checks on Android<br>• **Ultrasonic cross-device beacon detector** (`≥ 17.5 kHz`) catching acoustic desktop-to-phone linking | Sentinel runs on Android only and does not audit Windows hosts.<br>**Measures:** patched browser with tracker/ad blocking, profile isolation, Private DNS across devices. |
+| **UFED / NoviSpy** (Cellebrite) | Physical USB/ADB forensic extraction (UFED) & spyware implant (NoviSpy) | • Dedicated physical/implant hygiene checks: **active USB host link (`USB_DATA_CONNECTED`)**, **USB debugging (`ADB_ENABLED`)**, **Developer options**, **screen lock**, **firmware `test-keys`**, **Accessibility services**<br>• **Android Keystore AES-256-GCM** encrypted journal & API keys, PIN-bound vault, **Duress Mode**, and `FLAG_SECURE` | Does not protect an unlocked device under physical seizure or bootloader hardware exploits.<br>**Measures:** strong alphanumeric passphrase, disable ADB/Developer options, charge-only / USB data blocker, Android Lockdown mode before high-risk travel. |
+| **Operator-level LI Platforms** (Verint, Cognyte, NICE) | Carrier-core traffic/call/SMS interception & metadata analysis | • Local cellular risk indicators: **LTE/5G → 2G downgrade**, sharp signal jumps on handover, vanishing neighbor lists, **missing OpenCellID / Room tower** suspicious-BS factor, safe/alert tower map<br>• **Radio Perimeter** meeting checklist & 1-tap **Airplane Mode** shortcut | Unprivileged apps cannot see carrier-core LI/SS7/Diameter taps or read raw A5 cipher negotiation from the modem.<br>**Measures:** avoid sensitive voice/SMS over cellular; use verified E2EE messengers, Airplane mode during closed meetings, and local acoustic masking. |
+
+## Quick Hardening Checklist
+
+1. **Settings → Device Hygiene:** confirm Screen lock is enabled, ADB & Developer options are off, Accessibility services = `0`, USB host = `none`, and security patch is recent.
+2. **Settings → App Permission Audit:** inspect Critical/High combinations (mic/camera/SMS/location × Internet) and revoke excess permissions.
+3. **Settings → Privacy:** enable PIN protection and PIN-bound AES-256-GCM journal encryption.
+4. Before sensitive meetings, run the **Room Check** wizard (`Audio` tab) and **Radio Perimeter** checklist (`Network` tab).

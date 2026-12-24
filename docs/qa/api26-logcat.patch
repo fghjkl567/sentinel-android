@@ -1,0 +1,54 @@
+diff --git a/tools/device_matrix_smoke.py b/tools/device_matrix_smoke.py
+index b501882..7dc8d35 100644
+--- a/tools/device_matrix_smoke.py
++++ b/tools/device_matrix_smoke.py
+@@ -172,7 +172,8 @@ class Smoke:
+         existing = subprocess.run(["adb", "shell", "pm", "path", PKG], capture_output=True, text=True, timeout=30)
+         require(not existing.stdout.strip().startswith("package:"), "Use a fresh emulator without Sentinel installed")
+         self.safe_to_collect = True
+-        adb("logcat", "-c")
++        # Preserve boot diagnostics on disposable images, including API 26.
++        adb("logcat", "-d", "-b", "crash")
+         self.wake_device()
+         self.wait_for_system("initial boot")
+         adb("shell", "wm", "size", f"{self.width}x{self.height}")
+diff --git a/tools/test_device_matrix_smoke.py b/tools/test_device_matrix_smoke.py
+new file mode 100644
+index 0000000..12ae8be
+--- /dev/null
++++ b/tools/test_device_matrix_smoke.py
+@@ -0,0 +1,34 @@
++"""Keep boot diagnostics on disposable Google APIs images."""
++import subprocess
++import unittest
++from unittest.mock import patch
++
++from device_matrix_smoke import Smoke
++
++
++class LogcatTest(unittest.TestCase):
++    @patch("device_matrix_smoke.subprocess.run")
++    @patch("device_matrix_smoke.adb")
++    def test_preflight_reads_crashes_without_clearing_logs(self, adb, package):
++        package.return_value.stdout = ""
++        adb.side_effect = ["emulator-5580", "26", ""]
++        smoke = Smoke({"api": 26, "width": 720, "height": 1440}, None)
++        with patch.object(smoke, "wake_device", side_effect=StopIteration):
++            with self.assertRaises(StopIteration):
++                smoke.run(None)
++        self.assertEqual([c.args for c in adb.call_args_list if c.args[0] == "logcat"],
++                         [("logcat", "-d", "-b", "crash")])
++
++    @patch("device_matrix_smoke.subprocess.run")
++    @patch("device_matrix_smoke.adb")
++    def test_unreadable_crash_log_stops_before_install(self, adb, package):
++        package.return_value.stdout = ""
++        adb.side_effect = ["emulator-5580", "26", subprocess.CalledProcessError(1, "logcat")]
++        smoke = Smoke({"api": 26, "width": 720, "height": 1440}, None)
++        with self.assertRaises(subprocess.CalledProcessError):
++            smoke.run(None)
++        self.assertFalse(any(c.args[0] == "install" for c in adb.call_args_list))
++
++
++if __name__ == "__main__":
++    unittest.main()

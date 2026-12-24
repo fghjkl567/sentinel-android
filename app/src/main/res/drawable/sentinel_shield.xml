@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="30dp" android:height="36dp"
+    android:viewportWidth="96" android:viewportHeight="116">
+    <!-- Shield and waveform from docs/assets/readme/sentinel-hero.svg. -->
+    <path android:strokeColor="#65E6CB" android:strokeWidth="5"
+        android:strokeLineJoin="round"
+        android:pathData="M48,3 L91,20 v34 c0,25 -16,46 -43,59 C21,100 5,79 5,54 V20 Z"/>
+    <path android:strokeColor="#65E6CB" android:strokeWidth="5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M18,56 h13 l8,-17 9,34 10,-33 9,16 h12"/>
+</vector>

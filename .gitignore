@@ -1,0 +1,17 @@
+.gradle/
+.kotlin/
+/build/
+/app/build/
+/core/*/build/
+/local.properties
+/release-assets/
+*.apk
+*.aab
+*.keystore
+*.jks
+*.p12
+/key.properties
+/keystore.properties
+__pycache__/
+*.pyc
+/.env.qa

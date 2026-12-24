@@ -1,0 +1,70 @@
+# Локальная разработка Sentinel
+
+## Синхронизация двух ПК
+
+До правок, коммита и отправки выполни в корне репозитория:
+
+```bash
+git fetch --all --prune
+git branch -a
+git log --all --oneline -n 20
+git status -sb
+```
+
+Сверь текущую ветку с upstream и проверь свежие коммиты во всех ветках. Если дерево чистое и ветка только отстаёт, выполни `git pull --ff-only`. Если fetch не удался, сверь SHA через GitHub и сообщи об ограничении. При расхождении истории сохрани работу с обоих ПК. Не используй force-push.
+
+После каждого проверенного этапа сделай один атомарный коммит и сразу выполни `git push`. Проверь, совпадает ли удалённый SHA с локальным. Перед исчерпанием лимитов сохрани незавершённые изменения отдельным WIP-коммитом, отправь его и кратко укажи следующий шаг. Не коммить сборки, кэши, данные AVD, файлы окружения или ключи.
+
+## Семь раз отмерь, один раз отрежь
+
+- До изменения файла найди через `rg` все места использования. Прочитай связанные тесты и контракты интерфейсов, проверь граничные случаи.
+- Перед нетривиальной правкой, особенно в криптографии, миграциях и Duress Mode, определи план, точный список затрагиваемых файлов и инварианты, которые нужно сохранить.
+- Ограничь изменения задачей. Используй существующие утилиты и оставь соседний код без попутного рефакторинга.
+
+## Подготовка Linux x86_64
+
+Нужны JDK 17, Android SDK и KVM. На EndeavourOS для JDK и ADB используй `sudo pacman -S --needed jdk17-openjdk android-tools`. Для sdkmanager и avdmanager подойдут Android SDK Command-line Tools, в том числе пакет AUR `yay -S --needed android-sdk-cmdline-tools-latest`. Держи компоненты в одном доступном для записи SDK. Для Gradle используй проверенный Wrapper 8.9 из репозитория.
+
+```bash
+# На ноутбуке с уже настроенным стендом перед командами можно загрузить его env.sh.
+if [[ -f "$HOME/.local/share/sentinel-qa/env.sh" ]]; then
+  source "$HOME/.local/share/sentinel-qa/env.sh"
+fi
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+./gradlew --version
+sdkmanager --version
+sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "emulator" "platforms;android-35" "build-tools;34.0.0" "system-images;android-34;default;x86_64"
+emulator -accel-check
+adb devices
+```
+
+Для первого запуска нужен интернет. В первый раз подтверди лицензии SDK. Храни AVD на диске со свободным местом для раздела данных и снимков. Не используй маленький tmpfs. Проект ограничивает Gradle 3 ГБ, Kotlin 1 ГБ и параллелизм двумя рабочими процессами.
+
+## Проверки
+
+```bash
+./gradlew testDebugUnitTest
+./gradlew fastCheck
+./gradlew assembleDebug assembleDebugAndroidTest
+scripts/run-local-ci.sh
+
+# Перед выпуском установи дополнительные образы и проверь границы диапазона по очереди.
+sdkmanager --sdk_root="$ANDROID_HOME" "system-images;android-23;default;x86_64" "system-images;android-35;default;x86_64"
+SENTINEL_API=23 scripts/run-local-ci.sh --offline
+SENTINEL_API=35 scripts/run-local-ci.sh --offline
+```
+
+- `fastCheck` запускает JVM-тесты, затем отчёт JaCoCo, проверку покрытия и Android Lint. Требуются минимум 80% строк и 80% ветвей суммарно для VaultMigrationCoordinator, VaultKeyManager, EncryptedVaultStore, PinEncryptedVaultStore, AppLockStore, VaultDestructionMarker, DuressPinPolicy и Pbkdf2HmacSha256. Проверяй, что обе задачи JaCoCo не пропущены.
+- HTML и XML лежат в `app/build/reports/jacoco/debug/`, результаты тестов в `app/build/reports/tests/testDebugUnitTest/` и `app/build/reports/androidTests/connected/`. Не считай старый отчёт доказательством нового прогона.
+- Для полного прогона отключи другие устройства ADB. Скрипт сначала выполняет fastCheck. Затем он создаёт при необходимости и запускает выделенный AOSP AVD `headless_api34` на порту 5584 с 2048 МБ и 2 vCPU. После готовности Android запускается `connectedDebugAndroidTest` с фильтром AndroidKeyStoreIntegrationTest. При выходе скрипт останавливает собственный эмулятор. Переменная `SENTINEL_API` выбирает API 23, 34 или 35. Каждая версия использует отдельный AVD и лог `build/headless_api<API>.*`.
+- После успешного первого прогона используй `./gradlew --offline fastCheck` и `scripts/run-local-ci.sh --offline`. Gradle кэширует обе версии библиотек Android для Robolectric. Установи образ заранее.
+- `python3 -m unittest discover -s tools` проверяет вспомогательные инструменты. Для проверки скрипта используй `shellcheck scripts/run-local-ci.sh`.
+
+## Граница тестов
+
+В `app/src/test` проверяй PIN, манифесты v2/v3, миграцию, повреждения и восстановление с Robolectric API 34. Используй отдельный SoftwareKeys для каждого теста и тот же экземпляр при моделировании перезапуска. Не встраивай программные ключи в приложение и не подменяй криптографические операции.
+
+В `app/src/androidTest` проверяй реальный провайдер AndroidKeyStore. Используй только выделенные тестовые устройства, поскольку тесты удаляют ключи и настройки приложения. Перед выпуском проверь также API 23 и 35. Эмулятор не подтверждает аппаратную защиту TEE или StrongBox. Аппаратные тесты аудио находятся в `app/src/deviceTest` и включены в инструментальный APK для полной матрицы. Обычный `./gradlew connectedDebugAndroidTest` без фильтра запускает и их.
