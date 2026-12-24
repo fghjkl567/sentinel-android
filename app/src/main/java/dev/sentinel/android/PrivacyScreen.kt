@@ -9,11 +9,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +65,15 @@ internal fun PrivacyScreen(
     onResetStorageLimits: () -> Unit = {},
     journalWindow: JournalRetentionWindow = JournalRetentionWindow.ALL,
     onCycleJournalWindow: () -> Unit = {},
+    duressPinConfigured: Boolean = false,
+    guestPinConfigured: Boolean = false,
+    emergencyContactConfig: EmergencyContactConfig = EmergencyContactConfig(),
+    secondaryPinStatus: String? = null,
+    onConfigureDuressPin: (currentPrimary: String, duress: String, confirm: String, accepted: Boolean) -> Unit = { _, _, _, _ -> },
+    onDisableDuressPin: (currentPrimary: String) -> Unit = {},
+    onConfigureGuestPin: (currentPrimary: String, guest: String, confirm: String) -> Unit = { _, _, _ -> },
+    onDisableGuestPin: (currentPrimary: String) -> Unit = {},
+    onSaveEmergencyContact: (enabled: Boolean, recipient: String, message: String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -271,6 +287,170 @@ internal fun PrivacyScreen(
                                         "Journal protected by PIN and Android Keystore. Restarting requires your PIN."
                                     )
                                 )
+                            }
+                        }
+                    }
+                    var emergencyExpanded by remember { mutableStateOf(false) }
+                    var secPrimaryPin by remember { mutableStateOf("") }
+                    var secDuressPin by remember { mutableStateOf("") }
+                    var secDuressConfirm by remember { mutableStateOf("") }
+                    var duressAccepted by remember { mutableStateOf(false) }
+                    var secGuestPin by remember { mutableStateOf("") }
+                    var secGuestConfirm by remember { mutableStateOf("") }
+                    var contactEnabled by remember(emergencyContactConfig.enabled) { mutableStateOf(emergencyContactConfig.enabled) }
+                    var contactRecipient by remember(emergencyContactConfig.recipient) { mutableStateOf(emergencyContactConfig.recipient) }
+                    var contactMessage by remember(emergencyContactConfig.message) { mutableStateOf(emergencyContactConfig.message) }
+
+                    OutlinedButton(
+                        onClick = { emergencyExpanded = !emergencyExpanded },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            if (emergencyExpanded) {
+                                UiText.get(context, "Скрыть Duress / Гостевой PIN / Контакт ▲", "Hide Duress / Guest PIN / Contact ▲")
+                            } else {
+                                UiText.get(
+                                    context,
+                                    "Duress PIN (${if (duressPinConfigured) "ВКЛ" else "ВЫКЛ"}) · Гостевой PIN (${if (guestPinConfigured) "ВКЛ" else "ВЫКЛ"}) ▼",
+                                    "Duress PIN (${if (duressPinConfigured) "ON" else "OFF"}) · Guest PIN (${if (guestPinConfigured) "ON" else "OFF"}) ▼"
+                                )
+                            }
+                        )
+                    }
+                    if (emergencyExpanded) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    UiText.get(context, "PIN принуждения (Duress) и Гостевой PIN", "Duress PIN & Guest PIN"),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Duress PIN необратимо отзывает ключи хранилища Sentinel, проверяет недоступность расшифровки и очищает файлы приложения (не стирает устройство и не обещает перезапись NAND). Настройка и проверка никогда не удаляют данные.",
+                                        "Duress PIN irreversibly revokes Sentinel vault keys, verifies decryption is blocked, and cleans up app files (cannot wipe the device or guarantee NAND overwrite). Setup and verification never erase data."
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                PinInput(secPrimaryPin, UiText.get(context, "Текущий основной PIN", "Current primary PIN"), true) { secPrimaryPin = it }
+                                PinInput(secDuressPin, UiText.get(context, "Новый Duress PIN (6–12 цифр)", "New Duress PIN (6–12 digits)"), true) { secDuressPin = it }
+                                PinInput(secDuressConfirm, UiText.get(context, "Повторите Duress PIN", "Repeat Duress PIN"), true) { secDuressConfirm = it }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Checkbox(checked = duressAccepted, onCheckedChange = { duressAccepted = it })
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "Понимаю необратимые последствия отзыва ключей при вводе Duress PIN",
+                                            "I understand the irreversible key-revocation consequences of entering the Duress PIN"
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        onConfigureDuressPin(secPrimaryPin, secDuressPin, secDuressConfirm, duressAccepted)
+                                        secPrimaryPin = ""; secDuressPin = ""; secDuressConfirm = ""
+                                    },
+                                    enabled = duressAccepted && secPrimaryPin.isNotEmpty() && secDuressPin.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                ) {
+                                    Text(UiText.get(context, "Сохранить Duress PIN", "Save Duress PIN"))
+                                }
+                                if (duressPinConfigured) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onDisableDuressPin(secPrimaryPin)
+                                            secPrimaryPin = ""
+                                        },
+                                        enabled = secPrimaryPin.isNotEmpty(),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) {
+                                        Text(UiText.get(context, "Отключить Duress PIN", "Disable Duress PIN"))
+                                    }
+                                }
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Гостевой PIN открывает только разрешённый поднабор (профиль, гигиена, радио-периметр) без доступа к журналу/ключам и без дублирования хранилища.",
+                                        "Guest PIN opens only an allowlisted view (profile, hygiene, radio perimeter) with no vault/key access and zero duplicate storage."
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                PinInput(secGuestPin, UiText.get(context, "Новый Гостевой PIN (6–12 цифр)", "New Guest PIN (6–12 digits)"), true) { secGuestPin = it }
+                                PinInput(secGuestConfirm, UiText.get(context, "Повторите Гостевой PIN", "Repeat Guest PIN"), true) { secGuestConfirm = it }
+                                Button(
+                                    onClick = {
+                                        onConfigureGuestPin(secPrimaryPin, secGuestPin, secGuestConfirm)
+                                        secPrimaryPin = ""; secGuestPin = ""; secGuestConfirm = ""
+                                    },
+                                    enabled = secPrimaryPin.isNotEmpty() && secGuestPin.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                ) {
+                                    Text(UiText.get(context, "Сохранить Гостевой PIN", "Save Guest PIN"))
+                                }
+                                if (guestPinConfigured) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onDisableGuestPin(secPrimaryPin)
+                                            secPrimaryPin = ""
+                                        },
+                                        enabled = secPrimaryPin.isNotEmpty(),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) {
+                                        Text(UiText.get(context, "Отключить Гостевой PIN", "Disable Guest PIN"))
+                                    }
+                                }
+                                Text(
+                                    EmergencyContactNotifier.honestDisclaimer(UiText.isRussian(context)),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        UiText.get(context, "Уведомлять контакт при Duress (opt-in)", "Notify contact on Duress (opt-in)"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Switch(checked = contactEnabled, onCheckedChange = { contactEnabled = it })
+                                }
+                                OutlinedTextField(
+                                    value = contactRecipient,
+                                    onValueChange = { contactRecipient = it },
+                                    label = { Text(UiText.get(context, "Контакт (номер/получатель)", "Contact (number/recipient)")) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = contactMessage,
+                                    onValueChange = { contactMessage = it },
+                                    label = { Text(UiText.get(context, "Текст уведомления", "Notification message")) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedButton(
+                                    onClick = { onSaveEmergencyContact(contactEnabled, contactRecipient, contactMessage) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                ) {
+                                    Text(UiText.get(context, "Сохранить настройки контакта", "Save contact settings"))
+                                }
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Последний статус доставки: ${emergencyContactConfig.lastStatus.name}",
+                                        "Last delivery status: ${emergencyContactConfig.lastStatus.name}"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                secondaryPinStatus?.let { msg ->
+                                    Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                }
                             }
                         }
                     }

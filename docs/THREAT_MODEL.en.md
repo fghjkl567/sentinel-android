@@ -50,6 +50,16 @@ P0 is a release/feature gate, not automatically a confirmed critical vulnerabili
 | SEC-11 | P1 | M13/M17/M18 | Digital level/FFT cannot establish hearing safety or unrecoverable speech. Misleading-claim risk. | D09–D11,P12–P13,R04 | External calibrated lab evidence; NUHF research-only, ordinary masking not a guarantee. |
 | SEC-12 | P1 | M38/M39 | Debug CI PASS does not prove production security, signing, dependency integrity or MASVS compliance. | R05–R07 | Verify exact signed artifact, SBOM, dependency review, no secrets, release variant. |
 
+## External leakage surfaces outside Sentinel's vault (0.45)
+
+Encrypted storage under `noBackupFilesDir` and Duress key revocation protect only data inside Sentinel's app sandbox. The threat model explicitly accounts for five external surfaces where derived data can leave the vault:
+
+1. **Exports (SAF: redacted Markdown reports, spectrogram snapshots, PCAP/JSON, GeoJSON):** created only by explicit user action (`ACTION_CREATE_DOCUMENT`), excluding raw PCM audio, PINs and API keys. Once written outside the sandbox, the copy is controlled by the OS/storage provider, is not encrypted by Sentinel's keys, and is not removed by Duress erasure.
+2. **Android backups & device-to-device transfer:** `AndroidManifest.xml` sets `android:allowBackup="false"`, `android:fullBackupContent="false"`, and `android:dataExtractionRules="@xml/data_extraction_rules"` excluding all domains (`root`, `file`, `database`, `sharedpref`, `external`) for both `cloud-backup` and `device-transfer` (verified by `VaultFailureAndBackupMatrixTest` and `bmgr` LocalTransport). Root-level backups or non-compliant OEM transfer tools remain outside an ordinary app's control.
+3. **Screenshots & screen recording:** `MainActivity` sets `FLAG_SECURE`, blocking system screenshots, Recents thumbnails and standard screen capture. It cannot defend against external cameras, shoulder-surfing or a compromised OS.
+4. **Notification previews:** ongoing notifications (`SentinelMonitorService`, `AudioMaskingService`) and trigger alerts exclude PINs, API keys, raw journal rows and full tower IDs, and offer global/per-trigger toggles plus a Stop action. Notification presence on the lock screen still depends on system lock-screen settings.
+5. **Clipboard & external copies:** copying reports or snapshots uses `SensitiveClipboard` (`ClipDescription.EXTRA_IS_SENSITIVE` on Android 13+). Third-party IMEs, clipboard managers, cloud drives or messaging apps receiving pasted/shared content are outside Sentinel's control and are not erased by app cleanup.
+
 ## Residual risk and evidence discipline
 
 Confidentiality of data at rest does not cover unlocked/in-process access, compromised OS, screenshots from another camera or exported copies. Authentication is not authorization for every later asynchronous result. No app can guarantee complete memory zeroization or physical NAND erase. Require feature-specific opt-in, clear stop/revoke, bounded retention, explicit unknown status and no hidden network/capture. M38 must map evidence to exact SHA and artifact; static review, test authored, CI pass, physical validation and signed production validation are distinct. A risk is closed only by verified integration and applicable tests, or explicit owner acceptance with restricted scope and known limitations.

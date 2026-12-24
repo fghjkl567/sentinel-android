@@ -38,6 +38,13 @@ internal class VaultDestructionMarker(context: Context) {
         }
     }
 
+    /** Only for explicit user-confirmed reset after key revocation and cleanup verification. */
+    fun clearAfterVerifiedCleanup(): Boolean {
+        if (!isCommitted()) return false
+        AtomicFile(file).delete()
+        return !present
+    }
+
     private companion object {
         val CONTENT = "SENTINEL_DESTROYED_V1".toByteArray(Charsets.US_ASCII)
     }

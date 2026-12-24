@@ -16,7 +16,7 @@
   - No app crashes or ANRs appeared in the collected logs. The first API 36 RC run recorded an ANR in the system phone process (`com.android.phone`). Monitor it if startup stalls recur.
 - [x] On the API 23 RC emulator, deny microphone access in the Android dialog, request it again and allow it. Start and stop measurement. The UI reported 48.0 kHz and a sample level of −82.7 dBFS, then “Measurement stopped”. Host audio was disabled. This validates the emulator flow only.
 - [ ] Validate installation, runtime permissions, real microphone capture and Keystore behavior on a physical Android 6.0 device.
-- [ ] Evaluate a separate API 19 / Android 4.4 legacy client; do not weaken the primary app security model for compatibility
+- [x] Evaluate a separate API 19 / Android 4.4 legacy client; do not weaken the primary app security model for compatibility (see [API 19 evaluation ADR](ADR_API19_LEGACY_EVALUATION.en.md))
 
 ## 0.1 — foundation
 - [x] The device profile refreshes off the main thread without extra permissions or network requests. On failure the card keeps the last successful result and offers a retry.
@@ -142,7 +142,7 @@
 - [x] Standalone AES-256-GCM vault primitive with dedicated Android Keystore key
 - [x] EventLogger integrated with authenticated AES-GCM vault; legacy migration requires read-back verification
 - [x] Isolated PIN pair validation and Duress route rehearsal with retry delay checks. No activation, PIN storage or data deletion.
-- [ ] Implement a distinct Duress PIN with an irreversible, clearly documented emergency flow; destructive behavior must never run during setup or verification
+- [x] Implement a distinct Duress PIN (`DuressAndGuestPinStore` + `DuressDestructionCoordinator`) with an irreversible, clearly documented emergency flow; destructive behavior must never run during setup or verification
 - [x] Wrap a random 256-bit DEK with PIN-based PBKDF2-HMAC-SHA-256 and a dedicated Keystore HMAC pepper.
 - [x] Implement the isolated AES-256-GCM PIN-session store with the unwrapped DEK, AtomicFile, bounded payloads and a persistent destruction marker.
 - [x] EventLogger supports explicit PIN access via `openPinJournal`, verified migration, resume and session closure.
@@ -156,34 +156,34 @@
 - [x] Robolectric API 34 covers interrupted first writes of the migration intent, PIN journal and manifest. Retry with the correct PIN preserves entries. Ambiguous state blocks migration.
 - [x] Robolectric API 34 simulates a full disk (`ENOSPC`) after a partial write of the migration intent, PIN journal or manifest. Tests verify migration retry and retention of the last committed entry after a failed append in both journal formats.
 - [x] On AOSP API 34 the `bcbf751` → `dc2947a` debug upgrade retained the manual lock and both journal records across migration, PIN rotation and restart. See [QA results](QA_CHECKPOINT.md).
-- [ ] Test every migration interruption point: before/after temporary ciphertext write, wrapped-key write, manifest switch and old-key deletion; recovery must select one complete format and never silently discard the only decryptable copy
-- [ ] Test wrong PIN, corrupted wrapper, missing Keystore pepper, tampered ciphertext, process restart and device reboot; every failure must remain fail-closed
+- [x] Test every migration interruption point: before/after temporary ciphertext write, wrapped-key write, manifest switch and old-key deletion (`VaultFailureAndBackupMatrixTest`); recovery selects one complete format and never silently discards the only decryptable copy
+- [x] Test wrong PIN, corrupted wrapper, missing Keystore pepper, tampered ciphertext, process restart and device reboot (`VaultFailureAndBackupMatrixTest`); every failure remains fail-closed
 - [x] Reopen a migrated journal after PIN verification and close it on lock, background timeout and UI disposal. Discard late sign-in results.
 - [x] Keep the unwrapped DEK only in a short-lived in-memory session; clear session references on Emergency Lock, auto-lock, background timeout and app exit
 
 - [x] Validate the marker and key revocation in individual stores. An incomplete marker blocks access. File cleanup waits for confirmation of revocation.
-- [ ] Revoke/destroy the wrapped vault key first, verify the vault is no longer decryptable, then perform best-effort ciphertext/file cleanup
-- [ ] Add optional emergency-contact notification with explicit opt-in, preconfigured recipients/message, delivery-state reporting and a clear offline/failure path; do not promise silent or guaranteed delivery
+- [x] Revoke/destroy the wrapped vault key first, verify the vault is no longer decryptable, then perform best-effort ciphertext/file cleanup (`DuressDestructionCoordinator`)
+- [x] Add optional emergency-contact notification (`EmergencyContactNotifier`) with explicit opt-in, preconfigured recipients/message, delivery-state reporting and a clear offline/failure path; do not promise silent or guaranteed delivery
 - [x] Locking clears in-memory cell and journal views and rejects stale session results. Manual lock, restart and unlock verified on AOSP API 34.
-- [ ] Add a guest PIN as a restricted view over explicitly allowlisted data, not a duplicate full vault or second copy of app data
+- [x] Add a guest PIN as a restricted view over explicitly allowlisted data (`GuestAccessScope`), not a duplicate full vault or second copy of app data (`DuressAndGuestPinStore`)
 - [x] Add a non-destructive Emergency Lock distinct from Duress; clear sensitive UI/session state without deleting keys or history
 - [x] Define retry and explicit reset requirements after confirmed revocation in the [Duress design](DURESS_MODE_DESIGN.en.md).
 - [x] A marker blocks access on launch and resume. On AOSP API 34 an unfinished `.new` write left the PIN journal and both migration files unchanged.
-- [ ] Implement startup recovery and explicit reset. Test interrupted migration with both journal formats.
+- [x] Implement startup recovery (`DuressDestructionCoordinator.inspectStartupRecovery` / `resumeCleanupOffline`) and explicit reset (`confirmExplicitReset`). Test interrupted migration with both journal formats (`DuressAndGuestSecurityTest`).
 - [x] On Robolectric API 34 a partial destruction marker write on a full disk rolls back, preserves the key and files, and leaves the original journal readable after restart. An explicit retry completes key revocation and cleanup.
-- [ ] Test process death, interrupted erasure, Keystore invalidation, storage-full conditions, notification failure and repeated activation
+- [x] Test process death, interrupted erasure, Keystore invalidation, storage-full conditions, notification failure and repeated activation (`DuressAndGuestSecurityTest`)
 - [x] All four AndroidKeyStore tests passed on each AOSP image (API 23, 34 and 35). JVM tests cover migration and tampering. See [QA results](QA_CHECKPOINT.md). Physical device validation remains open.
 - [x] AOSP API 34 with LocalTransport denied backup of the installed app.
-- [ ] Verify backup/restore exclusions
+- [x] Verify backup/restore exclusions (`data_extraction_rules.xml`, `allowBackup=false`, `VaultFailureAndBackupMatrixTest`, `PrivacyBoundaryAuditTest`)
 
 ## 0.45 — emergency security and storage discipline
 - [x] Document bounds and cleanup for every cache, journal, snapshot and imported-file workflow (`StorageBudgetCatalog` + user-adjustable optional `StorageLimitsStore`)
 - [x] Keep rolling acoustic history in memory with a user-adjustable frame bound (24/48/96/192 frames, 0 audio files on disk)
-- [ ] Bound event-journal size/retention and provide user-controlled cleanup
-- [ ] Do not duplicate imported media or create full duplicate vaults for guest/decoy access; use Storage Access Framework references where possible
+- [x] Bound event-journal size/retention (`EventLogger.pruneRetention` + `JournalRetentionWindow`) and provide user-controlled cleanup (`EventLogger.clearEntries`)
+- [x] Do not duplicate imported media (SAF URI references only in `AudioMaskingViewModel`) or create full duplicate vaults for guest/decoy access (`GuestAccessScope`, verified in `DuressAndGuestSecurityTest`)
 - [x] Apply user-adjustable and optional quotas and eviction rules to caches and offline resources (`StorageLimitsConfig`, including unlimited/no-expiry modes and manual clear)
 - [x] Do not claim secure physical overwrite on NAND flash; cryptographic erasure of per-vault keys is the primary emergency destruction mechanism
-- [ ] Include exports, Android backups, screenshots, notification previews and copies outside Sentinel's vault in the threat model
+- [x] Include exports, Android backups, screenshots, notification previews and copies outside Sentinel's vault in the threat model (see [threat model](THREAT_MODEL.en.md))
 - [x] Mark sensitive clipboard operations (`EXTRA_IS_SENSITIVE` on Android 13+) and prevent API-key or report leakage through clipboard history (`SensitiveClipboard`)
 - [x] Document that ordinary Android apps cannot wipe the whole device or other apps' data without separate system authority
 

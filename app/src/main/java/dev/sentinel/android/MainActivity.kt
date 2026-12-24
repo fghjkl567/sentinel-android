@@ -326,12 +326,56 @@ private fun SentinelApp(
 ) {
     val context = LocalContext.current
     val marker = remember(context) { VaultDestructionMarker(context) }
+    val duressCoordinator = remember(context) { DuressDestructionCoordinator(context) }
+    val emergencyNotifier = remember(context) { EmergencyContactNotifier(context) }
+    var recoveryState by remember(marker) { mutableStateOf(duressCoordinator.inspectStartupRecovery()) }
+    var recoveryStatusMsg by remember { mutableStateOf("") }
     var blocked by remember(marker) { mutableStateOf(marker.present) }
     if (blocked) {
-        StorageBlockedScreen()
+        StorageBlockedScreen(
+            recoveryState = recoveryState,
+            statusMessage = recoveryStatusMsg,
+            onResumeCleanup = {
+                val outcome = duressCoordinator.resumeCleanupOffline()
+                recoveryState = duressCoordinator.inspectStartupRecovery()
+                recoveryStatusMsg = if (outcome.fullyCleaned) {
+                    UiText.get(
+                        context,
+                        "Отзыв ключей и очистка файлов подтверждены. Теперь доступен явный сброс.",
+                        "Key revocation and file cleanup verified. Explicit reset is now available."
+                    )
+                } else {
+                    UiText.get(
+                        context,
+                        "Очистка не подтверждена полностью; маркер сохранён. Повторите позже.",
+                        "Cleanup not fully confirmed; marker retained. Retry later."
+                    )
+                }
+            },
+            onConfirmExplicitReset = {
+                val ok = duressCoordinator.confirmExplicitReset(userConfirmed = true)
+                recoveryState = duressCoordinator.inspectStartupRecovery()
+                if (ok) {
+                    blocked = false
+                    recoveryStatusMsg = ""
+                } else {
+                    recoveryStatusMsg = UiText.get(
+                        context,
+                        "Сброс отклонён: очистка ещё не завершена.",
+                        "Reset refused: cleanup is not yet verified."
+                    )
+                }
+            }
+        )
         return
     }
     val lockStore = remember(context) { AppLockStore(context) }
+    val duressGuestStore = remember(context, lockStore) { DuressAndGuestPinStore(context, AndroidKeyStoreBridge, lockStore) }
+    var guestScope by remember { mutableStateOf<GuestAccessScope?>(null) }
+    var duressPinConfigured by remember(duressGuestStore) { mutableStateOf(duressGuestStore.isDuressConfigured) }
+    var guestPinConfigured by remember(duressGuestStore) { mutableStateOf(duressGuestStore.isGuestConfigured) }
+    var emergencyContactCfg by remember(emergencyNotifier) { mutableStateOf(emergencyNotifier.loadConfig()) }
+    var secondaryPinStatus by remember { mutableStateOf<String?>(null) }
     val baseLogger = remember(context) { EventLogger(context) }
     val moduleStore = remember(context) { ModuleConfigStore(context) }
     val storageLimitsStore = remember(context) { StorageLimitsStore(context) }
@@ -948,11 +992,66 @@ private fun SentinelApp(
                         val consent = enrollJournal
                         pin = ""; busy = true
                         scope.launch {
+                            if (!consent && (duressGuestStore.isDuressConfigured || duressGuestStore.isGuestConfigured)) {
+                                val route = withContext(Dispatchers.Default) {
+                                    duressGuestStore.authenticate(submittedPin.copyOf())
+                                }
+                                if (!lockSession.accepts(ticket)) {
+                                    submittedPin.fill('\u0000')
+                                    busy = false
+                                    return@launch
+                                }
+                                when (route) {
+                                    AuthRoute.Duress -> {
+                                        submittedPin.fill('\u0000')
+                                        lockInterface()
+                                        withContext(Dispatchers.IO) {
+                                            duressCoordinator.executeDestruction(
+                                                emergencyNotifier = emergencyNotifier,
+                                                isRussian = UiText.isRussian(context)
+                                            )
+                                        }
+                                        recoveryState = duressCoordinator.inspectStartupRecovery()
+                                        busy = false
+                                        blocked = true
+                                        return@launch
+                                    }
+                                    is AuthRoute.Guest -> {
+                                        submittedPin.fill('\u0000')
+                                        busy = false
+                                        guestScope = route.scope
+                                        unlocked = true
+                                        message = ""
+                                        return@launch
+                                    }
+                                    is AuthRoute.RateLimited -> {
+                                        submittedPin.fill('\u0000')
+                                        busy = false
+                                        message = UiText.get(context, "Слишком много попыток. Подождите ${(route.retryAfterMs + 999) / 1000} сек.", "Too many attempts. Wait ${(route.retryAfterMs + 999) / 1000} sec.")
+                                        return@launch
+                                    }
+                                    AuthRoute.Invalid -> {
+                                        submittedPin.fill('\u0000')
+                                        busy = false
+                                        message = UiText.get(context, "Неверный PIN-код.")
+                                        return@launch
+                                    }
+                                    AuthRoute.Unavailable -> {
+                                        submittedPin.fill('\u0000')
+                                        busy = false
+                                        message = UiText.get(context, "Не удалось проверить PIN или открыть журнал. Не очищайте данные приложения.", "Could not verify the PIN or open the journal. Do not clear app data.")
+                                        return@launch
+                                    }
+                                    AuthRoute.Primary -> {
+                                        guestScope = null
+                                    }
+                                }
+                            }
                             val result = lockSession.unlock(submittedPin, lockStore, baseLogger, enrollJournal = consent)
                             busy = false
                             if (!lockSession.accepts(ticket)) return@launch
                             when (result) {
-                                AppLockStore.VerifyResult.Success -> { enrollJournal = false; unlocked = true; message = "" }
+                                AppLockStore.VerifyResult.Success -> { enrollJournal = false; guestScope = null; unlocked = true; message = "" }
                                 is AppLockStore.VerifyResult.RateLimited -> message = UiText.get(context, "Слишком много попыток. Подождите ${(result.retryAfterMs + 999) / 1000} сек.", "Too many attempts. Wait ${(result.retryAfterMs + 999) / 1000} sec.")
                                 AppLockStore.VerifyResult.Invalid -> message = UiText.get(context, "Неверный PIN-код.")
                                 else -> {
@@ -990,6 +1089,39 @@ private fun SentinelApp(
                     },
                     onCancel = { setupMode = false; pin = ""; confirmation = ""; message = "" }
                 )
+            } else if (guestScope != null) {
+                val activeGuest = guestScope!!
+                val guestProfile = profileHandle.get()
+                val guestProfileState by guestProfile.uiState.collectAsStateWithLifecycle()
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    StatusCard(
+                        title = UiText.get(context, "Гостевой режим Sentinel", "Sentinel Guest View"),
+                        status = UiText.get(context, "Ограниченный просмотр разрешённых данных", "Restricted view over allowlisted data"),
+                        detail = UiText.get(
+                            context,
+                            "Доступ к зашифрованному журналу, API-ключам, базе БС и экспорту отключён. Дубликат хранилища не создаётся.",
+                            "Encrypted journal, API keys, cell databases and exports are unavailable. No duplicate vault is created."
+                        )
+                    )
+                    if (activeGuest.isSectionAllowed("profile")) {
+                        ProfileScreen(guestProfileState, detailedView = false, onRefresh = guestProfile::refresh)
+                    }
+                    Button(
+                        onClick = {
+                            guestScope = null
+                            lockNow()
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(UiText.get(context, "Выйти из гостевого режима", "Exit guest view"))
+                    }
+                }
             } else {
                 // Older Android versions may focus the first EditText and scroll to it on launch.
                 // Guard focus requests so returning from PIN screens on non-Overview tabs never crashes.
@@ -2784,6 +2916,75 @@ private fun SentinelApp(
                                         onSetupPin = {
                                             acousticHandle.ifInitialized { it.stopIfRunning(UiText.isRussian(context)) }
                                             setupMode = true
+                                        },
+                                        duressPinConfigured = duressPinConfigured,
+                                        guestPinConfigured = guestPinConfigured,
+                                        emergencyContactConfig = emergencyContactCfg,
+                                        secondaryPinStatus = secondaryPinStatus,
+                                        onConfigureDuressPin = { currentPrimary, duress, confirm, accepted ->
+                                            scope.launch {
+                                                val ok = withContext(Dispatchers.Default) {
+                                                    duressGuestStore.configureDuressPin(
+                                                        currentPrimary.toCharArray(),
+                                                        duress.toCharArray(),
+                                                        confirm.toCharArray(),
+                                                        accepted
+                                                    )
+                                                }
+                                                duressPinConfigured = duressGuestStore.isDuressConfigured
+                                                secondaryPinStatus = if (ok) {
+                                                    UiText.get(context, "Duress PIN сохранён (данные не затронуты).", "Duress PIN saved (no data erased).")
+                                                } else {
+                                                    UiText.get(context, "Не удалось сохранить Duress PIN. Проверьте основной PIN, длину 6–12 цифр и отличие от основного/гостевого.", "Could not save Duress PIN. Check primary PIN, 6–12 digits, and distinctness.")
+                                                }
+                                            }
+                                        },
+                                        onDisableDuressPin = { currentPrimary ->
+                                            scope.launch {
+                                                val ok = withContext(Dispatchers.Default) {
+                                                    duressGuestStore.disableDuressPin(currentPrimary.toCharArray())
+                                                }
+                                                duressPinConfigured = duressGuestStore.isDuressConfigured
+                                                secondaryPinStatus = if (ok) {
+                                                    UiText.get(context, "Duress PIN отключён.", "Duress PIN disabled.")
+                                                } else {
+                                                    UiText.get(context, "Неверный основной PIN — Duress PIN не отключён.", "Invalid primary PIN — Duress PIN kept.")
+                                                }
+                                            }
+                                        },
+                                        onConfigureGuestPin = { currentPrimary, guest, confirm ->
+                                            scope.launch {
+                                                val ok = withContext(Dispatchers.Default) {
+                                                    duressGuestStore.configureGuestPin(
+                                                        currentPrimary.toCharArray(),
+                                                        guest.toCharArray(),
+                                                        confirm.toCharArray()
+                                                    )
+                                                }
+                                                guestPinConfigured = duressGuestStore.isGuestConfigured
+                                                secondaryPinStatus = if (ok) {
+                                                    UiText.get(context, "Гостевой PIN сохранён (без дублирования хранилища).", "Guest PIN saved (no duplicate vault).")
+                                                } else {
+                                                    UiText.get(context, "Не удалось сохранить Гостевой PIN.", "Could not save Guest PIN.")
+                                                }
+                                            }
+                                        },
+                                        onDisableGuestPin = { currentPrimary ->
+                                            scope.launch {
+                                                val ok = withContext(Dispatchers.Default) {
+                                                    duressGuestStore.disableGuestPin(currentPrimary.toCharArray())
+                                                }
+                                                guestPinConfigured = duressGuestStore.isGuestConfigured
+                                                secondaryPinStatus = if (ok) {
+                                                    UiText.get(context, "Гостевой PIN отключён.", "Guest PIN disabled.")
+                                                } else {
+                                                    UiText.get(context, "Неверный основной PIN — Гостевой PIN не отключён.", "Invalid primary PIN — Guest PIN kept.")
+                                                }
+                                            }
+                                        },
+                                        onSaveEmergencyContact = { enabled, recipient, msg ->
+                                            emergencyContactCfg = emergencyNotifier.saveConfig(enabled, recipient, msg)
+                                            secondaryPinStatus = UiText.get(context, "Настройки экстренного контакта сохранены.", "Emergency contact settings saved.")
                                         },
                                         exportStatus = exportStatus,
                                         onExportRedactedReport = {

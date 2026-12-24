@@ -145,6 +145,35 @@ class EventLogger private constructor(
         removeLegacyAfterVerification()
     }
 
+    /**
+     * Applies user-configured entry count and age retention bounds to the encrypted journal (0.45).
+     * Returns the number of expired/pruned entries removed.
+     */
+    @Throws(Exception::class)
+    fun pruneRetention(
+        maxEvents: Int? = MAX_EVENTS,
+        maxAgeMs: Long? = null,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int = synchronized(LOCK) {
+        ensureNotDestroyed()
+        val current = loadEvents()
+        if (current.isEmpty()) return@synchronized 0
+        val afterAge = if (maxAgeMs != null && maxAgeMs > 0L) {
+            val cutoff = nowMs - maxAgeMs
+            current.filter { it.timestampMs >= cutoff }
+        } else {
+            current
+        }
+        val effectiveCap = (maxEvents ?: MAX_EVENTS).coerceIn(1, MAX_EVENTS)
+        val trimmed = afterAge.takeLast(effectiveCap)
+        val removed = current.size - trimmed.size
+        if (removed > 0) {
+            persistAndVerify(trimmed)
+            removeLegacyAfterVerification()
+        }
+        removed
+    }
+
     @Throws(Exception::class)
     fun destroyAllStoredData(): Boolean = synchronized(LOCK) {
         requireLegacyMode()

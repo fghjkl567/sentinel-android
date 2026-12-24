@@ -3,6 +3,7 @@ package dev.sentinel.android
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -11,10 +12,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
@@ -23,20 +31,82 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun StorageBlockedScreen() {
+internal fun StorageBlockedScreen(
+    recoveryState: StartupRecoveryState = StartupRecoveryState.AMBIGUOUS_MARKER_BLOCKED,
+    statusMessage: String = "",
+    onResumeCleanup: (() -> Unit)? = null,
+    onConfirmExplicitReset: (() -> Unit)? = null
+) {
     val context = LocalContext.current
+    var resetConfirmed by remember(recoveryState) { mutableStateOf(false) }
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) sentinelDark else sentinelLight) {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                val detail = when (recoveryState) {
+                    StartupRecoveryState.AMBIGUOUS_MARKER_BLOCKED -> UiText.get(
+                        context,
+                        "Не удалось подтвердить состояние данных. Доступ к приложению и автоматическая очистка приостановлены.",
+                        "The data state could not be verified. Access and automatic cleanup are blocked."
+                    )
+                    StartupRecoveryState.CLEANUP_REQUIRED -> UiText.get(
+                        context,
+                        "Обнаружена незавершённая операция очистки локального хранилища. Завершите офлайн-очистку ключей и остаточных файлов.",
+                        "An incomplete local storage cleanup operation was detected. Resume offline key revocation and cleanup."
+                    )
+                    StartupRecoveryState.READY_FOR_EXPLICIT_RESET -> UiText.get(
+                        context,
+                        "Ключи прежнего хранилища отозваны, локальные файлы очищены. Для создания нового независимого хранилища требуется явное подтверждение сброса.",
+                        "Previous vault keys are revoked and local files are cleared. Explicit reset confirmation is required to initialize a fresh vault."
+                    )
+                    StartupRecoveryState.NORMAL -> UiText.get(
+                        context,
+                        "Состояние хранилища восстановлено.",
+                        "Storage state recovered."
+                    )
+                }
                 StatusCard(
                     title = "Sentinel",
                     status = UiText.get(context, "Хранилище недоступно", "Storage unavailable"),
-                    detail = UiText.get(
-                        context,
-                        "Не удалось подтвердить состояние данных. Доступ к приложению приостановлен.",
-                        "The data state could not be verified. Access to the app is blocked."
-                    )
+                    detail = detail
                 )
+                if (recoveryState == StartupRecoveryState.CLEANUP_REQUIRED && onResumeCleanup != null) {
+                    Button(
+                        onClick = onResumeCleanup,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(UiText.get(context, "Завершить очистку (офлайн)", "Resume offline cleanup"))
+                    }
+                }
+                if (recoveryState == StartupRecoveryState.READY_FOR_EXPLICIT_RESET && onConfirmExplicitReset != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Checkbox(checked = resetConfirmed, onCheckedChange = { resetConfirmed = it })
+                        Text(
+                            UiText.get(
+                                context,
+                                "Я понимаю, что прежние записи необратимо недоступны, и хочу выполнить сброс для новой установки.",
+                                "I understand previous records are irreversibly gone and want to reset for a fresh setup."
+                            ),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onConfirmExplicitReset,
+                        enabled = resetConfirmed,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(UiText.get(context, "Подтвердить явный сброс", "Confirm explicit reset"))
+                    }
+                }
+                if (statusMessage.isNotBlank()) {
+                    Text(statusMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
     }
