@@ -454,6 +454,36 @@ class CellularViewModelTest {
         assertEquals("", persisted.openCellIdKey)
     }
 
+    @Test
+    fun refreshAttachesCipherSourceAndTimestampWithoutInferringGsmAlgorithmAndLockResetsIt() {
+        val gsmServing = cell(technology = "GSM", cellId = 555L)
+        val viewModel = CellularViewModel(
+            readCells = { CellularDiagnostics.Result("ok", listOf(gsmServing)) },
+            lookupCell = { _, _ -> error("No network") },
+            clearLookupCache = {},
+            clockMs = { 1_700_000_123_000L }
+        )
+        idleMainLooper()
+
+        viewModel.refreshCells(unlocked = true, isRussian = true) { _, _ -> }
+        idleMainLooper()
+
+        val cipher = viewModel.uiState.value.cipherAssessment
+        assertEquals(CellularCipherAssessment.Status.UNKNOWN, cipher.status)
+        assertEquals(CellularCipherAssessment.Availability.NOT_EXPOSED_BY_ANDROID, cipher.availability)
+        assertNull(cipher.algorithm)
+        assertEquals("GSM", cipher.observedTechnology)
+        assertEquals("Android TelephonyManager (public API)", cipher.source)
+        assertEquals(1_700_000_123_000L, cipher.observedAtMs)
+
+        viewModel.onLocked()
+        val lockedCipher = viewModel.uiState.value.cipherAssessment
+        assertEquals(CellularCipherAssessment.Status.UNKNOWN, lockedCipher.status)
+        assertNull(lockedCipher.observedAtMs)
+        assertNull(lockedCipher.observedTechnology)
+        assertNull(lockedCipher.source)
+    }
+
     private fun idleMainLooper() {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }

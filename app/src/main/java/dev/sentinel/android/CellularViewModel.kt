@@ -183,6 +183,7 @@ internal class CellularViewModel(
             state.value = state.value.copy(
                 snapshot = CellSnapshot(),
                 findings = emptyList(),
+                cipherAssessment = CellularCipherAssessment.unknown(),
                 cellStatus = status,
                 openCellIdStatus = null
             )
@@ -242,12 +243,18 @@ internal class CellularViewModel(
                 if (prevServing != null) {
                     previousServingRadio = toCellRadioType(prevServing.technology)
                 }
+                val observedAtMs = clockMs()
                 val currentServing = result.cells.firstOrNull { it.registered }
+                val cipherAssessment = CellularCipherAssessment.unknown(
+                    observedTechnology = currentServing?.technology,
+                    source = "Android TelephonyManager (public API)",
+                    observedAtMs = observedAtMs
+                )
                 val baselineAssessment = currentServing?.let(::toTowerKey)?.let { key ->
                     val assessed = baselineTracker.observe(
                         key = key,
                         signalDbm = currentServing.signalDbm,
-                        nowMs = clockMs(),
+                        nowMs = observedAtMs,
                         ageSeconds = currentServing.ageSeconds
                     )
                     saveBaseline(baselineTracker.serialize())
@@ -260,7 +267,7 @@ internal class CellularViewModel(
                         regionProfile?.ituRegion
                     )
                     changeTimeline.record(
-                        timestampMs = clockMs(),
+                        timestampMs = observedAtMs,
                         technology = currentServing.technology,
                         mcc = currentServing.mcc,
                         mnc = currentServing.mnc,
@@ -275,6 +282,7 @@ internal class CellularViewModel(
                     cellStatus = result.status,
                     snapshot = CellSnapshot(result.cells),
                     findings = findings,
+                    cipherAssessment = cipherAssessment,
                     activeRegion = regionProfile,
                     baselineAssessment = baselineAssessment,
                     trackedBaselineCount = baselineTracker.size,

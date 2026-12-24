@@ -178,42 +178,141 @@ internal fun CellularScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surface,
-                    shape = MaterialTheme.shapes.medium
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            UiText.get(context, "Согласованный алгоритм шифрования", "Negotiated air-interface cipher"),
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        val cipherAssessment = remember(observations) { CellularCipherAssessment.unknown() }
-                        val cipherStatus = when (cipherAssessment.status) {
-                            CellularCipherAssessment.Status.UNKNOWN -> UiText.get(context, "Неизвестно — Android не предоставляет эти данные", "Unknown — Android does not expose this data")
-                            CellularCipherAssessment.Status.UNENCRYPTED -> UiText.get(context, "Радиоканал GSM не зашифрован (A5/0)", "GSM radio link is not ciphered (A5/0)")
-                            CellularCipherAssessment.Status.WEAK_LEGACY -> UiText.get(context, "Слабый устаревший алгоритм", "Weak legacy cipher")
-                            CellularCipherAssessment.Status.LEGACY_CIPHER -> UiText.get(context, "Алгоритм GSM активен", "GSM cipher reported active")
-                            CellularCipherAssessment.Status.UNRECOGNIZED -> UiText.get(context, "Неизвестный или несогласованный алгоритм", "Unrecognized or inconsistent algorithm")
+                    val cipherAssessment = state.cipherAssessment
+                    var cipherReferenceExpanded by remember(detailedView) { mutableStateOf(detailedView) }
+                    val observedTimeLabel = remember(cipherAssessment.observedAtMs, isRussian) {
+                        val ts = cipherAssessment.observedAtMs
+                        if (ts != null && ts > 0L) {
+                            java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(ts))
+                        } else {
+                            if (isRussian) "ещё не проверялось" else "not checked yet"
                         }
-                        Text(cipherStatus, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                UiText.get(context, "Согласованный алгоритм шифрования", "Negotiated air-interface cipher"),
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            HelpIconButton(topicId = "cellular_cipher", compact = true)
+                        }
+                        Text(
+                            cipherAssessment.statusLabel(isRussian),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = when (cipherAssessment.status) {
+                                CellularCipherAssessment.Status.UNENCRYPTED,
+                                CellularCipherAssessment.Status.WEAK_LEGACY -> MaterialTheme.colorScheme.error
+                                CellularCipherAssessment.Status.LEGACY_CIPHER -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurface
+                            }
+                        )
                         cipherAssessment.algorithm?.takeIf { it.isNotBlank() }?.let { algorithm ->
-                            Text(algorithm, style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                UiText.get(context, "Алгоритм: $algorithm", "Algorithm: $algorithm"),
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                         Text(
                             UiText.get(
                                 context,
-                                "Проверка появится только при наличии подтверждённого источника модема. Регистрация в 2G, уровень сигнала и Cell ID не позволяют определить A5.",
-                                "A cipher result is shown only when a trusted modem source provides it. 2G registration, signal strength and Cell ID cannot identify A5."
+                                "Доступность: ${cipherAssessment.availabilityLabel(true)}\nИсточник: ${cipherAssessment.sourceLabel(true)}\nВремя наблюдения: $observedTimeLabel" +
+                                    (cipherAssessment.observedTechnology?.let { "\nТехнология снимка: $it (не определяет шифр)" } ?: ""),
+                                "Availability: ${cipherAssessment.availabilityLabel(false)}\nSource: ${cipherAssessment.sourceLabel(false)}\nObserved at: $observedTimeLabel" +
+                                    (cipherAssessment.observedTechnology?.let { "\nSnapshot RAT: $it (does not identify cipher)" } ?: "")
                             ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            cipherAssessment.localizedExplanation(isRussian),
                             style = MaterialTheme.typography.bodySmall
                         )
-                        if (detailedView) {
+                        Text(
+                            CellularCipherAssessment.scopeDisclaimer(isRussian),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = { cipherReferenceExpanded = !cipherReferenceExpanded },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                if (cipherReferenceExpanded) {
+                                    UiText.get(
+                                        context,
+                                        "Скрыть справку A5/0–A5/4 и слои шифрования ▲",
+                                        "Hide A5/0–A5/4 & encryption layers reference ▲"
+                                    )
+                                } else {
+                                    UiText.get(
+                                        context,
+                                        "Справка: A5/0–A5/4, 3G/4G/5G и E2EE ▼",
+                                        "Reference: A5/0–A5/4, 3G/4G/5G & E2EE ▼"
+                                    )
+                                }
+                            )
+                        }
+                        if (cipherReferenceExpanded) {
                             Text(
                                 UiText.get(
                                     context,
-                                    "Справка GSM: A5/0 — без шифрования; A5/1 и A5/2 — устаревшие и слабые; A5/3 (KASUMI) и A5/4 — варианты с шифрованием. Это справка, а не результат измерения.",
-                                    "GSM reference: A5/0 — no ciphering; A5/1 and A5/2 — obsolete and weak; A5/3 (KASUMI) and A5/4 — ciphering variants. This is reference information, not a live measurement."
+                                    "Справка GSM (A5/0–A5/4) — это не результат измерения:",
+                                    "GSM reference (A5/0–A5/4) — not a live measurement:"
                                 ),
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
                             )
+                            val gsmRefs = remember(isRussian) { CellularCipherAssessment.gsmCipherReference(isRussian) }
+                            for (ref in gsmRefs) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    shape = MaterialTheme.shapes.small
+                                ) {
+                                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "${ref.code} · ${ref.securityLevel} (${ref.era})",
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                        Text(ref.summary, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                            Text(
+                                UiText.get(
+                                    context,
+                                    "Различие уровней защиты (GSM vs UMTS/LTE/5G vs E2EE):",
+                                    "Distinct protection layers (GSM vs UMTS/LTE/5G vs E2EE):"
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            val layers = remember(isRussian) { CellularCipherAssessment.protectionLayers(isRussian) }
+                            for (layer in layers) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    shape = MaterialTheme.shapes.small
+                                ) {
+                                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(layer.layer, style = MaterialTheme.typography.labelMedium)
+                                        Text(
+                                            "${layer.algorithms} · ${layer.scope}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(layer.note, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

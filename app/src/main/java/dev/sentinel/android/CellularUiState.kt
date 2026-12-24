@@ -10,6 +10,7 @@ internal data class CellularUiState(
     val snapshot: CellSnapshot = CellSnapshot(),
     val isReadingCells: Boolean = false,
     val findings: List<CellularRiskAnalyzer.Finding> = emptyList(),
+    val cipherAssessment: CellularCipherAssessment.Assessment = CellularCipherAssessment.unknown(),
     val activeRegion: CountryRadioProfile? = null,
     val baselineAssessment: CellBaselineAssessment? = null,
     val trackedBaselineCount: Int = 0,

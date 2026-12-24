@@ -22,6 +22,7 @@ object SentinelHelpCatalog {
         "map",
         "tiles",
         "cellular",
+        "cellular_cipher",
         "open_cell_id",
         "network",
         "masking",
@@ -167,6 +168,31 @@ object SentinelHelpCatalog {
                 isRussian,
                 "Отсутствие соты в базе или переход в 2G — это фактор риска, а не 100% доказательство перехвата (встречаются новые вышки оператора или слабое покрытие). Алгоритм шифрования A5 обычный Android приложениям не раскрывает.",
                 "A missing tower or 2G fallback is a risk factor, not absolute proof of interception (new carrier towers or weak coverage happen). Standard Android hides raw A5 cipher negotiation."
+            )
+        )
+
+        "cellular_cipher" -> HelpTopic(
+            id = topicId,
+            title = t(isRussian, "Шифрование мобильной связи (A5 / 3G–5G / E2EE)", "Mobile-network ciphering (A5 / 3G–5G / E2EE)"),
+            whatItIs = t(
+                isRussian,
+                "Блок с честным статусом согласованного шифра радиоканала (если доверенный источник модема его раскрывает), метаданными проверки (источник, доступность, время) и справкой по алгоритмам A5/0–A5/4.",
+                "Shows the negotiated radio-link cipher status when exposed by a trusted modem source, together with source/availability/timestamp metadata and an A5/0–A5/4 reference."
+            ),
+            whyNeeded = t(
+                isRussian,
+                "Чтобы понимать разницу между слабым шифрованием 2G (A5/0–A5/2), более стойкими GSM-шифрами A5/3–A5/4, защитой UMTS/LTE/5G (UEA/EEA/NEA) и сквозным шифрованием мессенджеров (E2EE).",
+                "Clarifies the difference between weak 2G ciphers (A5/0–A5/2), stronger GSM ciphers (A5/3–A5/4), UMTS/LTE/5G security (UEA/EEA/NEA), and app-level E2EE."
+            ),
+            howToUse = t(
+                isRussian,
+                "Нажмите «Обновить сведения о сотах», затем при желании раскройте встроенную справку «A5/0–A5/4 и слои шифрования». Если Android не раскрывает алгоритм — Sentinel честно покажет «Неизвестно».",
+                "Tap Refresh cell info and expand the built-in A5/0–A5/4 & layers reference. Whenever Android does not expose the cipher, Sentinel honestly reports Unknown."
+            ),
+            importantNote = t(
+                isRussian,
+                "Sentinel никогда не «угадывает» A5 по регистрации в 2G, силе сигнала или Cell ID, не перехватывает трафик, не собирает IMSI и не обещает 100% обнаружения IMSI-ловушек.",
+                "Sentinel never guesses A5 from 2G registration, signal strength or Cell ID, never intercepts traffic or collects IMSI, and never claims guaranteed IMSI-catcher detection."
             )
         )
 

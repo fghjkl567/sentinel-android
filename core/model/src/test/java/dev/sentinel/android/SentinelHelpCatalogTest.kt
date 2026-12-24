@@ -11,7 +11,7 @@ class SentinelHelpCatalogTest {
         for (tab in ReorderableTab.entries) {
             requiredIds.addAll(tab.defaultCardIds())
         }
-        requiredIds.addAll(listOf("journal", "open_cell_id"))
+        requiredIds.addAll(listOf("journal", "open_cell_id", "cellular_cipher"))
 
         for (id in requiredIds) {
             assertTrue("Missing topic '$id' in catalog", id in SentinelHelpCatalog.allTopicIds)
