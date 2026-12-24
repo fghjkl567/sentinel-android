@@ -1,0 +1,93 @@
+---
+name: sentinel-device-e2e
+description: >-
+  Run instrumentation tests (AndroidKeyStoreIntegrationTest, AudioDiagnosticsTest,
+  AudioHardwareCapabilitiesInstrumentedTest) and focus-guarded UI E2E checks on a
+  physical Android device attached via ADB for Sentinel Android. Use when the user
+  asks to test the app on a connected phone, debug UI automation drifting into
+  system settings/notifications, or verify FLAG_SECURE and hardware capabilities
+  on real Android hardware.
+---
+
+# Sentinel Physical Device E2E & Instrumentation Runbook
+
+Use this workflow whenever verifying Sentinel Android on a real USB-connected Android device.
+
+## Prerequisites
+
+1. Load the local QA environment before Gradle/ADB commands if present:
+   ```bash
+   [[ -f "$HOME/.local/share/sentinel-qa/env.sh" ]] && source "$HOME/.local/share/sentinel-qa/env.sh"
+   ```
+2. Verify exactly one target device is `device` (not `unauthorized` or `offline`) and awake:
+   ```bash
+   adb devices
+   adb shell dumpsys power | grep -E 'mWakefulness='
+   ```
+   If `mWakefulness=Asleep`, ask the user to unlock the screen instead of tapping blindly.
+
+## 1. Clean Install & Permissions (OEM-Safe)
+
+Many OEM Android 14+ builds block `adb shell pm clear` and `adb shell pm grant` with `SecurityException` unless "Disable permission monitoring" is enabled.
+
+- **Do not rely on `pm clear` or `pm grant`.**
+- For a clean state, uninstall and reinstall the debug APK:
+  ```bash
+  ./gradlew --offline assembleDebug assembleDebugAndroidTest
+  adb uninstall dev.sentinel.android || true
+  adb install -r app/build/outputs/apk/debug/app-debug.apk
+  ```
+- Grant runtime permissions (microphone, notifications, phone/location) via the in-app permission dialogs or ask the user to confirm on screen.
+
+## 2. Full Instrumentation Suite (Hardware TEE + Mic)
+
+Run all instrumentation + `deviceTest` tests directly on the device:
+
+```bash
+adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w dev.sentinel.android.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Expected: `OK (6 tests)` covering `AndroidKeyStoreIntegrationTest` (4), `AudioDiagnosticsTest` (1), and `AudioHardwareCapabilitiesInstrumentedTest` (1).
+
+## 3. Focus-Guarded Live UI E2E Walkthrough
+
+Live Compose Canvas screens (audio spectrum) and background alerts can cause `uiautomator` dumps to fail (exit `137`) or hijack focus into system dialogs/settings.
+
+1. Clear `logcat` before starting and launch the main activity:
+   ```bash
+   adb logcat -c
+   adb shell am start -n dev.sentinel.android/.MainActivity
+   ```
+2. **Mandatory focus guard before EVERY tap or swipe**:
+   ```bash
+   adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'
+   ```
+   - Abort or recover via `KEYCODE_BACK` / relaunch if `mCurrentFocus` does **not** contain `dev.sentinel.android` (never scroll inside Android system settings or the notification shade).
+   - If the app itself triggered a focus jump (e.g., into Airplane/Wireless settings while in foreground), treat it as an **app bug**, fix the app logic, and retest.
+3. **Reliable UI hierarchy dump on animated Canvas screens**:
+   - Always pass `--compressed` and retry up to 3–5 times with short pauses:
+     ```bash
+     adb shell uiautomator dump --compressed /sdcard/ui.xml
+     ```
+4. **Verify security & stability invariants**:
+   - `FLAG_SECURE` active on app window:
+     ```bash
+     adb shell dumpsys window windows | grep -A 6 'dev.sentinel.android'
+     ```
+     Confirm `SECURE` is present in window flags.
+   - Zero crashes or ANRs in `logcat`:
+     ```bash
+     adb logcat -d | grep -E 'FATAL EXCEPTION|ANR in dev\.sentinel\.android' || true
+     ```
+
+## 4. Mandatory Cleanup
+
+After verification finishes, leave the user's phone clean:
+
+```bash
+adb uninstall dev.sentinel.android.test || true
+adb shell rm -f /sdcard/ui.xml
+```
+
+Never record the device's model name, serial number, phone numbers, or real Cell IDs in reports, docs, or commits.

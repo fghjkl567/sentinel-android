@@ -68,3 +68,29 @@ SENTINEL_API=35 scripts/run-local-ci.sh --offline
 В `app/src/test` проверяй PIN, манифесты v2/v3, миграцию, повреждения и восстановление с Robolectric API 34. Используй отдельный SoftwareKeys для каждого теста и тот же экземпляр при моделировании перезапуска. Не встраивай программные ключи в приложение и не подменяй криптографические операции.
 
 В `app/src/androidTest` проверяй реальный провайдер AndroidKeyStore. Используй только выделенные тестовые устройства, поскольку тесты удаляют ключи и настройки приложения. Перед выпуском проверь также API 23 и 35. Эмулятор не подтверждает аппаратную защиту TEE или StrongBox. Аппаратные тесты аудио находятся в `app/src/deviceTest` и включены в инструментальный APK для полной матрицы. Обычный `./gradlew connectedDebugAndroidTest` без фильтра запускает и их.
+
+## Project Context
+- Read `ARCHITECTURE_MAP.md` first to understand existing packages, DI, and UI components.
+- Strictly follow existing conventions and reuse existing UI components/theme instead of creating duplicates.
+
+## Build & Verification
+- Fast check: `./gradlew compileDebugKotlin`
+- Ignore folders: `**/build/**`, `.gradle/**`, `.idea/**`
+
+## Delegation Policy (Codex -> agy)
+- Codex acts as Tech Lead: designs state/logic, edits ViewModels/Repositories, and reviews final diffs.
+- Delegate to `agy` (via `agy-worker`): Compose screens, updating existing UI, `@Preview`, `strings.xml`, and boilerplate tests.
+- Always pass exact file paths to `agy` and forbid touching unrelated existing files.
+
+## Приватность репозитория и гигиена Git (Zero-PII)
+- Никогда не записывай и не коммить модель/серийный номер устройства, локальный логин/пути домашнего каталога, личный email, IP/MAC/SSID, реальные Cell ID или API-ключи в код, документацию, скриншоты и сообщения коммитов.
+- Не упоминай сторонние пентест-дистрибутивы и хакерские дистрибутивы (и их названия) в коде, документации и коммитах.
+- Для коммитов используй GitHub noreply-идентичность репозитория (не личную почту). Лицензия проекта — строго `The Unlicense`.
+- Не начинай следующий крупный этап роадмапы (например, `0.5` и повышение `versionName`/`versionCode`), пока пользователь явно об этом не попросит. Не фабрикуй проверки на непроверенном железе или версиях API.
+
+## Архитектура Kotlin, UX-инварианты и неприкосновенность тестов
+- 100% Kotlin: новую бизнес-логику, DSP/аудиоматематику и тесты пиши на Kotlin. Новую чистую логику держи в `:core:model` без `android.*`/`Context`; внутри аудиоциклов переиспользуй `ShortArray`/`FloatArray` без лишних аллокаций; вызовы Android SDK оборачивай в интерфейсы.
+- Не добавляй новые тестовые скрипты на `.py` или `.sh`; при доработке покрытых ими областей переноси проверки на быстрые JVM-тесты Kotlin (JUnit + MockK + Turbine).
+- Лимиты, таймауты, кулдауны и уведомления триггеров должны оставаться настраиваемыми и отключаемыми пользователем.
+- Фоновые детекторы/триггеры по умолчанию должны использовать неинвазивную реакцию (`NOTIFY_ONLY`) и не имеют права перехватывать активный передний экран Sentinel (например, открывать системные настройки авиарежима), пока пользователь явно не включил такой режим.
+- Неприкосновенность тестов: запрещено ослаблять, пропускать или удалять тесты ради «зелёного» прогона. Сохраняй `FLAG_SECURE`, AES-256-GCM хранилище, fail-closed инварианты Duress Mode и порог JaCoCo >= 80% строк и >= 80% ветвей в `fastCheck`.
