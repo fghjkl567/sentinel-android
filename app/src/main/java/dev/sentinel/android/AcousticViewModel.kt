@@ -18,9 +18,15 @@ internal class AcousticViewModel(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val holdMic: suspend () -> Unit = {},
     private val waterfallMaxFramesProvider: () -> Int = { MAX_WATERFALL_FRAMES },
+    private val hardwareNearUltrasoundProvider: () -> Boolean? = { null },
     private val captureAudio: suspend (onSample: (AudioDiagnostics.Sample) -> Unit) -> Unit
 ) : ViewModel() {
-    private val state = MutableStateFlow(AcousticUiState(beaconRules = loadRules()))
+    private val state = MutableStateFlow(
+        AcousticUiState(
+            beaconRules = loadRules(),
+            hardwareNearUltrasoundSupported = hardwareNearUltrasoundProvider()
+        )
+    )
     val uiState: StateFlow<AcousticUiState> = state.asStateFlow()
 
     private val capture = CaptureOwner()
@@ -296,8 +302,14 @@ internal class AcousticViewModel(
         val nextNoiseFloor = if (current.noiseFloor.isCalibrating) {
             calibrator.observe(sample.dbfs, clockMs())
         } else current.noiseFloor
+        val hwNearUs = hardwareNearUltrasoundProvider()
         val nextBeacon = sample.normalized?.let {
-            beaconDetector.analyze(it, current.beaconRules, current.ultrasonicBand)
+            beaconDetector.analyze(
+                spectrum = it,
+                rules = current.beaconRules,
+                bandOverride = current.ultrasonicBand,
+                hardwareNearUltrasoundSupported = hwNearUs
+            )
         } ?: current.beaconScan
         val nextPeakHold = if (current.peakHoldEnabled) {
             peakHold.update(sample.spectrumDbfs)
@@ -372,8 +384,14 @@ internal class AcousticViewModel(
                         val nextNoiseFloor = if (current.noiseFloor.isCalibrating) {
                             calibrator.observe(sample.dbfs, clockMs())
                         } else current.noiseFloor
+                        val hwNearUs = hardwareNearUltrasoundProvider()
                         val nextBeacon = sample.normalized?.let {
-                            beaconDetector.analyze(it, current.beaconRules, current.ultrasonicBand)
+                            beaconDetector.analyze(
+                                spectrum = it,
+                                rules = current.beaconRules,
+                                bandOverride = current.ultrasonicBand,
+                                hardwareNearUltrasoundSupported = hwNearUs
+                            )
                         } ?: current.beaconScan
                         val nextPeakHold = if (current.peakHoldEnabled) {
                             peakHold.update(sample.spectrumDbfs)

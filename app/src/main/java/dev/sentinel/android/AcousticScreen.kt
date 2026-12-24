@@ -271,6 +271,14 @@ internal fun AcousticScreen(
                                 ),
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            BeaconScanResult.HardwareUnsupported -> Text(
+                                UiText.get(
+                                    context,
+                                    "Анализ УЗ-маяков отключён: устройство сообщает об отсутствии аппаратной поддержки near-ultrasound на микрофоне.",
+                                    "Ultrasonic beacon analysis is disabled: this device reports no hardware near-ultrasound microphone support."
+                                ),
+                                style = MaterialTheme.typography.bodySmall
+                            )
                             BeaconScanResult.Quiet -> Text(
                                 UiText.get(
                                     context,
@@ -375,9 +383,18 @@ internal fun AcousticScreen(
                     val inputReport = AudioInputResponseReport.build(
                         sampleRateHz = measuredRate,
                         sourceLabel = state.selectedSource?.name ?: "N/A",
-                        band = state.ultrasonicBand
+                        band = state.ultrasonicBand,
+                        hardwareNearUltrasoundSupported = state.hardwareNearUltrasoundSupported
                     )
                     Text(inputReport.summary(isRussian), style = MaterialTheme.typography.bodySmall)
+                    Text(inputReport.lowFrequencySummary(isRussian), style = MaterialTheme.typography.bodySmall)
+                    val responseAssessment = MicrophoneResponseEvaluator.evaluate(
+                        sampleRateHz = measuredRate,
+                        bandLabels = SpectrumAnalyzer.bandLabels(measuredRate),
+                        spectrumDbfs = state.spectrum,
+                        hardwareNearUltrasoundSupported = state.hardwareNearUltrasoundSupported
+                    )
+                    Text(responseAssessment.summary(isRussian), style = MaterialTheme.typography.bodySmall)
                     Button(
                         onClick = onCycleFftWindow,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)

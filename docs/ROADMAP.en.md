@@ -31,9 +31,9 @@
 - [x] Device-specific audio input capability report (`AudioInputResponseReport`: Nyquist limit, max band, source, and HPF/ultrasonic hardware caveats)
 - [x] Probe microphone sample rates (48/44.1/32/16 kHz)
 - [x] Respect Nyquist limit and omit unsupported bands
-- [ ] Calibrate actual microphone response; high sample rate does not guarantee ultrasonic sensitivity
-- [ ] Ultrasonic analysis where hardware and audio path support it
-- [ ] Low-frequency/infrasound assessment where sensor response supports it
+- [x] Calibrate and estimate microphone path response (`MicrophoneResponseEvaluator`, audible 440 Hz–12 kHz test tones & `AudioInputResponseReport`); high sample rate does not guarantee ultrasonic sensitivity
+- [x] Ultrasonic analysis gated on hardware and audio path support (`AudioHardwareCapabilities` + `BeaconScanResult.HardwareUnsupported`)
+- [x] Low-frequency/infrasound assessment bounded by sensor HPF roll-off (`AudioInputResponseReport.lowFrequencySummary`)
 - [x] Audible test tones (`CalibrationToneGenerator` 440 Hz–12 kHz, zero ultrasound), noise-floor baseline and repeatable spectrogram snapshots
 - [x] Add adjustable room noise-floor calibration (3–30 s median baseline with `+dB` delta) and automatic 50/60 Hz mains-hum markers from the regional profile
 - [x] GitHub Actions debug build, JVM tests, Android Lint and APK artifact workflow
@@ -96,23 +96,23 @@
 - [x] Audio masking mode, separate from microphone diagnostics, with explicit start/stop and visible playback state
 - [x] Locally generated noise with adjustable level, spectrum/profile and safe output-level guidance
 - [x] User-imported audio tracks through Android Storage Access Framework (`OpenMultipleDocuments`, URI links only without copying files); selectable track/noise mix, playback order and per-profile settings (`MaskingMixConfig`)
-- [ ] Audio focus, output-route changes, interruption handling and foreground-service notification for background playback
+- [x] Audio focus, output-route changes, interruption handling (`AudioMaskingEngine`) and foreground-service notification with Stop action for background playback (`AudioMaskingService`)
 - [x] Masking must not capture microphone audio or upload audio; imported files remain user-controlled
 - [x] Wireless privacy profiles showing airplane mode, Wi-Fi, Bluetooth, mobile-network and location state
 - [x] Add a "Private meeting" radio-perimeter checklist (including NFC and 2.4/5/6 GHz Wi-Fi bands) and an active recording-session and audio-route indicator via public APIs (`AudioManager.activeRecordingConfigurations`, `AudioDeviceInfo`)
 - [x] Add a Device Hygiene & audio-route checklist (screen lock, `ADB_ENABLED`, developer options, security patch, active recording session count via `AudioManager.activeRecordingConfigurations`, and external audio inputs / `Mic-Lock` via `AudioDeviceInfo`, zero extra permissions)
 - [x] Add a passive BLE unknown-tracker detector, passive Wi-Fi inspector (encryption and duplicate-SSID context) and Room Check wizard
-- [ ] Add an ultrasonic beacon rule engine (`>= 17.5 kHz` band isolation, `ASK` / `NOTIFY_LOG` / `IGNORE` / optional location-scoped rules, audible pitch-down preview), explicit opt-in `ForegroundService` background monitoring with a persistent notification and Stop action, and explicit opt-in beacon counter-noise with hearing/pet/speaker safety warnings (see [reference](ACOUSTIC_PROTECTION_REFERENCE.en.md))
+- [x] Add an ultrasonic beacon rule engine (`>= 17.5 kHz` band isolation, `ASK` / `NOTIFY_LOG` / `IGNORE` / optional location-scoped `locationTag` rules, audible pitch-down preview), explicit opt-in `ForegroundService` background monitoring (`SentinelMonitorService`) with a persistent notification and Stop action, and explicit opt-in beacon counter-noise/triggers with hearing/pet/speaker safety warnings (see [reference](ACOUSTIC_PROTECTION_REFERENCE.en.md))
 - [x] Add speech-shaped masking noise, engineering FFT mode (window functions `HANN`/`HAMMING`/`BLACKMAN`/`RECTANGULAR`, *Peak Hold*) and an optional microphone-hold mode with honest Android 10+ concurrent-capture status
 - [x] Open relevant Android system panels/settings where direct control is restricted; never silently toggle protected system settings
 - [x] Read-only cellular network-mode status and guided links to preferred-network settings; direct 2G/3G/LTE/5G switching only where explicitly permitted by platform/OEM
 - [x] Location-source and triangulation analysis combining available cell, Wi-Fi and GNSS observations with timestamps and confidence (`LocationContextEvaluator`)
-- [ ] User-controlled privacy profiles and checklists; clearly distinguish observed state from actions the app cannot perform
-- [ ] Live acoustic observation mode inspired by Skewy's live sound/frequency graphs: level meter, rolling spectrum and spectrogram
+- [x] User-controlled privacy profiles (`PrivacyProfile`) and checklists; clearly distinguish observed state from actions the app cannot perform (`RadioControlBoundary`)
+- [x] Live acoustic observation mode inspired by Skewy's live sound/frequency graphs: level meter, rolling spectrum (`SpectrumHistoryTracker`) and spectrogram (`SpectrumWaterfall`)
 - [x] Configurable ultrasonic observation band (including 17.8–20 kHz only when the device's actual input path supports it via `UltrasonicBandPreset`); show sample rate, Nyquist limit and hardware caveats
 - [x] Live peak/event markers, adjustable sensitivity/threshold, event timeline and optional local spectrogram snapshots (`SpectrogramSnapshotFormatter` via SAF / `EXTRA_IS_SENSITIVE`); never save raw microphone audio by default
 - [x] Separate "observe" from "mask": observation is read-only analysis; masking playback is a distinct explicit action
-- [ ] Main / detailed information switch for map and acoustic views; concise overview by default, technical metadata on demand
+- [x] Main / detailed information switch for map and acoustic views (`detailedView`; concise overview by default, technical metadata on demand)
 - [x] App appearance settings: System / Light / Dark theme, persisted locally
 - [x] Bring the Sentinel cover and feature illustrations to both README files. Keep screenshots separate.
 - [x] Apply the Sentinel palette to light and dark Compose themes. Test text and control contrast.

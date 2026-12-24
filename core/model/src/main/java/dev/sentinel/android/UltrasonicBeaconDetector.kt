@@ -18,9 +18,15 @@ enum class BeaconAction {
 data class BeaconRule(
     val frequencyHz: Double,
     val toleranceHz: Double = DEFAULT_TOLERANCE_HZ,
-    val action: BeaconAction = BeaconAction.IGNORE
+    val action: BeaconAction = BeaconAction.IGNORE,
+    val locationTag: String? = null
 ) {
-    fun matches(candidateHz: Double): Boolean = abs(candidateHz - frequencyHz) <= toleranceHz
+    fun matches(candidateHz: Double, activeLocationTag: String? = null): Boolean {
+        if (abs(candidateHz - frequencyHz) > toleranceHz) return false
+        val ruleLoc = locationTag?.trim()?.takeIf { it.isNotEmpty() } ?: return true
+        val activeLoc = activeLocationTag?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        return ruleLoc.equals(activeLoc, ignoreCase = true)
+    }
 
     companion object {
         const val DEFAULT_TOLERANCE_HZ = 150.0
@@ -38,6 +44,7 @@ data class BeaconDetection(
 
 sealed class BeaconScanResult {
     data class UnsupportedSampleRate(val sampleRateHz: Int) : BeaconScanResult()
+    data object HardwareUnsupported : BeaconScanResult()
     data object Quiet : BeaconScanResult()
     data class Detected(val detection: BeaconDetection) : BeaconScanResult()
 }
@@ -45,27 +52,40 @@ sealed class BeaconScanResult {
 object BeaconRuleEngine {
     const val MAX_RULES = 32
 
-    fun evaluate(frequencyHz: Double, rules: List<BeaconRule>): BeaconAction =
-        rules.firstOrNull { it.matches(frequencyHz) }?.action ?: BeaconAction.ASK
+    fun evaluate(
+        frequencyHz: Double,
+        rules: List<BeaconRule>,
+        activeLocationTag: String? = null
+    ): BeaconAction =
+        rules.firstOrNull { it.matches(frequencyHz, activeLocationTag) }?.action ?: BeaconAction.ASK
 
     fun addOrUpdate(rules: List<BeaconRule>, newRule: BeaconRule): List<BeaconRule> {
-        val filtered = rules.filterNot { it.matches(newRule.frequencyHz) }
+        val filtered = rules.filterNot { existing ->
+            abs(existing.frequencyHz - newRule.frequencyHz) <= existing.toleranceHz &&
+                existing.locationTag.orEmpty().equals(newRule.locationTag.orEmpty(), ignoreCase = true)
+        }
         return (filtered + newRule).takeLast(MAX_RULES)
     }
 
     fun serialize(rules: List<BeaconRule>): String = rules.joinToString(";") { rule ->
-        "${rule.frequencyHz.roundToInt()}:${rule.toleranceHz.roundToInt()}:${rule.action.name}"
+        val safeLoc = rule.locationTag?.trim()?.replace(":", "_")?.replace(";", "_")?.take(24).orEmpty()
+        if (safeLoc.isEmpty()) {
+            "${rule.frequencyHz.roundToInt()}:${rule.toleranceHz.roundToInt()}:${rule.action.name}"
+        } else {
+            "${rule.frequencyHz.roundToInt()}:${rule.toleranceHz.roundToInt()}:${rule.action.name}:$safeLoc"
+        }
     }
 
     fun deserialize(raw: String?): List<BeaconRule> {
         if (raw.isNullOrBlank()) return emptyList()
         return raw.split(";").mapNotNull { token ->
             val parts = token.split(":")
-            if (parts.size != 3) return@mapNotNull null
+            if (parts.size !in 3..4) return@mapNotNull null
             val freq = parts[0].toDoubleOrNull()?.takeIf { it in 17_000.0..24_000.0 } ?: return@mapNotNull null
             val tol = parts[1].toDoubleOrNull()?.takeIf { it in 10.0..1_000.0 } ?: return@mapNotNull null
             val action = runCatching { BeaconAction.valueOf(parts[2]) }.getOrNull() ?: return@mapNotNull null
-            BeaconRule(freq, tol, action)
+            val loc = parts.getOrNull(3)?.trim()?.takeIf { it.isNotEmpty() }
+            BeaconRule(freq, tol, action, loc)
         }.takeLast(MAX_RULES)
     }
 }
@@ -89,8 +109,14 @@ class UltrasonicBeaconDetector(
     fun analyze(
         spectrum: NormalizedSpectrum,
         rules: List<BeaconRule> = emptyList(),
-        bandOverride: UltrasonicBandPreset? = null
+        bandOverride: UltrasonicBandPreset? = null,
+        hardwareNearUltrasoundSupported: Boolean? = null,
+        activeLocationTag: String? = null
     ): BeaconScanResult {
+        if (hardwareNearUltrasoundSupported == false) {
+            reset()
+            return BeaconScanResult.HardwareUnsupported
+        }
         if (spectrum.sampleRate < MIN_SAMPLE_RATE_HZ) {
             reset()
             return BeaconScanResult.UnsupportedSampleRate(spectrum.sampleRate)
@@ -135,7 +161,7 @@ class UltrasonicBeaconDetector(
         lastFrequencyHz = peakHz
 
         val kind = if (frequencyHopCount > 0) BeaconSignalKind.MODULATED_BEACON else BeaconSignalKind.STEADY_TONE
-        val action = BeaconRuleEngine.evaluate(peakHz, rules)
+        val action = BeaconRuleEngine.evaluate(peakHz, rules, activeLocationTag)
         return BeaconScanResult.Detected(
             BeaconDetection(
                 frequencyHz = peakHz,

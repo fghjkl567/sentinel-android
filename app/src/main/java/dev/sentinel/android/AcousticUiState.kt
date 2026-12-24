@@ -24,5 +24,6 @@ internal data class AcousticUiState(
     val beaconScan: BeaconScanResult? = null,
     val beaconRules: List<BeaconRule> = emptyList(),
     val peakHoldEnabled: Boolean = false,
-    val peakHoldBands: List<Double> = emptyList()
+    val peakHoldBands: List<Double> = emptyList(),
+    val hardwareNearUltrasoundSupported: Boolean? = null
 )

@@ -127,6 +127,19 @@ internal object AudioMaskingEngine {
             app.registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
             true
         }.getOrDefault(false)
+        val initialCfg = stateProvider()
+        AudioMaskingService.start(
+            context = app,
+            label = UiText.get(
+                app,
+                "Профиль: ${initialCfg.profile.name} · нажмите «Стоп» для выключения",
+                "Profile: ${initialCfg.profile.name} · tap Stop to end playback"
+            ),
+            onStopRequested = {
+                interrupted = true
+                onInterrupted()
+            }
+        )
 
         val sampleRate = AndroidAudioTrackSink.SAMPLE_RATE_HZ
         val generator = NoiseGenerator(sampleRateHz = sampleRate)
@@ -208,6 +221,7 @@ internal object AudioMaskingEngine {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } finally {
+            AudioMaskingService.stop(app)
             releasePlayer()
             sink?.stop()
             sink?.release()

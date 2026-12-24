@@ -1,18 +1,25 @@
 package dev.sentinel.android
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
@@ -34,8 +41,10 @@ internal fun RadioPerimeterScreen(
 ) {
     val context = LocalContext.current
     val isRussian = UiText.isRussian(context)
+    var selectedProfile by remember { mutableStateOf(PrivacyProfile.PRIVATE_MEETING) }
+    var profileMenuOpen by remember { mutableStateOf(false) }
     val snapshot = state.snapshot
-    val assessment = snapshot?.let { RadioPerimeterEvaluator.evaluate(it, isRussian) }
+    val assessment = snapshot?.let { RadioPerimeterEvaluator.evaluate(it, isRussian, selectedProfile) }
 
     Card(modifier = modifier.fillMaxWidth()) {
         Column(
@@ -75,6 +84,40 @@ internal fun RadioPerimeterScreen(
                 )
             }
 
+            Box(modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { profileMenuOpen = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        UiText.get(
+                            context,
+                            "Профиль приватности: ${selectedProfile.label(true)} ▾",
+                            "Privacy profile: ${selectedProfile.label(false)} ▾"
+                        )
+                    )
+                }
+                DropdownMenu(
+                    expanded = profileMenuOpen,
+                    onDismissRequest = { profileMenuOpen = false }
+                ) {
+                    for (profile in PrivacyProfile.entries) {
+                        DropdownMenuItem(
+                            text = { Text(profile.label(isRussian)) },
+                            onClick = {
+                                selectedProfile = profile
+                                profileMenuOpen = false
+                            }
+                        )
+                    }
+                }
+            }
+            Text(
+                text = selectedProfile.targetDescription(isRussian),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
             if (assessment != null) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -84,7 +127,7 @@ internal fun RadioPerimeterScreen(
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = assessment.summary,
-                            color = if (assessment.readyForPrivateMeeting) {
+                            color = if (assessment.profileSatisfied) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.error
@@ -117,11 +160,16 @@ internal fun RadioPerimeterScreen(
                     Text(
                         text = "$badge ${item.title}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (item.status == RadioPerimeterStatus.ACTIVE) {
+                        color = if (item.status == RadioPerimeterStatus.ACTIVE && item.requiredByProfile) {
                             MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         }
+                    )
+                    Text(
+                        text = item.controlBoundary.label(isRussian),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
                     )
                     if (detailedView || item.status == RadioPerimeterStatus.ACTIVE) {
                         Text(
@@ -129,6 +177,23 @@ internal fun RadioPerimeterScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+                if (detailedView && assessment.unavailableActionNotes.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.small
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                UiText.get(context, "Границы контроля Android", "Android capability boundaries"),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            for (note in assessment.unavailableActionNotes) {
+                                Text(note, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                     }
                 }
             }

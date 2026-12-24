@@ -84,6 +84,12 @@ object RoomCheckEvaluator {
                 title = t("2. Скан ВЧ-полосы (>= 17,5 кГц)", "2. High-frequency scan (>= 17.5 kHz)"),
                 detail = t("Частота потока ниже 44,1 кГц; ВЧ-полоса недоступна.", "Sample rate is below 44.1 kHz; ultrasonic band unavailable.")
             )
+            BeaconScanResult.HardwareUnsupported -> RoomCheckStep(
+                key = "acoustic",
+                status = RoomStepStatus.WARN,
+                title = t("2. Скан ВЧ-полосы (>= 17,5 кГц)", "2. High-frequency scan (>= 17.5 kHz)"),
+                detail = t("Микрофон сообщает об отсутствии поддержки near-ultrasound; анализ УЗ отключён.", "Microphone reports no near-ultrasound support; ultrasonic analysis is disabled.")
+            )
             null -> RoomCheckStep(
                 key = "acoustic",
                 status = RoomStepStatus.PENDING,

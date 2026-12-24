@@ -54,4 +54,30 @@ class UltrasonicBeaconDetectorTest {
         val detected = detector.analyze(tone, restored) as BeaconScanResult.Detected
         assertEquals(BeaconAction.IGNORE, detected.detection.action)
     }
+
+    @Test
+    fun gatesUltrasonicAnalysisWhenHardwareUnsupportedAndSupportsLocationScopedRules() {
+        val detector = UltrasonicBeaconDetector()
+        val tone = SpectrumAnalyzer.analyzeFrame(sineFrame(19_000.0), 48_000).normalized
+
+        // When hardware explicitly reports no near-ultrasound microphone support, analysis is gated off.
+        assertEquals(
+            BeaconScanResult.HardwareUnsupported,
+            detector.analyze(tone, hardwareNearUltrasoundSupported = false)
+        )
+
+        // Location-scoped rule applies only in matching location tag and serializes cleanly.
+        val scopedRules = BeaconRuleEngine.addOrUpdate(
+            emptyList(),
+            BeaconRule(19_000.0, toleranceHz = 150.0, action = BeaconAction.IGNORE, locationTag = "office")
+        )
+        val restored = BeaconRuleEngine.deserialize(BeaconRuleEngine.serialize(scopedRules))
+        assertEquals(scopedRules, restored)
+
+        val inOffice = detector.analyze(tone, restored, activeLocationTag = "office") as BeaconScanResult.Detected
+        assertEquals(BeaconAction.IGNORE, inOffice.detection.action)
+
+        val outside = detector.analyze(tone, restored, activeLocationTag = "home") as BeaconScanResult.Detected
+        assertEquals(BeaconAction.ASK, outside.detection.action)
+    }
 }

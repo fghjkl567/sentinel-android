@@ -98,6 +98,13 @@ class MainActivity : ComponentActivity() {
                     saveRules = { rules -> rulesPrefs.edit().putString("beacon_rules", BeaconRuleEngine.serialize(rules)).apply() },
                     holdMic = { AudioDiagnostics.holdMicrophone(app) },
                     waterfallMaxFramesProvider = { limitsStore.load().waterfallMaxFrames },
+                    hardwareNearUltrasoundProvider = {
+                        when (AudioHardwareCapabilities.inspect(app).microphoneNearUltrasound) {
+                            HardwareSupport.REPORTED_SUPPORTED -> true
+                            HardwareSupport.REPORTED_UNSUPPORTED -> false
+                            HardwareSupport.UNKNOWN -> null
+                        }
+                    },
                     captureAudio = { onSample ->
                         AudioDiagnostics.capture(
                             context = app,

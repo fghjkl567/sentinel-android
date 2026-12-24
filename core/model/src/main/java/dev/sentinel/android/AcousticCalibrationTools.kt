@@ -82,23 +82,46 @@ data class AudioInputResponseReport(
     val nyquistHz: Int,
     val maxBandHz: Int,
     val ultrasonicBandReachable: Boolean,
-    val sourceLabel: String
+    val sourceLabel: String,
+    val hardwareNearUltrasoundSupported: Boolean? = null
 ) {
+    val ultrasonicAnalysisPermitted: Boolean
+        get() = ultrasonicBandReachable && hardwareNearUltrasoundSupported != false
+
     fun summary(isRussian: Boolean): String = if (isRussian) {
+        val hwNote = when (hardwareNearUltrasoundSupported) {
+            true -> "Система заявляет поддержку near-ultrasound на микрофоне, но фактическая АЧХ >16–18 кГц зависит от капсулы и тракта."
+            false -> "Аппаратная поддержка near-ultrasound не заявлена — анализ УЗ-маяков автоматически отключён."
+            null -> "Частота позволяет анализ УЗ-бинов, но высокая частота дискретизации не гарантирует чувствительности >16–18 кГц."
+        }
         "Аудиовход: $sampleRateHz Гц (Найквист $nyquistHz Гц, полосы до $maxBandHz Гц, источник $sourceLabel). " +
-            (if (ultrasonicBandReachable) "Частота позволяет анализ УЗ-бинов, но реальная чувствительность >16–18 кГц и спад ФВЧ <80 Гц зависят от микрофона."
+            (if (ultrasonicBandReachable) hwNote
             else "Текущая частота ниже порога анализа УЗ-маяков (нужно >= 44,1 кГц).")
     } else {
+        val hwNote = when (hardwareNearUltrasoundSupported) {
+            true -> "The device reports near-ultrasound microphone support, though real >16–18 kHz sensitivity still depends on hardware."
+            false -> "Hardware near-ultrasound support is reported unavailable — ultrasonic beacon analysis is disabled."
+            null -> "Sample rate covers ultrasonic bins, but high sample rate does not guarantee real >16–18 kHz sensitivity."
+        }
         "Audio input: $sampleRateHz Hz (Nyquist $nyquistHz Hz, bands up to $maxBandHz Hz, source $sourceLabel). " +
-            (if (ultrasonicBandReachable) "Sample rate covers ultrasonic bins, but real >16–18 kHz sensitivity and <80 Hz high-pass roll-off depend on hardware."
+            (if (ultrasonicBandReachable) hwNote
             else "Sample rate is below ultrasonic beacon threshold (>= 44.1 kHz required).")
+    }
+
+    fun lowFrequencySummary(isRussian: Boolean): String = if (isRussian) {
+        "Низкие частоты и инфразвук: встроенные MEMS-микрофоны и голосовой тракт Android применяют фильтр верхних частот (ФВЧ ~50–120 Гц). " +
+            "Полосы < 80 Гц сильно ослаблены, а инфразвук (< 20 Гц) находится вне рабочего диапазона датчика и не оценивается."
+    } else {
+        "Low frequencies & infrasound: built-in MEMS microphones and Android's audio path apply a high-pass filter (HPF ~50–120 Hz). " +
+            "Energy below 80 Hz is attenuated and infrasound (< 20 Hz) lies outside the sensor's reliable range and is not claimed."
     }
 
     companion object {
         fun build(
             sampleRateHz: Int,
             sourceLabel: String,
-            band: UltrasonicBandPreset
+            band: UltrasonicBandPreset,
+            hardwareNearUltrasoundSupported: Boolean? = null
         ): AudioInputResponseReport {
             val nyquist = sampleRateHz / 2
             return AudioInputResponseReport(
@@ -106,9 +129,74 @@ data class AudioInputResponseReport(
                 nyquistHz = nyquist,
                 maxBandHz = SpectrumAnalyzer.maxFrequency(sampleRateHz),
                 ultrasonicBandReachable = sampleRateHz >= UltrasonicBeaconDetector.MIN_SAMPLE_RATE_HZ && nyquist > band.minHz + 250.0,
-                sourceLabel = sourceLabel
+                sourceLabel = sourceLabel,
+                hardwareNearUltrasoundSupported = hardwareNearUltrasoundSupported
             )
         }
+    }
+}
+
+data class MicrophoneResponseAssessment(
+    val lowBandDbfs: Double?,
+    val midReferenceDbfs: Double?,
+    val highBandDbfs: Double?,
+    val ultrasonicBandDbfs: Double?,
+    val highPassRollOffDb: Double?,
+    val highFreqRollOffDb: Double?,
+    val ultrasonicVerifiable: Boolean
+) {
+    fun summary(isRussian: Boolean): String {
+        val locale = Locale.US
+        val hpfText = highPassRollOffDb?.let { "%.1f dB".format(locale, it) }
+            ?: if (isRussian) "н/д" else "n/a"
+        val hfText = highFreqRollOffDb?.let { "%.1f dB".format(locale, it) }
+            ?: if (isRussian) "н/д" else "n/a"
+        return if (isRussian) {
+            "Оценка АЧХ тракта (относительно СЧ): спад НЧ/ФВЧ $hpfText · спад ВЧ $hfText. " +
+                (if (ultrasonicVerifiable) "Для проверки реальной чувствительности >17,5 кГц нужен внешний эталонный генератор — динамик телефона сам режет УЗ."
+                else "УЗ-диапазон вне подтверждённого рабочего диапазона микрофона/частоты дискретизации.")
+        } else {
+            "Path response estimate (vs mid-band): LF/HPF roll-off $hpfText · HF roll-off $hfText. " +
+                (if (ultrasonicVerifiable) "Verifying true >17.5 kHz sensitivity requires an external reference source; phone speakers attenuate ultrasound."
+                else "Ultrasonic band is outside the supported microphone/sample-rate range.")
+        }
+    }
+}
+
+object MicrophoneResponseEvaluator {
+    /**
+     * Derives a non-destructive relative response estimate from observed spectrum bands (Pure Kotlin).
+     * Never claims calibrated SPL or ultrasonic capability from sample rate alone.
+     */
+    fun evaluate(
+        sampleRateHz: Int,
+        bandLabels: List<String>,
+        spectrumDbfs: List<Double>,
+        hardwareNearUltrasoundSupported: Boolean?
+    ): MicrophoneResponseAssessment {
+        val pairs = bandLabels.zip(spectrumDbfs)
+        val low = pairs.firstOrNull { it.first.startsWith("80") || it.first.startsWith("100") }?.second
+            ?: pairs.firstOrNull()?.second
+        val mid = pairs.firstOrNull { it.first.contains("1k") || it.first.contains("1000") || it.first.contains("500") }?.second
+            ?: pairs.getOrNull(pairs.size / 2)?.second
+        val high = pairs.lastOrNull { it.first.contains("8k") || it.first.contains("10k") || it.first.contains("12k") || it.first.contains("14k") }?.second
+            ?: pairs.getOrNull((pairs.size - 2).coerceAtLeast(0))?.second
+        val ultra = pairs.lastOrNull { it.first.contains("17") || it.first.contains("18") || it.first.contains("20k") }?.second
+
+        val hpfRollOff = if (low != null && mid != null) low - mid else null
+        val hfRollOff = if (high != null && mid != null) high - mid else null
+        val ultrasonicVerifiable = sampleRateHz >= UltrasonicBeaconDetector.MIN_SAMPLE_RATE_HZ &&
+            hardwareNearUltrasoundSupported != false &&
+            ultra != null
+        return MicrophoneResponseAssessment(
+            lowBandDbfs = low,
+            midReferenceDbfs = mid,
+            highBandDbfs = high,
+            ultrasonicBandDbfs = if (ultrasonicVerifiable) ultra else null,
+            highPassRollOffDb = hpfRollOff,
+            highFreqRollOffDb = hfRollOff,
+            ultrasonicVerifiable = ultrasonicVerifiable
+        )
     }
 }
 

@@ -6,6 +6,70 @@ enum class RadioPerimeterStatus {
     UNAVAILABLE
 }
 
+enum class PrivacyProfile {
+    EVERYDAY,
+    PRIVATE_MEETING,
+    TRAVEL_ROAMING,
+    HIGH_ALERT;
+
+    fun label(isRussian: Boolean): String = when (this) {
+        EVERYDAY -> if (isRussian) "Повседневный" else "Everyday"
+        PRIVATE_MEETING -> if (isRussian) "Приватная встреча" else "Private meeting"
+        TRAVEL_ROAMING -> if (isRussian) "Поездка / Роуминг" else "Travel / Roaming"
+        HIGH_ALERT -> if (isRussian) "Повышенная бдительность" else "High alert"
+    }
+
+    fun targetDescription(isRussian: Boolean): String = when (this) {
+        EVERYDAY -> if (isRussian) {
+            "Рекомендуется выключить NFC и геолокацию, если они не нужны сейчас."
+        } else {
+            "Recommended to turn off NFC and location when not actively needed."
+        }
+        PRIVATE_MEETING -> if (isRussian) {
+            "Все радиоинтерфейсы выключены: режим полёта ВКЛ, Wi-Fi/BT/NFC/геолокация ВЫКЛ."
+        } else {
+            "All radios off: Airplane mode ON, Wi-Fi/BT/NFC/Location OFF."
+        }
+        TRAVEL_ROAMING -> if (isRussian) {
+            "Выключите Wi-Fi, Bluetooth и NFC в публичных местах и проверяйте соты на сброс в 2G."
+        } else {
+            "Disable Wi-Fi, Bluetooth and NFC in public spaces and monitor for 2G downgrades."
+        }
+        HIGH_ALERT -> if (isRussian) {
+            "Максимальная тишина радиоэфира + ручная проверка аппаратной кнопки микрофона Android 12+ и чехла Фарадея."
+        } else {
+            "Full radio silence plus manual check of Android 12+ microphone toggle and physical shielding."
+        }
+    }
+
+    fun requiredQuietCodes(): Set<String> = when (this) {
+        EVERYDAY -> setOf("NFC")
+        PRIVATE_MEETING -> setOf("AIRPLANE_MODE", "WIFI", "BLUETOOTH", "NFC", "LOCATION")
+        TRAVEL_ROAMING -> setOf("WIFI", "BLUETOOTH", "NFC")
+        HIGH_ALERT -> setOf("AIRPLANE_MODE", "WIFI", "BLUETOOTH", "NFC", "LOCATION")
+    }
+}
+
+enum class RadioControlBoundary {
+    /** Sentinel can read the system flag passively, but Android blocks silent toggling by apps. */
+    OBSERVED_MANUAL_OS_ACTION,
+    /** Purely physical/OS capability outside any normal Android app's control. */
+    OUTSIDE_APP_CAPABILITY;
+
+    fun label(isRussian: Boolean): String = when (this) {
+        OBSERVED_MANUAL_OS_ACTION -> if (isRussian) {
+            "Наблюдается · смена только вручную в ОС"
+        } else {
+            "Observed · manual OS toggle only"
+        }
+        OUTSIDE_APP_CAPABILITY -> if (isRussian) {
+            "Вне контроля приложения (ОС / железо)"
+        } else {
+            "Outside app control (OS / hardware)"
+        }
+    }
+}
+
 data class RadioPerimeterSnapshot(
     val airplaneModeOn: Boolean?,
     val wifiEnabled: Boolean?,
@@ -19,18 +83,27 @@ data class RadioPerimeterItem(
     val code: String,
     val status: RadioPerimeterStatus,
     val title: String,
-    val detail: String
+    val detail: String,
+    val controlBoundary: RadioControlBoundary = RadioControlBoundary.OBSERVED_MANUAL_OS_ACTION,
+    val requiredByProfile: Boolean = true
 )
 
 data class RadioPerimeterAssessment(
     val items: List<RadioPerimeterItem>,
     val activeRadioCount: Int,
     val readyForPrivateMeeting: Boolean,
-    val summary: String
+    val summary: String,
+    val profile: PrivacyProfile = PrivacyProfile.PRIVATE_MEETING,
+    val profileSatisfied: Boolean = readyForPrivateMeeting,
+    val unavailableActionNotes: List<String> = emptyList()
 )
 
 object RadioPerimeterEvaluator {
-    fun evaluate(snapshot: RadioPerimeterSnapshot, isRussian: Boolean): RadioPerimeterAssessment {
+    fun evaluate(
+        snapshot: RadioPerimeterSnapshot,
+        isRussian: Boolean,
+        profile: PrivacyProfile = PrivacyProfile.PRIVATE_MEETING
+    ): RadioPerimeterAssessment {
         fun t(ru: String, en: String) = if (isRussian) ru else en
         val items = mutableListOf<RadioPerimeterItem>()
 
@@ -193,19 +266,43 @@ object RadioPerimeterEvaluator {
             )
         }
 
-        val activeCount = items.count { it.status == RadioPerimeterStatus.ACTIVE }
-        val unavailableCount = items.count { it.status == RadioPerimeterStatus.UNAVAILABLE }
+        val requiredCodes = profile.requiredQuietCodes()
+        val taggedItems = items.map { item ->
+            item.copy(requiredByProfile = item.code in requiredCodes)
+        }
+        val activeCount = taggedItems.count { it.status == RadioPerimeterStatus.ACTIVE }
+        val unavailableCount = taggedItems.count { it.status == RadioPerimeterStatus.UNAVAILABLE }
         val ready = activeCount == 0 && unavailableCount == 0
+        val profilePending = taggedItems.count {
+            it.requiredByProfile && it.status != RadioPerimeterStatus.QUIET
+        }
+        val profileSatisfied = profilePending == 0
         val summary = when {
             ready -> t("Радио-периметр: все наблюдаемые радиоинтерфейсы выключены", "Radio perimeter: all observed radios are off")
+            profile != PrivacyProfile.PRIVATE_MEETING && profileSatisfied ->
+                t("Профиль «${profile.label(true)}» выполнен (активных радио: $activeCount)", "Profile \"${profile.label(false)}\" satisfied (active radios: $activeCount)")
             activeCount > 0 -> t("Активных радиоинтерфейсов: $activeCount", "Active radio interfaces: $activeCount")
             else -> t("Часть радиоинтерфейсов недоступна для проверки ($unavailableCount)", "Some radio states unavailable ($unavailableCount)")
         }
+        val unavailableActions = if (isRussian) {
+            listOf(
+                "Недоступно приложению: скрытое переключение режима полёта, Wi-Fi, Bluetooth, NFC и GPS (только через системные панели Android).",
+                "Недоступно приложению: отключение микрофона для других приложений на уровне ядра (используйте системный тумблер Android 12+ или Mic-Lock) и проверка физического радиоизлучения модема."
+            )
+        } else {
+            listOf(
+                "Unavailable to apps: silently toggling Airplane mode, Wi-Fi, Bluetooth, NFC or GPS (must be changed in Android system panels).",
+                "Unavailable to apps: kernel-level microphone cutoff for other apps (use Android 12+ system mic toggle or physical Mic-Lock) and verifying baseband RF silence."
+            )
+        }
         return RadioPerimeterAssessment(
-            items = items,
+            items = taggedItems,
             activeRadioCount = activeCount,
             readyForPrivateMeeting = ready,
-            summary = summary
+            summary = summary,
+            profile = profile,
+            profileSatisfied = profileSatisfied,
+            unavailableActionNotes = unavailableActions
         )
     }
 }
