@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from verify_release_ref import REQUIRED_JOBS, check_tag, check_master_ci
+from verify_release_ref import REQUIRED_JOBS, check_default_branch_ci, check_master_ci, check_tag
 
 HEAD = "a" * 40
 
@@ -52,8 +52,9 @@ class ReleaseRefTest(unittest.TestCase):
 
 class MasterCiTest(unittest.TestCase):
     def setUp(self):
-        self.master = {"ref": "refs/heads/master", "object": {"type": "commit", "sha": HEAD}}
-        self.run = {"head_sha": HEAD, "head_branch": "master", "event": "push",
+        self.default_branch = "main"
+        self.tip = {"ref": "refs/heads/main", "object": {"type": "commit", "sha": HEAD}}
+        self.run = {"head_sha": HEAD, "head_branch": "main", "event": "push",
                     "path": ".github/workflows/android-ci.yml", "run_number": 12,
                     "run_attempt": 1, "id": 123, "status": "completed", "conclusion": "success"}
         self.runs = [self.run]
@@ -61,31 +62,44 @@ class MasterCiTest(unittest.TestCase):
                      for n in sorted(REQUIRED_JOBS)]
 
     def api(self, path):
-        if path == "git/ref/heads/master":
-            return self.master
+        if path == "":
+            return {"default_branch": self.default_branch}
+        if path == f"git/ref/heads/{self.default_branch}":
+            return self.tip
         if path.startswith("actions/workflows/android-ci.yml/runs?"):
             return {"total_count": len(self.runs), "workflow_runs": self.runs}
         if path == "actions/runs/123/jobs?filter=latest&per_page=100":
             return {"total_count": len(self.jobs), "jobs": self.jobs}
         raise AssertionError("Unexpected API path: " + path)
 
-    def test_success(self):
+    def test_success_main_default_branch(self):
+        self.assertEqual(123, check_default_branch_ci(HEAD, self.api))
+
+    def test_success_legacy_master_alias(self):
+        self.default_branch = "master"
+        self.tip["ref"] = "refs/heads/master"
+        self.run["head_branch"] = "master"
         self.assertEqual(123, check_master_ci(HEAD, self.api))
 
-    def test_wrong_master(self):
-        self.master["object"]["sha"] = "b" * 40
+    def test_reject_unsupported_default_branch(self):
+        self.default_branch = "dev"
         with self.assertRaises(ValueError):
-            check_master_ci(HEAD, self.api)
+            check_default_branch_ci(HEAD, self.api)
+
+    def test_wrong_tip(self):
+        self.tip["object"]["sha"] = "b" * 40
+        with self.assertRaises(ValueError):
+            check_default_branch_ci(HEAD, self.api)
 
     def test_latest_run_must_be_successful(self):
         self.runs.append(dict(self.run, run_number=13, status="in_progress", conclusion=None))
         with self.assertRaises(ValueError):
-            check_master_ci(HEAD, self.api)
+            check_default_branch_ci(HEAD, self.api)
 
     def test_reject_unrelated_run(self):
         self.run["event"] = "pull_request"
         with self.assertRaises(ValueError):
-            check_master_ci(HEAD, self.api)
+            check_default_branch_ci(HEAD, self.api)
 
     def test_reject_skipped_missing_and_duplicate_jobs(self):
         original = [dict(j) for j in self.jobs]
@@ -98,7 +112,7 @@ class MasterCiTest(unittest.TestCase):
             else:
                 self.jobs.append(dict(self.jobs[0]))
             with self.subTest(mode=mode), self.assertRaises(ValueError):
-                check_master_ci(HEAD, self.api)
+                check_default_branch_ci(HEAD, self.api)
 
 
 if __name__ == "__main__":

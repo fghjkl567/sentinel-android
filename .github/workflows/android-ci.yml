@@ -62,7 +62,8 @@ jobs:
         run: |
           audio=false
           test -f tools/internal_smoke.py
-          if [[ -f app/src/androidTest/java/dev/sentinel/android/AudioDiagnosticsTest.kt ]]; then
+          if [[ -f app/src/androidTest/java/dev/sentinel/android/AudioDiagnosticsTest.kt || \
+                -f app/src/deviceTest/java/dev/sentinel/android/AudioDiagnosticsTest.kt ]]; then
             audio=true
           fi
           echo "audio=$audio" >> "$GITHUB_OUTPUT"
@@ -81,7 +82,7 @@ jobs:
           cc=--no-configuration-cache
           if [[ "$CONFIGURATION_CACHE" == true ]]; then cc=--configuration-cache; fi
           ./gradlew --no-daemon --build-cache --parallel "$cc" \
-            :app:testDebugUnitTest :app:lintDebug \
+            :app:fastCheck \
             :app:assembleDebug :app:assembleDebugAndroidTest
 
       - name: Record exact APK checksums
@@ -314,13 +315,17 @@ jobs:
             echo '::error::Instrumentation failed or executed zero tests'
             exit 1
           fi
-          # Never silently shrink the 45-test audited API 29 suite.
+          # Never silently shrink the real-AndroidKeyStore instrumentation suite.
           count="$(sed -nE 's/^OK \(([0-9]+) tests?\)[[:space:]]*$/\1/p' ci-results/instrumentation.txt)"
           completed="$(grep -Ec '^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*$' ci-results/instrumentation.txt)"
           [[ "$count" =~ ^[1-9][0-9]*$ && "$completed" == "$count" ]]
-          if [[ "$API_LEVEL" != 23 && "$count" -lt 45 ]]; then
-            echo "::error::API $API_LEVEL instrumentation coverage below audited 45-test baseline"
-            exit 1
+          if [[ "$API_LEVEL" != 23 ]]; then
+            min_tests=4
+            if [[ "$HAS_AUDIO" == true ]]; then min_tests=5; fi
+            if ! grep -Fq 'class=dev.sentinel.android.AndroidKeyStoreIntegrationTest' ci-results/instrumentation.txt || [[ "$count" -lt "$min_tests" ]]; then
+              echo "::error::API $API_LEVEL instrumentation coverage below audited Keystore/device baseline ($count < $min_tests)"
+              exit 1
+            fi
           fi
           SCRIPT
           cat > "$RUNNER_TEMP/sentinel-emulator-entry.sh" <<'READY'

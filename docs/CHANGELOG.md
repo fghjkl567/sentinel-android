@@ -1,39 +1,31 @@
-# 0.1.0 — audit integration (internal / pre-release)
+# Changelog
 
-## RU
+## 0.1.0 — Первый публичный релиз-кандидат / First Release Candidate
 
-- Исправлен отсчёт задержки повторной попытки после медленной проверки PIN.
+Подробное описание релиза: [docs/releases/v0.1.0.md](./releases/v0.1.0.md).
 
-- PR #19 ожидает приёмки. SKW-006 ограничивает ответ OpenCellID до 64 КиБ и кэш до 128 записей. SKW-101–110 охватывают блокировку, восстановление журнала, жизненный цикл микрофона, RMS полос FFT, сотовые данные и разрешения.
-- SKW-111–114 обновляют инструменты сборки, проверку зависимостей, документацию и тест парсеров Tink. Проверка APK отклоняет смешанные отчёты с неизвестным сертификатом.
+### RU
 
-- База: `test/0.1.0-internal` (`d2ab427`).
-- SKW-001: накопление полного PCM-кадра и безопасная обработка одного сэмпла.
-- SKW-002: при миграции legacy-журнала выбираются последние 1000 непустых записей из всего допустимого файла (до 2 МиБ). Формат, лимит истории и проверка зашифрованной копии до удаления plaintext сохранены. Уже потерянные ранее события не восстанавливаются.
-- SKW-003: ручная PIN-блокировка сохраняется независимо от автоблокировки; неправильный PIN не снимает её. Тест вызывает реальный метод `markManuallyLocked()`.
-- Актуализирована документация RU/EN. PIN не связан с действующим ключом журнала; новая миграция и Duress не активированы.
-- CI интеграционного PR запускает smoke на API 23/29. Проверить результаты Actions и SHA-256 APK; обновление с сохранением данных и физические устройства требуют отдельной проверки. Не production-релиз.
+- **Акустика и защита**: Pure Kotlin FFT-спектроанализатор с историей на «Обзоре» и в «Журнале», раздельные триггеры на ультразвуковые маяки (18–22 кГц, с гейтингом по аппаратной поддержке микрофона) и лай, оценка АЧХ микрофонного тракта с честными границами ФВЧ/инфразвука (`< 20 Гц`), сервис локального маскирования `AudioMaskingService` (`mediaPlayback` с кнопкой «Стоп» в шторке), безопасный дефолт фоновых триггеров `NOTIFY_ONLY` без перехвата переднего экрана.
+- **Сотовая сеть и радиопериметр**: модуль оценки шифрования мобильной сети (`0.26`) с источником, доступностью, меткой времени и раскрываемым справочником `A5/0–A5/4` + 3-уровневой моделью (`GSM` / `3G–5G` / `E2EE`); offline-first гибридная проверка БС (Room + зашифрованный `AES-256-GCM` кэш + цепочка `BeaconDB` → `Unwired Labs` / `OpenCellID`); эвристики `2G`/`3G`-даунгрейда и аномального 2G-сигнала; карта БС; 4 профиля приватности радиопериметра.
+- **Криптография, PIN, Duress & Guest Mode**: `AES-256-GCM` + `AndroidKeyStore` для журнала, API-ключей и кэша сот; PIN (`PBKDF2-HMAC-SHA256`, 310 000 итераций); опциональный Duress Mode с fail-closed уничтожением ключей и офлайн-восстановлением при старте; опциональный Guest Mode по allowlist; опциональный помощник экстренного контакта без `SEND_SMS`/`READ_CONTACTS`; `FLAG_SECURE` и запрет бэкапов (`allowBackup=false`).
+- **UI и UX**: 6 тем (`AMOLED Cobalt` по умолчанию), настройка порядка карточек, ползунки длительностей/пауз/рандомизации, контекстная справка `?` на каждой карточке (RU/EN), отдельный журнал с фильтрами и ретеншеном.
+- **CI/CD и приёмка**: `fastCheck` (345 JVM-тестов, JaCoCo >= 80%/80% по критическим классам хранилища, Android Lint), проверка `AndroidKeyStoreIntegrationTest` + `AudioDiagnosticsTest` + `AudioHardwareCapabilitiesInstrumentedTest` на реальном устройстве Android 14 (API 34) и эмуляторе API 34, единый release gate (`verify_release_ref.py`) с поддержкой default-ветки `main` и публикацией подписанных `app-release.apk`, `app-release.aab` и `SHA256SUMS.txt`.
 
-- P2: Gradle Wrapper 8.9 с SHA-256, Actions на Node.js 24 и проверка release APK/AAB временным ключом; публикация production не запускается.
+### EN
 
-- CI/CD: однократная сборка APK/test APK, проверка SHA-256, smoke API 23/29 и полный набор инструментальных тестов (минимум 45), раздельные release/publish jobs, SHA256SUMS.txt. Убраны дублирующий push-триггер и обязательная зависимость от AVD snapshot.
-- RC: master и интеграционный коммит `018e19a` успешно прошли основной CI. Отдельная QA-ветка для API 35/36 остаётся в работе (системные ANR); реальные телефоны и production-подпись не проверены.
+- **Acoustic Diagnostics & Protection**: Pure Kotlin FFT spectrum analyzer with Overview/Journal history, separate hardware-gated ultrasonic beacon (18–22 kHz) and bark triggers, microphone response evaluation with honest HPF/infrasound (`< 20 Hz`) boundaries, `AudioMaskingService` (`mediaPlayback` foreground service with Stop notification), and non-intrusive `NOTIFY_ONLY` background trigger defaults that never hijack the foreground screen.
+- **Cellular Security & Radio Perimeter**: `0.26` mobile-network ciphering assessment with source/availability/timestamp metadata and expandable `A5/0–A5/4` + 3-layer (`GSM` / `3G–5G` / `E2EE`) reference; offline-first hybrid cell verification (Room + encrypted `AES-256-GCM` cache + `BeaconDB` → `Unwired Labs` / `OpenCellID` chain); 2G/3G downgrade & unusually strong 2G heuristics; cell tower map; and 4 Radio Perimeter privacy profiles.
+- **Cryptography, PIN, Duress & Guest Mode**: `AES-256-GCM` + `AndroidKeyStore` protection for journal, API keys, and cell cache; `PBKDF2-HMAC-SHA256` (310,000 iterations) PIN lock; optional fail-closed Duress Mode with key revocation and offline startup recovery; optional allowlisted Guest Mode; opt-in emergency contact helper without `SEND_SMS`/`READ_CONTACTS`; `FLAG_SECURE` and backups disabled (`allowBackup=false`).
+- **UI & UX**: 6 themes (`AMOLED Cobalt` default), customizable card ordering, range/fixed/randomized duration sliders, per-card `?` plain-language help (RU/EN), and a filterable event journal with retention controls.
+- **CI/CD & Verification**: `fastCheck` (345 JVM tests, JaCoCo >= 80%/80% on critical vault classes, Android Lint), hardware-verified `AndroidKeyStoreIntegrationTest` + `AudioDiagnosticsTest` + `AudioHardwareCapabilitiesInstrumentedTest` on a physical Android 14 (API 34) device and API 34 emulator, and default-branch (`main`) release gate publishing signed `app-release.apk`, `app-release.aab`, and `SHA256SUMS.txt`.
 
-## EN
+---
 
-- Start the PIN retry delay after verification completes, including on slow devices.
+## 0.1.0-internal — Audit & Hardening History
 
-- PR #19 awaits acceptance. SKW-006 limits OpenCellID responses to 64 KiB and the cache to 128 entries. SKW-101–110 cover locking, journal recovery, microphone ownership, FFT band RMS, cellular data and permissions.
-- SKW-111–114 update build tools, dependency checks, documentation and the Tink parser test. APK verification rejects mixed reports containing an unrecognized certificate.
+### RU
+- Базовая интеграция аудита (SKW-001–006, SKW-101–114): накопление полного PCM-кадра, ограниченная миграция legacy-журнала (до 1000 записей / 2 МиБ), сохранение ручной PIN-блокировки, ограничение ответов OpenCellID (64 КиБ) и кэша, фиксация SHA-256 Gradle Wrapper 8.9, разделение release/publish jobs и строгая проверка подписей APK/AAB (`apksigner` + `jarsigner -strict`).
 
-- Base: `test/0.1.0-internal` (`d2ab427`).
-- SKW-001: accumulate complete PCM frames and handle a single sample safely.
-- SKW-002: retain the newest 1,000 nonblank records across the entire bounded legacy file (up to 2 MiB). Preserve format, retention limit and encrypted read-back before plaintext cleanup. Previously lost events cannot be recovered.
-- SKW-003: persist manual PIN lock independently of auto-lock; invalid PIN does not clear it. Regression test invokes the actual `markManuallyLocked()` API.
-- RU/EN documentation updated. The PIN does not unlock the active journal key; new PIN migration and Duress remain disabled.
-- Integration PR runs smoke on API 23/29. Check Actions and APK SHA-256; in-place upgrade/data retention and physical devices still require separate validation. Not a production release.
-
-- P2: Gradle Wrapper 8.9 with SHA-256, Node.js 24 Actions, and release APK/AAB validation using an ephemeral key; no production publication.
-
-- CI/CD: single debug/test APK build, SHA-256 verification, API 23/29 smoke and full instrumentation suite (minimum 45), split release/publish jobs, SHA256SUMS.txt. Duplicate audit push trigger removed; AVD snapshots are optional.
-- RC: master and integrated commit `018e19a` passed core CI. Separate API 35/36 QA is ongoing (system ANRs); real phones and production signing remain unverified.
+### EN
+- Initial audit hardening baseline (SKW-001–006, SKW-101–114): full PCM frame accumulation, bounded legacy journal migration (1,000 records / 2 MiB), persistent manual PIN lock, OpenCellID response (64 KiB) and cache bounds, SHA-256 pinned Gradle Wrapper 8.9, split release/publish jobs, and strict APK/AAB signature verification (`apksigner` + `jarsigner -strict`).

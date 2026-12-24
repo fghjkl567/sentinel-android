@@ -1,6 +1,6 @@
 # Building and publishing a signed release
 
-Before reading signing credentials, the workflow checks the tag, version and latest push CI for the exact `master` tip. The required jobs are `build`, `vault-instrumented`, `audio-api23` and `release-validation`. Local checks cannot satisfy this gate.
+Before reading signing credentials, the workflow checks the tag, version and latest push CI for the exact default-branch (`main`) tip. The required jobs are `build`, `vault-instrumented`, `audio-api23` and `release-validation`. Local checks cannot satisfy this gate.
 
 ## One-time signing setup
 
@@ -34,14 +34,14 @@ The workflow decodes the keystore into the ephemeral runner's temporary director
 
 ## Publish
 
-Only after RC acceptance, physical-device and same-signature upgrade checks, verified production signing and explicit owner approval, create a version tag on the approved commit. The workflow is triggered by matching `v*` tags, but the release ref gate requires a stable `vMAJOR.MINOR.PATCH` tag matching versionName, the exact current master tip and a successful latest master Android CI push run with all four required jobs. It checks these before signing secrets are read. This does not replace protected branches/tags or an approval-protected signing environment. Do not push a test tag to exercise CI. Example for an authorized future release:
+Only after RC acceptance, physical-device and same-signature upgrade checks, verified production signing and explicit owner approval, create a version tag on the approved commit. The workflow is triggered by matching `v*` tags, but the release ref gate requires a stable `vMAJOR.MINOR.PATCH` tag matching versionName, the exact current default-branch (`main`) tip and a successful latest Android CI push run with all four required jobs. It checks these before signing secrets are read. This does not replace protected branches/tags or an approval-protected signing environment. Do not push a test tag to exercise CI. Example for an authorized future release:
 
 ```bash
-git tag v0.1.0
+git tag -a v0.1.0 -m "Sentinel Android v0.1.0"
 git push origin v0.1.0
 ```
 
-The read-only `release` job calls `tools/build_signed_release.sh` via Gradle Wrapper 8.9, with build cache and parallel execution, no `clean` or configuration cache. It runs `testReleaseUnitTest`, `lintRelease`, `assembleRelease` and `bundleRelease`, verifies the APK/AAB and creates `SHA256SUMS.txt`. The key is removed before artifact upload. Only the separate tag-only `publish` job has `contents: write`; it downloads the verified files, rechecks the manifest, and publishes APK, AAB and SHA256SUMS.txt.
+The read-only `release` job calls `tools/build_signed_release.sh` via Gradle Wrapper 8.9, with build cache and parallel execution, no `clean` or configuration cache. It runs `testReleaseUnitTest`, `lintRelease`, `assembleRelease` and `bundleRelease`, verifies the APK/AAB, creates `SHA256SUMS.txt`, and stages curated release notes from `docs/releases/<tag>.md`. The key is removed before artifact upload. Only the separate tag-only `publish` job has `contents: write`; it downloads the verified files, rechecks the manifest, and publishes the release with `app-release.apk`, `app-release.aab` and `SHA256SUMS.txt`.
 
 ## Key custody
 

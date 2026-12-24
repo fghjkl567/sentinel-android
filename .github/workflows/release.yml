@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Verify release tag and successful master CI
+      - name: Verify release tag and successful default-branch CI
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/verify_release_ref.py
@@ -82,6 +82,17 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: bash tools/build_signed_release.sh
 
+      - name: Prepare curated release notes
+        shell: bash
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          if [[ -f "$notes" ]]; then
+            cp "$notes" release-assets/RELEASE_NOTES.md
+          else
+            printf '# Sentinel Android %s\n\nVerified signed APK, AAB and SHA256SUMS.txt.\n' "$GITHUB_REF_NAME" > release-assets/RELEASE_NOTES.md
+          fi
+          test -s release-assets/RELEASE_NOTES.md
+
       - name: Remove temporary signing key
         if: always()
         run: |
@@ -119,12 +130,15 @@ jobs:
           test -s app-release.apk
           test -s app-release.aab
           test -s SHA256SUMS.txt
+          test -s RELEASE_NOTES.md
           sha256sum --check --strict SHA256SUMS.txt
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          generate_release_notes: true
+          name: Sentinel Android ${{ github.ref_name }}
+          body_path: release-assets/RELEASE_NOTES.md
+          generate_release_notes: false
           fail_on_unmatched_files: true
           files: |
             release-assets/app-release.apk

@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 REQUIRED_JOBS = {"build", "vault-instrumented", "audio-api23", "release-validation"}
+ALLOWED_DEFAULT_BRANCHES = {"main", "master"}
 SHA = re.compile(r"[0-9a-f]{40}")
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 
@@ -44,22 +45,27 @@ def check_tag(env, cwd):
     return head
 
 
-def check_master_ci(head, get_json):
-    master = get_json("git/ref/heads/master")
-    require(master.get("ref") == "refs/heads/master" and
-            master.get("object", {}).get("type") == "commit" and
-            master.get("object", {}).get("sha") == head,
-            "Release tag must point to the current master RC tip")
-    query = urlencode({"branch": "master", "event": "push", "head_sha": head, "per_page": 100})
+def check_default_branch_ci(head, get_json, branch=None):
+    if branch is None:
+        repo_meta = get_json("")
+        branch = repo_meta.get("default_branch", "")
+    require(branch in ALLOWED_DEFAULT_BRANCHES,
+            "Unsupported default branch for signed release: " + repr(branch))
+    tip = get_json(f"git/ref/heads/{branch}")
+    require(tip.get("ref") == f"refs/heads/{branch}" and
+            tip.get("object", {}).get("type") == "commit" and
+            tip.get("object", {}).get("sha") == head,
+            f"Release tag must point to the current {branch} RC tip")
+    query = urlencode({"branch": branch, "event": "push", "head_sha": head, "per_page": 100})
     data = get_json("actions/workflows/android-ci.yml/runs?" + query)
     runs = [r for r in data["workflow_runs"]
-            if r.get("head_sha") == head and r.get("head_branch") == "master"
+            if r.get("head_sha") == head and r.get("head_branch") == branch
             and r.get("event") == "push" and r.get("path") == ".github/workflows/android-ci.yml"]
-    require(runs, "No matching master Android CI push run")
+    require(runs, f"No matching {branch} Android CI push run")
     require(data["total_count"] <= 100, "Too many runs to establish latest result")
     latest = max(runs, key=lambda r: (r["run_number"], r["run_attempt"]))
     require(latest.get("status") == "completed" and latest.get("conclusion") == "success",
-            "Latest matching master Android CI has not succeeded")
+            f"Latest matching {branch} Android CI has not succeeded")
     run_id = latest["id"]
     require(type(run_id) is int and run_id > 0, "Invalid CI run ID")
     jobs = get_json(f"actions/runs/{run_id}/jobs?filter=latest&per_page=100")
@@ -68,8 +74,12 @@ def check_master_ci(head, get_json):
         found = [j for j in jobs["jobs"] if j.get("name") == name]
         require(len(found) == 1 and found[0].get("status") == "completed"
                 and found[0].get("conclusion") == "success",
-                "Required master CI job missing or unsuccessful: " + name)
+                f"Required {branch} CI job missing or unsuccessful: " + name)
     return run_id
+
+
+def check_master_ci(head, get_json):
+    return check_default_branch_ci(head, get_json, branch="master")
 
 
 def main():
@@ -79,17 +89,18 @@ def main():
     require(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo), "Invalid repository")
     token = env.get("GH_TOKEN", "")
     require(token, "Missing read-only GitHub token")
-    api = "https://api.github.com/repos/" + repo + "/"
+    api = "https://api.github.com/repos/" + repo
 
     def get_json(path):
-        req = Request(api + path, headers={"Authorization": "Bearer " + token,
+        url = api + ("/" + path if path else "")
+        req = Request(url, headers={"Authorization": "Bearer " + token,
                       "Accept": "application/vnd.github+json",
                       "X-GitHub-Api-Version": "2022-11-28"})
         with urlopen(req, timeout=30) as response:
             return json.load(response)
 
-    run_id = check_master_ci(head, get_json)
-    print(f"Release ref verified: {head}; successful master CI #{run_id}")
+    run_id = check_default_branch_ci(head, get_json)
+    print(f"Release ref verified: {head}; successful default-branch CI #{run_id}")
 
 
 if __name__ == "__main__":

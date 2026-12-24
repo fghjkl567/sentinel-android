@@ -1,6 +1,6 @@
 # Сборка и публикация подписанного релиза
 
-До чтения ключа workflow проверяет тег, версию и последний push CI для точного HEAD `master`. Обязательны успешные `build`, `vault-instrumented`, `audio-api23` и `release-validation`. Локальные проверки не заменяют этот этап.
+До чтения ключа workflow проверяет тег, версию и последний push CI для точного HEAD ветки по умолчанию (`main`). Обязательны успешные `build`, `vault-instrumented`, `audio-api23` и `release-validation`. Локальные проверки не заменяют этот этап.
 
 ## Настройка подписи
 
@@ -31,14 +31,14 @@ Workflow декодирует keystore во временную директор�
 
 ## Публикация
 
-Только после приёмки RC, проверки реальных устройств и обновления без потери данных, подтверждения production-ключа и явного разрешения владельца. Workflow запускается тегами `v*`, но до чтения секретов проверяет стабильный тег `vMAJOR.MINOR.PATCH`, соответствие versionName и точному текущему HEAD master, а также успешный последний Android CI push со всеми четырьмя обязательными job. Это не заменяет защищённые ветки/теги и согласование доступа к ключу. Не создавайте тестовые теги для CI. Пример для будущего разрешённого релиза:
+Только после приёмки RC, проверки реальных устройств и обновления без потери данных, подтверждения production-ключа и явного разрешения владельца. Workflow запускается тегами `v*`, но до чтения секретов проверяет стабильный тег `vMAJOR.MINOR.PATCH`, соответствие versionName и точному текущему HEAD ветки по умолчанию (`main`), а также успешный последний Android CI push со всеми четырьмя обязательными job. Это не заменяет защищённые ветки/теги и согласование доступа к ключу. Не создавайте тестовые теги для CI. Пример для будущего разрешённого релиза:
 
 ```bash
-git tag v0.1.0
+git tag -a v0.1.0 -m "Sentinel Android v0.1.0"
 git push origin v0.1.0
 ```
 
-Job `release` с `contents: read` вызывает `tools/build_signed_release.sh` через Gradle Wrapper 8.9 с build cache и parallel, без `clean` и configuration cache. Выполняются `testReleaseUnitTest`, `lintRelease`, `assembleRelease` и `bundleRelease`, строгая проверка APK/AAB и создание SHA256SUMS.txt. Keystore удаляется до выгрузки артефакта. Только отдельный tag-only job `publish` получает `contents: write`, скачивает проверенные файлы, повторно сверяет контрольные суммы и публикует APK/AAB/SHA256SUMS.txt.
+Job `release` с `contents: read` вызывает `tools/build_signed_release.sh` через Gradle Wrapper 8.9 с build cache и parallel, без `clean` и configuration cache. Выполняются `testReleaseUnitTest`, `lintRelease`, `assembleRelease` и `bundleRelease`, строгая проверка APK/AAB, создание `SHA256SUMS.txt` и подготовка текста релиза из `docs/releases/<tag>.md`. Keystore удаляется до выгрузки артефакта. Только отдельный tag-only job `publish` получает `contents: write`, скачивает проверенные файлы, повторно сверяет контрольные суммы и публикует релиз с `app-release.apk`, `app-release.aab` и `SHA256SUMS.txt`.
 
 ## Хранение ключа
 
