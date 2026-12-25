@@ -64,7 +64,6 @@ internal data class DashboardTileItem(
 internal fun DashboardScreen(
     headingFocus: FocusRequester,
     moduleConfig: ModuleConfig,
-    pinEnabled: Boolean,
     detailedView: Boolean,
     onlineTilesEnabled: Boolean = !BuildConfig.OFFLINE_ONLY,
     monitorRunning: Boolean = false,
@@ -80,6 +79,7 @@ internal fun DashboardScreen(
     profileStatusHint: String? = null,
     onApplyProfile: (AppEnvironmentProfile) -> Unit = {},
     onToggleAutoProfile: (Boolean) -> Unit = {},
+    onSelectAutoDefenseLevel: (AutoTriggerDefenseLevel) -> Unit = {},
     onCalibrateAutoProfileNow: () -> Unit = {},
     onOpenProfileSettings: () -> Unit = onOpenSettings,
     onOpenPrivacyDashboard: () -> Unit = {},
@@ -151,8 +151,7 @@ internal fun DashboardScreen(
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                     ) {
                         Text(
-                            if (pinEnabled) UiText.get(context, "Темы · PIN", "Themes · PIN")
-                            else UiText.get(context, "Темы и модули", "Themes & modules"),
+                            UiText.get(context, "Темы и модули", "Themes & modules"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -166,6 +165,9 @@ internal fun DashboardScreen(
                 val currentProfile = allProfiles.firstOrNull { it.id == activeProfileId }
                 var profileMenuOpen by remember { mutableStateOf(false) }
                 val activeProfileLabel = when {
+                    autoProfileConfig.enabled && autoProfileConfig.autoAdaptTriggers &&
+                        autoProfileConfig.defenseLevel == AutoTriggerDefenseLevel.MAX_SHIELD && currentProfile != null ->
+                        UiText.get(context, "Авто·Щит · ${currentProfile.nameRu}", "Auto·Shield · ${currentProfile.nameEn}")
                     autoProfileConfig.enabled && currentProfile != null ->
                         UiText.get(context, "Авто · ${currentProfile.nameRu}", "Auto · ${currentProfile.nameEn}")
                     autoProfileConfig.enabled ->
@@ -210,6 +212,25 @@ internal fun DashboardScreen(
                                 onClick = {
                                     profileMenuOpen = false
                                     onToggleAutoProfile(!autoProfileConfig.enabled)
+                                }
+                            )
+                            val maxShieldOn = autoProfileConfig.enabled &&
+                                autoProfileConfig.autoAdaptTriggers &&
+                                autoProfileConfig.defenseLevel == AutoTriggerDefenseLevel.MAX_SHIELD
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (maxShieldOn) {
+                                            UiText.get(context, "✓ Авто · Максимальный щит (триггеры)", "✓ Auto · Max Shield (triggers)")
+                                        } else {
+                                            UiText.get(context, "Авто · Максимальный щит (все триггеры)", "Auto · Max Shield (all triggers)")
+                                        },
+                                        color = if (maxShieldOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    profileMenuOpen = false
+                                    onSelectAutoDefenseLevel(AutoTriggerDefenseLevel.MAX_SHIELD)
                                 }
                             )
                             for (p in allProfiles) {
@@ -257,7 +278,7 @@ internal fun DashboardScreen(
                         text = profileStatusHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
-                        maxLines = 2,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

@@ -17,6 +17,10 @@ internal class AppProfileStore(context: Context) {
             it.name == prefs.getString(KEY_AUTO_MODE, AutoProfileApplyMode.AUTO_APPLY.name)
         } ?: AutoProfileApplyMode.AUTO_APPLY,
         autoCalibrateNoiseThreshold = prefs.getBoolean(KEY_AUTO_CALIB_NOISE, true),
+        autoAdaptTriggers = prefs.getBoolean(KEY_AUTO_ADAPT_TRIGGERS, true),
+        defenseLevel = AutoTriggerDefenseLevel.entries.firstOrNull {
+            it.name == prefs.getString(KEY_AUTO_DEFENSE_LEVEL, AutoTriggerDefenseLevel.BALANCED_MASKING.name)
+        } ?: AutoTriggerDefenseLevel.BALANCED_MASKING,
         adaptCellularAndTravelRules = prefs.getBoolean(KEY_AUTO_ADAPT_CELL, true),
         keepDiscreetUntouched = prefs.getBoolean(KEY_AUTO_KEEP_DISCREET, true),
         respectNightQuietHours = prefs.getBoolean(KEY_AUTO_NIGHT, true),
@@ -31,6 +35,8 @@ internal class AppProfileStore(context: Context) {
             .putBoolean(KEY_AUTO_ENABLED, config.enabled)
             .putString(KEY_AUTO_MODE, config.applyMode.name)
             .putBoolean(KEY_AUTO_CALIB_NOISE, config.autoCalibrateNoiseThreshold)
+            .putBoolean(KEY_AUTO_ADAPT_TRIGGERS, config.autoAdaptTriggers)
+            .putString(KEY_AUTO_DEFENSE_LEVEL, config.defenseLevel.name)
             .putBoolean(KEY_AUTO_ADAPT_CELL, config.adaptCellularAndTravelRules)
             .putBoolean(KEY_AUTO_KEEP_DISCREET, config.keepDiscreetUntouched)
             .putBoolean(KEY_AUTO_NIGHT, config.respectNightQuietHours)
@@ -69,6 +75,8 @@ internal class AppProfileStore(context: Context) {
             .remove(KEY_AUTO_ENABLED)
             .remove(KEY_AUTO_MODE)
             .remove(KEY_AUTO_CALIB_NOISE)
+            .remove(KEY_AUTO_ADAPT_TRIGGERS)
+            .remove(KEY_AUTO_DEFENSE_LEVEL)
             .remove(KEY_AUTO_ADAPT_CELL)
             .remove(KEY_AUTO_KEEP_DISCREET)
             .remove(KEY_AUTO_NIGHT)
@@ -85,6 +93,8 @@ internal class AppProfileStore(context: Context) {
         private const val KEY_AUTO_ENABLED = "auto_profile_enabled"
         private const val KEY_AUTO_MODE = "auto_profile_mode"
         private const val KEY_AUTO_CALIB_NOISE = "auto_profile_calib_noise"
+        private const val KEY_AUTO_ADAPT_TRIGGERS = "auto_profile_adapt_triggers"
+        private const val KEY_AUTO_DEFENSE_LEVEL = "auto_profile_defense_level"
         private const val KEY_AUTO_ADAPT_CELL = "auto_profile_adapt_cell"
         private const val KEY_AUTO_KEEP_DISCREET = "auto_profile_keep_discreet"
         private const val KEY_AUTO_NIGHT = "auto_profile_night"

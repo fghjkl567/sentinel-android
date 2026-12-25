@@ -25,7 +25,7 @@ enum class NearbyDeviceCategory {
         IP_CAMERA_RECORDER -> if (isRussian) "IP-камера / Регистратор" else "IP camera / Recorder"
         BLE_TRACKER -> if (isRussian) "BLE-трекер" else "BLE tracker"
         AUDIO_HEADSET_MIC -> if (isRussian) "Гарнитура / Аудио" else "Headset / Audio"
-        IOT_ACCESS_POINT -> if (isRussian) "Точка доступа / IoT" else "Access point / IoT"
+        IOT_ACCESS_POINT -> if (isRussian) "Wi-Fi роутер / Точка доступа" else "Wi-Fi router / Access point"
         UNKNOWN -> if (isRussian) "Неизвестное устройство" else "Unknown device"
     }
 }
@@ -89,6 +89,30 @@ object NearbyDeviceExposureAnalyzer {
     private const val COMPANY_XIAOMI = 0x038F
     private const val COMPANY_HUAWEI = 0x027D
 
+    private val ROUTER_HEX_SUFFIX_REGEX = Regex(
+        "^(xiaomi|redmi|huawei|honor|zte|alcatel|lenovo|asus|tp-link|tplink|keenetic|mercusys|tenda|netgear|d-link|dlink|linksys|mikrotik)[_-][0-9a-f]{3,8}([_-].*)?$"
+    )
+    private val ROUTER_MODEL_REGEX = Regex(
+        "(^|[\\s_-])(ax\\d{3,4}|ac\\d{3,4}|be\\d{3,4}|dir-\\d+|rt-[a-z0-9]+|tl-[a-z0-9]+|archer|deco|keenetic|mikrotik|tp-link|tplink|mercusys|tenda|netgear|linksys|d-link|dlink|zyxel|fritz!?box|unifi|ubiquiti|totolink|netis|upvel|sagemcom|sercomm|eltex|iskratel|mirouter|mi[_-]router|router|repeater|extender|mesh)($|[\\s_-])"
+    )
+    private val ROUTER_BAND_OR_ISP_REGEX = Regex(
+        "([_-](5g|5ghz|2g|2\\.4g|2\\.4ghz|ext|guest|plus|pro_5g)$|\\b(5ghz|2\\.4ghz|rostelecom|beeline|mgts|dom\\.?ru|starlink|er-telecom)\\b)"
+    )
+
+    internal fun isLikelyWifiRouter(nameLower: String, capsUpper: String): Boolean {
+        if (capsUpper.contains("WPS")) return true
+        if (ROUTER_HEX_SUFFIX_REGEX.matches(nameLower)) return true
+        if (ROUTER_MODEL_REGEX.containsMatchIn(nameLower)) return true
+        if (ROUTER_BAND_OR_ISP_REGEX.containsMatchIn(nameLower)) return true
+        if (nameLower.startsWith("huawei-") || nameLower.startsWith("huawei_") ||
+            nameLower.startsWith("honor_router") || nameLower.startsWith("honor-router") ||
+            nameLower.startsWith("xiaomi_") || nameLower.startsWith("xiaomi-") ||
+            nameLower.startsWith("redmi_ax") || nameLower.startsWith("mts_") ||
+            nameLower.startsWith("mts-")
+        ) return true
+        return false
+    }
+
     fun analyze(
         observations: List<NearbySignalObservation>,
         liveUltrasonicDetected: Boolean = false,
@@ -140,6 +164,11 @@ object NearbyDeviceExposureAnalyzer {
             name.contains("earbuds") || name.contains("jbl") || name.contains("sony wh")
         ) {
             return NearbyDeviceCategory.AUDIO_HEADSET_MIC
+        }
+        if (obs.transport == NearbySignalTransport.WIFI_AP_OR_HOTSPOT &&
+            isLikelyWifiRouter(name, obs.wifiCapabilities.uppercase())
+        ) {
+            return NearbyDeviceCategory.IOT_ACCESS_POINT
         }
         if (obs.manufacturerCompanyId in setOf(COMPANY_APPLE, COMPANY_SAMSUNG, COMPANY_GOOGLE, COMPANY_XIAOMI, COMPANY_HUAWEI) ||
             uuids.any { it.contains("fe2c") } ||

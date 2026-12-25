@@ -2072,14 +2072,24 @@ private fun SentinelApp(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                        fun applyEnvironmentProfile(prof: AppEnvironmentProfile, customBanner: String? = null) {
+                        fun applyEnvironmentProfile(
+                            prof: AppEnvironmentProfile,
+                            triggerPlan: AutoTriggerPlan? = null,
+                            customBanner: String? = null
+                        ) {
                             val isRu = UiText.isRussian(context)
-                            val nextMon = prof.applyToMonitor(monitorConfig)
+                            val baseMon = prof.applyToMonitor(monitorConfig)
+                            val nextMon = triggerPlan?.applyToMonitor(baseMon) ?: baseMon
                             monitorConfig = nextMon
                             monitorConfigStore.saveMonitor(nextMon)
-                            val nextTrig = triggerConfig.copy(thresholdDbfs = prof.peakTriggerThresholdDbfs)
+                            val baseTrig = triggerConfig.copy(thresholdDbfs = prof.peakTriggerThresholdDbfs)
+                            val nextTrig = triggerPlan?.applyToTrigger(baseTrig) ?: baseTrig
                             triggerConfig = nextTrig
                             monitorConfigStore.saveTrigger(nextTrig)
+                            if (triggerPlan != null) {
+                                val physStore = PhysicalSecurityConfigStore(context)
+                                physStore.saveUsb(triggerPlan.applyToUsb(physStore.loadUsb()))
+                            }
                             val nextOff = prof.applyToOfflineStorage(offlineStorageConfig)
                             offlineStorageConfig = nextOff
                             offlineStorageStore.save(nextOff)
@@ -2125,29 +2135,41 @@ private fun SentinelApp(
                             val ambientDbfs = acousticState?.dbfs ?: monitorServiceState.lastDbfs
                             val cellChanges = cellularState?.timeline?.size ?: 0
                             val hour24 = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                            val liveUs = (acousticState?.beaconScan is BeaconScanResult.Detected) ||
+                                (acousticState?.spectrumHistory?.lastOrNull()?.ultrasonicDetected == true)
+                            val cellAnomaly = cellularState?.findings?.any {
+                                it.severity != CellularRiskAnalyzer.Severity.INFO
+                            } == true
+                            val nearbyMics = nearbyDeviceReport?.micBearingCount ?: 0
                             return EnvironmentContextSnapshot(
                                 onWifi = onWifi,
                                 openOrUnsecuredWifi = openWifi,
                                 onCellularData = onCell,
                                 ambientDbfs = ambientDbfs,
                                 recentCellChanges = cellChanges,
-                                hourOfDay24 = hour24
+                                hourOfDay24 = hour24,
+                                liveUltrasonicDetected = liveUs,
+                                cellAnomalyActive = cellAnomaly,
+                                nearbyMicDevicesCount = nearbyMics
                             )
                         }
 
-                        fun runAutoProfileCalibration(forceApply: Boolean) {
+                        fun runAutoProfileCalibration(
+                            forceApply: Boolean,
+                            overrideConfig: AutoProfileConfig = autoProfileConfig
+                        ) {
                             val isRu = UiText.isRussian(context)
                             val nowMs = System.currentTimeMillis()
                             val rec = AutoAdaptiveProfileEngine.evaluate(
                                 context = sampleEnvironmentContext(),
-                                config = autoProfileConfig,
+                                config = overrideConfig,
                                 currentDiscreet = discreetConfig,
                                 nowEpochMs = nowMs
                             )
                             val reason = if (isRu) rec.reasonRu else rec.reasonEn
                             if (!forceApply && rec.cooldownActive) return
-                            if (forceApply || autoProfileConfig.applyMode == AutoProfileApplyMode.AUTO_APPLY) {
-                                val updatedAuto = autoProfileConfig.copy(
+                            if (forceApply || overrideConfig.applyMode == AutoProfileApplyMode.AUTO_APPLY) {
+                                val updatedAuto = overrideConfig.copy(
                                     lastAutoSwitchEpochMs = nowMs,
                                     lastDetectedProfileId = rec.baseProfile.id
                                 )
@@ -2155,6 +2177,7 @@ private fun SentinelApp(
                                 appProfileStore.saveAutoConfig(updatedAuto)
                                 applyEnvironmentProfile(
                                     prof = rec.calibratedProfile,
+                                    triggerPlan = if (overrideConfig.autoAdaptTriggers) rec.triggerPlan else null,
                                     customBanner = UiText.get(isRu, "Авто-профиль → $reason", "Auto profile → $reason")
                                 )
                             } else {
@@ -2171,10 +2194,19 @@ private fun SentinelApp(
                             deferredModulesReady,
                             autoProfileConfig.enabled,
                             autoProfileConfig.applyMode,
-                            cellularState?.timeline?.size
+                            autoProfileConfig.autoAdaptTriggers,
+                            autoProfileConfig.defenseLevel,
+                            cellularState?.timeline?.size,
+                            cellularState?.findings?.size,
+                            wirelessState?.snapshot?.wifiNetworks?.size,
+                            acousticState?.beaconScan is BeaconScanResult.Detected
                         ) {
                             if (unlocked && deferredModulesReady && autoProfileConfig.enabled) {
                                 runAutoProfileCalibration(forceApply = false)
+                                while (true) {
+                                    kotlinx.coroutines.delay(60_000L)
+                                    runAutoProfileCalibration(forceApply = false)
+                                }
                             }
                         }
 
@@ -2379,7 +2411,6 @@ private fun SentinelApp(
                                 DashboardScreen(
                                     headingFocus = headingFocus,
                                     moduleConfig = moduleConfig,
-                                    pinEnabled = lockStore.isEnabled,
                                     detailedView = detailedView,
                                     onlineTilesEnabled = monitorConfig.effectiveOnlineTiles(BuildConfig.OFFLINE_ONLY),
                                     monitorRunning = monitorServiceState.isRunning,
@@ -2399,7 +2430,7 @@ private fun SentinelApp(
                                         autoProfileConfig = next
                                         appProfileStore.saveAutoConfig(next)
                                         if (enabled) {
-                                            runAutoProfileCalibration(forceApply = true)
+                                            runAutoProfileCalibration(forceApply = true, overrideConfig = next)
                                         } else {
                                             profileApplyStatus = UiText.get(
                                                 context,
@@ -2407,6 +2438,17 @@ private fun SentinelApp(
                                                 "Auto profile disabled (manual mode)."
                                             )
                                         }
+                                    },
+                                    onSelectAutoDefenseLevel = { level ->
+                                        val next = autoProfileConfig.copy(
+                                            enabled = true,
+                                            applyMode = AutoProfileApplyMode.AUTO_APPLY,
+                                            autoAdaptTriggers = true,
+                                            defenseLevel = level
+                                        )
+                                        autoProfileConfig = next
+                                        appProfileStore.saveAutoConfig(next)
+                                        runAutoProfileCalibration(forceApply = true, overrideConfig = next)
                                     },
                                     onCalibrateAutoProfileNow = {
                                         runAutoProfileCalibration(forceApply = true)
@@ -3142,11 +3184,16 @@ private fun SentinelApp(
                                                     applyEnvironmentProfile(prof)
                                                 },
                                                 onUpdateAutoProfileConfig = { next ->
-                                                    val wasEnabled = autoProfileConfig.enabled
+                                                    val prev = autoProfileConfig
                                                     autoProfileConfig = next
                                                     appProfileStore.saveAutoConfig(next)
-                                                    if (!wasEnabled && next.enabled) {
-                                                        runAutoProfileCalibration(forceApply = true)
+                                                    if (next.enabled && (
+                                                            !prev.enabled ||
+                                                                prev.defenseLevel != next.defenseLevel ||
+                                                                prev.autoAdaptTriggers != next.autoAdaptTriggers
+                                                            )
+                                                    ) {
+                                                        runAutoProfileCalibration(forceApply = true, overrideConfig = next)
                                                     }
                                                 },
                                                 onCalibrateAutoProfileNow = {

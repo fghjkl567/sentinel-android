@@ -53,4 +53,58 @@ class NearbyDeviceExposureAnalyzerTest {
         assertTrue(report.assessments.any { it.category == NearbyDeviceCategory.BLE_TRACKER && it.trackerIndicator })
         assertTrue(report.assessments.any { it.category == NearbyDeviceCategory.IP_CAMERA_RECORDER && it.weakWirelessSecurity })
     }
+
+    @Test
+    fun classifiesWifiRoutersAsAccessPointsNotSmartphones() {
+        val observations = listOf(
+            NearbySignalObservation(
+                id = "wifi_xiaomi_router_wps",
+                transport = NearbySignalTransport.WIFI_AP_OR_HOTSPOT,
+                displayName = "Xiaomi_1A2B",
+                rssiDbm = -60,
+                wifiCapabilities = "[WPA-PSK-TKIP+CCMP-128][WPA2-PSK-TKIP+CCMP-128][ESS][WPS]"
+            ),
+            NearbySignalObservation(
+                id = "wifi_xiaomi_router_5g",
+                transport = NearbySignalTransport.WIFI_AP_OR_HOTSPOT,
+                displayName = "Xiaomi_A4F2_5G",
+                rssiDbm = -65,
+                wifiCapabilities = "[WPA2-PSK-CCMP][ESS]"
+            ),
+            NearbySignalObservation(
+                id = "wifi_huawei_router",
+                transport = NearbySignalTransport.WIFI_AP_OR_HOTSPOT,
+                displayName = "HUAWEI-B315-9A2F",
+                rssiDbm = -68,
+                wifiCapabilities = "[WPA2-PSK-CCMP][ESS]"
+            ),
+            NearbySignalObservation(
+                id = "wifi_redmi_ax_router",
+                transport = NearbySignalTransport.WIFI_AP_OR_HOTSPOT,
+                displayName = "Redmi_AX6000",
+                rssiDbm = -61,
+                wifiCapabilities = "[WPA2-PSK-CCMP][ESS]"
+            ),
+            NearbySignalObservation(
+                id = "wifi_real_phone_hotspot",
+                transport = NearbySignalTransport.WIFI_AP_OR_HOTSPOT,
+                displayName = "Xiaomi 14",
+                rssiDbm = -54,
+                wifiCapabilities = "[WPA2-PSK-CCMP][ESS]"
+            )
+        )
+
+        val report = NearbyDeviceExposureAnalyzer.analyze(
+            observations = observations,
+            liveUltrasonicDetected = true,
+            room2gAnomalyActive = true
+        )
+
+        assertEquals(1, report.phoneCount)
+        assertEquals(1, report.micBearingCount)
+        val routers = report.assessments.filter { it.category == NearbyDeviceCategory.IOT_ACCESS_POINT }
+        assertEquals(4, routers.size)
+        assertTrue(routers.all { !it.hasLikelyMicrophone && !it.ultrasonicSurface })
+        assertTrue(routers.any { it.observation.displayName == "Xiaomi_1A2B" && it.weakWirelessSecurity })
+    }
 }

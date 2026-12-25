@@ -1409,8 +1409,8 @@ internal fun AppProfilesCard(
                     Text(
                         UiText.get(
                             context,
-                            "Локально анализирует Wi-Fi (защищённый/открытый/улица), текущий шумовой фон (dBFS), смену БС и ночные часы — сам подбирает профиль и калибрует порог звука.",
-                            "Locally evaluates Wi-Fi (secured/open/mobile), live ambient dBFS floor, cell handovers and night hours to pick the best profile and calibrate trigger thresholds."
+                            "Локально анализирует Wi-Fi (защищённый/открытый/улица), текущий шумовой фон (dBFS), смену БС, ВЧ/УЗ-пики и ночные часы — сам подбирает профиль, калибрует порог звука и подстраивает все триггеры (УЗ, пик, лай, USB и ЧС БС).",
+                            "Locally evaluates Wi-Fi (secured/open/mobile), live ambient dBFS floor, cell handovers, HF/US peaks and night hours — picking the profile, calibrating thresholds, and auto-tuning all triggers (US, peak, bark, USB & BS blacklist)."
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1437,6 +1437,19 @@ internal fun AppProfilesCard(
                             checked = autoProfileConfig.autoCalibrateNoiseThreshold,
                             onCheckedChange = { onUpdateAutoProfileConfig(autoProfileConfig.copy(autoCalibrateNoiseThreshold = it)) }
                         )
+                        RowSwitch(
+                            label = UiText.get(context, "Автоподстройка всех триггеров (УЗ, пик, лай, USB/БС)", "Auto-adapt all triggers (US, peak, bark, USB/BS)"),
+                            checked = autoProfileConfig.autoAdaptTriggers,
+                            onCheckedChange = { onUpdateAutoProfileConfig(autoProfileConfig.copy(autoAdaptTriggers = it)) }
+                        )
+                        if (autoProfileConfig.autoAdaptTriggers) {
+                            SentinelDropdownButton(
+                                label = UiText.get(context, "Уровень автозащиты триггеров", "Auto trigger defense level"),
+                                options = AutoTriggerDefenseLevel.entries.map { it to it.label(isRussian) },
+                                selected = autoProfileConfig.defenseLevel,
+                                onSelect = { onUpdateAutoProfileConfig(autoProfileConfig.copy(defenseLevel = it)) }
+                            )
+                        }
                         RowSwitch(
                             label = UiText.get(context, "Не менять маскировку/ярлык (Discreet) автоматически", "Keep Discreet Mode / launcher icon untouched"),
                             checked = autoProfileConfig.keepDiscreetUntouched,
