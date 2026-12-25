@@ -108,9 +108,9 @@ object JournalEventInspector {
                     "Android reported that a camera sensor became busy or available (via CameraManager.AvailabilityCallback). If you did not open the camera, check Android Privacy Dashboard."
                 },
                 recommendation = if (isRussian) {
-                    "Откройте «Сеть → Гигиена и права» → «Privacy Dashboard Android», чтобы увидеть, какое приложение обращалось к камере."
+                    "Откройте «Настройки → Модули, датчики и гигиена» → «Privacy Dashboard Android», чтобы увидеть, какое приложение обращалось к камере."
                 } else {
-                    "Open Network → Device hygiene & permissions → Android Privacy Dashboard to see which app accessed the camera."
+                    "Open Settings → Modules, sensors & device hygiene → Android Privacy Dashboard to see which app accessed the camera."
                 },
                 targetSection = "hygiene"
             )

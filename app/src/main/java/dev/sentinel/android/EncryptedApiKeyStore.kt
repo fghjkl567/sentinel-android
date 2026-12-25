@@ -211,9 +211,9 @@ internal object ApiKeyBackupCrypto {
                 }
                 ciphertext = ByteArray(cipherLen).also(input::readFully)
 
-                val s = salt!!
-                val n = nonce!!
-                val c = ciphertext!!
+                val s = salt
+                val n = nonce
+                val c = ciphertext
                 derivedKey = Pbkdf2HmacSha256.derive(passphrase, s, iterations, KEY_BYTES)
                 aad = buildAad(iterations, s)
                 val cipher = Cipher.getInstance(TRANSFORMATION)

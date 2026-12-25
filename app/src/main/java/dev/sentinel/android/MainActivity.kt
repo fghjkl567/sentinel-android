@@ -1385,15 +1385,26 @@ private fun SentinelApp(
                 val sectionOffsets = remember { mutableStateMapOf<String, Int>() }
 
                 fun navigateTo(tab: SentinelTab, section: String? = null) {
-                    if (tab == SentinelTab.SETTINGS && section != null) {
-                        SettingsCategory.forCardId(section)?.let { cat ->
-                            selectedSettingsCategory = cat
+                    var categoryChanged = false
+                    if (tab == SentinelTab.SETTINGS) {
+                        if (section != null) {
+                            val targetCat = SettingsCategory.forCardId(section)
+                            if (targetCat != null && targetCat != selectedSettingsCategory) {
+                                selectedSettingsCategory = targetCat
+                                categoryChanged = true
+                            }
+                        } else if (selectedSettingsCategory != null) {
+                            selectedSettingsCategory = null
+                            categoryChanged = true
                         }
                     }
-                    if (activeTab != tab) {
+                    if (activeTab != tab || categoryChanged) {
                         sectionOffsets.clear()
                         activeTab = tab
                         pendingSection = section
+                        if (section == null) {
+                            scope.launch { scrollState.scrollTo(0) }
+                        }
                     } else if (section != null) {
                         sectionOffsets[section]?.let { target ->
                             scope.launch { scrollState.animateScrollTo(target) }
@@ -2834,8 +2845,9 @@ private fun SentinelApp(
                                     },
                                     onJumpToEventSection = { target ->
                                         when (target) {
-                                            "acoustic", "trigger" -> navigateTo(SentinelTab.AUDIO, target)
-                                            "cellular", "network", "map", "radio" -> navigateTo(SentinelTab.NETWORK, target)
+                                            "acoustic", "trigger", "masking", "room_check" -> navigateTo(SentinelTab.AUDIO, target)
+                                            "cellular", "network", "map", "radio", "wireless", "nearby_devices" -> navigateTo(SentinelTab.NETWORK, target)
+                                            "hygiene", "modules", "api_keys", "cell_blacklist", "offline_storage", "app_audit", "privacy" -> navigateTo(SentinelTab.SETTINGS, target)
                                             else -> navigateTo(SentinelTab.SETTINGS, "privacy")
                                         }
                                     },
