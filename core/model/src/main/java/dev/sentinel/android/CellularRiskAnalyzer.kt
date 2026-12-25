@@ -45,7 +45,10 @@ object CellularRiskAnalyzer {
         isRussian: Boolean = true,
         regionProfile: CountryRadioProfile? = null,
         openCellIdNotFound: Boolean = false,
-        hybridUnknownSuspicious: Boolean = false
+        hybridUnknownSuspicious: Boolean = false,
+        blacklistedServingCell: Boolean = false,
+        blacklistedNeighborCount: Int = 0,
+        unverifiedNeighborCount: Int = 0
     ): List<Finding> {
         val findings = mutableListOf<Finding>()
         val servingCells = current.filter { it.registered }
@@ -320,6 +323,57 @@ object CellularRiskAnalyzer {
                     "The base station was not found in the local Room dump or international lookup sources. This is a suspicious tower factor to cross-check with signal and movement (newly deployed carrier towers can also be absent)."
                 ),
                 severity = Severity.MODERATE
+            )
+        }
+
+        if (blacklistedServingCell) {
+            findings += Finding(
+                code = "BLACKLISTED_SERVING_CELL",
+                title = text(
+                    isRussian,
+                    "Обслуживающая БС находится в чёрном списке (ЧС)",
+                    "Serving cell is in the Blacklist"
+                ),
+                explanation = text(
+                    isRussian,
+                    "Текущая обслуживающая базовая станция ранее была добавлена в локальный чёрный список по правилам аномалий или вручную. Android не позволяет приложению разорвать радиоканал модема — при необходимости включите Авиарежим или переместитесь; если это легитимная вышка оператора, отметьте её как «Доверенная».",
+                    "Your current serving tower is in the local Blacklist (added by anomaly rules or manually). Android does not allow an app to drop modem RF attachment — switch to Airplane mode or move if needed, or mark it Trusted if it is a legitimate carrier mast."
+                ),
+                severity = Severity.MODERATE
+            )
+        }
+
+        if (blacklistedNeighborCount > 0) {
+            findings += Finding(
+                code = "BLACKLISTED_NEIGHBOR_CELLS",
+                title = text(
+                    isRussian,
+                    "Среди соседних сот есть БС из чёрного списка ($blacklistedNeighborCount)",
+                    "Blacklisted tower(s) detected among neighbors ($blacklistedNeighborCount)"
+                ),
+                explanation = text(
+                    isRussian,
+                    "В окружении обнаружено $blacklistedNeighborCount соседних базовых станций из вашего ЧС. Проверьте список сот и карту БС.",
+                    "$blacklistedNeighborCount neighbor base station(s) match your local Blacklist. Review the cell list and tower map."
+                ),
+                severity = Severity.MODERATE
+            )
+        }
+
+        if (unverifiedNeighborCount > 0) {
+            findings += Finding(
+                code = "UNVERIFIED_NEIGHBOR_CELLS",
+                title = text(
+                    isRussian,
+                    "Соседние БС не найдены в базах провайдеров ($unverifiedNeighborCount)",
+                    "Neighbor towers not found in provider databases ($unverifiedNeighborCount)"
+                ),
+                explanation = text(
+                    isRussian,
+                    "Автоматическая проверка не нашла $unverifiedNeighborCount соседних сот в выбранных базах (Room / BeaconDB / OpenCellID / Unwired Labs). Это контекстный фактор риска; новые вышки оператора также могут отсутствовать.",
+                    "Automatic verification did not find $unverifiedNeighborCount neighbor tower(s) in the enabled databases (Room / BeaconDB / OpenCellID / Unwired Labs). Treat as a contextual risk factor; new carrier towers can also be absent."
+                ),
+                severity = Severity.LOW
             )
         }
 

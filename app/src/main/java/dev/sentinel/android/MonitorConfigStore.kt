@@ -61,7 +61,7 @@ internal class MonitorConfigStore(context: Context) {
             enabled = prefs.getBoolean(KEY_US_ENABLED, true),
             notifyOnTrigger = prefs.getBoolean(KEY_US_NOTIFY, true),
             cooldownSeconds = usCdSec,
-            reaction = loadReaction("us", SurveillanceReactionAction.OPEN_AIRPLANE_MODE),
+            reaction = loadReaction("us", SurveillanceReactionAction.NOTIFY_ONLY),
             cooldownTiming = FlexibleTimingSpec.deserialize(prefs.getString(KEY_US_COOLDOWN_TIMING, null), usCdSec)
         )
         val peakCdSec = prefs.getInt(KEY_PEAK_COOLDOWN, 10).coerceIn(0, 3_600)

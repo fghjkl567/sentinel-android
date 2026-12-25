@@ -115,4 +115,46 @@ class EncryptedCellCacheStoreTest {
         assertEquals(1, firstCalls)
         assertEquals(1, secondCalls)
     }
+
+    @Test
+    fun encryptedCellBlacklistStoreRoundTripsAndFailsClosedOnDestructionMarker() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val keys = SoftwareKeys()
+        val blStore = EncryptedCellBlacklistStore(context, keys)
+        val policyStore = CellVerificationPolicyStore(context, offlineOnly = false)
+
+        // Default policy has autoVerifyEachCell = true and all providers enabled
+        val defaultPolicy = policyStore.loadAutoVerify()
+        assertTrue(defaultPolicy.autoVerifyEachCell)
+        assertTrue(defaultPolicy.useBeaconDb)
+        assertTrue(defaultPolicy.useOpenCellId)
+        assertTrue(defaultPolicy.useUnwiredLabs)
+
+        val customPolicy = defaultPolicy.copy(maxCellsPerRefresh = null, useBeaconDb = false)
+        policyStore.saveAutoVerify(customPolicy)
+        val reloadedPolicy = policyStore.loadAutoVerify()
+        assertNull(reloadedPolicy.maxCellsPerRefresh)
+        assertFalse(reloadedPolicy.useBeaconDb)
+        assertTrue(reloadedPolicy.useOpenCellId)
+
+        val key = dev.sentinel.android.cell.CellTowerKey("GSM", "262", "01", 100L, 4242L)
+        val reg = dev.sentinel.android.cell.CellBlacklistRegistry()
+        reg.addOrUpdate(
+            key = key,
+            reasonCodes = setOf(dev.sentinel.android.cell.CellBlacklistEvaluator.RULE_DOWNGRADE_2G),
+            reasonSummary = "2G downgrade",
+            nowMs = 1_000L,
+            manual = false
+        )
+        assertTrue(blStore.save(reg))
+
+        val loaded = blStore.load()
+        assertTrue(loaded.isBlacklisted(key))
+        assertEquals("2G downgrade", loaded.getEntry(key)?.reasonSummary)
+
+        // Fail-closed under destruction marker
+        VaultDestructionMarker(context).writeIfAbsent()
+        assertFalse(blStore.save(reg))
+        assertEquals(0, blStore.load().size)
+    }
 }

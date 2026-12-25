@@ -123,6 +123,9 @@ class MainActivity : ComponentActivity() {
         val limitsStore = StorageLimitsStore(app)
         val apiKeyStore = EncryptedApiKeyStore(app)
         val encryptedCellCache = EncryptedCellCacheStore(app)
+        val cellPolicyStore = CellVerificationPolicyStore(app)
+        val encryptedBlacklistStore = EncryptedCellBlacklistStore(app)
+        val moduleCfgStore = ModuleConfigStore(app)
         val hybridRepo = HybridCellRepository(
             cellTowerDao = cellDb.cellTowerDao(),
             beaconDbApi = CellRemoteClientFactory.createBeaconDbApi(),
@@ -160,7 +163,15 @@ class MainActivity : ComponentActivity() {
                     limitsProvider = { limitsStore.load() },
                     persistApiKeys = true,
                     loadSavedApiKeys = { apiKeyStore.load() },
-                    saveApiKeys = { updated -> apiKeyStore.save(updated) }
+                    saveApiKeys = { updated -> apiKeyStore.save(updated) },
+                    offlineOnly = BuildConfig.OFFLINE_ONLY,
+                    openCellIdModuleEnabled = { moduleCfgStore.load().isEffectivelyEnabled(SentinelModule.OPEN_CELL_ID) },
+                    loadAutoVerifyPolicy = { cellPolicyStore.loadAutoVerify() },
+                    saveAutoVerifyPolicy = { cfg -> cellPolicyStore.saveAutoVerify(cfg) },
+                    loadBlacklistRules = { cellPolicyStore.loadBlacklistRules() },
+                    saveBlacklistRules = { rules -> cellPolicyStore.saveBlacklistRules(rules) },
+                    loadBlacklistRegistry = { encryptedBlacklistStore.load() },
+                    saveBlacklistRegistry = { reg -> encryptedBlacklistStore.save(reg) }
                 )
             }
         }
@@ -249,17 +260,26 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 cellDb.cellTowerDao().listRecent(limit)
                             }
+                            val blRegistry = EncryptedCellBlacklistStore(app).load()
+                            val blPolicy = CellVerificationPolicyStore(app).loadBlacklistRules()
                             entities.map { entity ->
                                 val is2g = entity.radioType.equals("GSM", ignoreCase = true)
+                                val isBlacklisted = blPolicy.blacklistEnabled && blRegistry.blacklistedEntries.any {
+                                    it.key.mcc.toIntOrNull() == entity.mcc &&
+                                        it.key.mnc.toIntOrNull() == entity.mnc &&
+                                        it.key.areaCode == entity.lac.toLong() &&
+                                        it.key.cellId == entity.cid
+                                }
+                                val blSuffix = if (isBlacklisted) " [ЧС]" else ""
                                 MapPin(
                                     id = "room_${entity.mcc}_${entity.mnc}_${entity.lac}_${entity.cid}",
                                     latitude = entity.latitude,
                                     longitude = entity.longitude,
                                     accuracyMeters = entity.accuracyMeters,
                                     kind = MapPinKind.CELL_OBSERVATION,
-                                    label = "${entity.radioType} ${entity.mcc}/${entity.mnc} CID=${entity.cid} (${entity.source})",
+                                    label = "${entity.radioType} ${entity.mcc}/${entity.mnc} CID=${entity.cid} (${entity.source})$blSuffix",
                                     timestampMs = entity.updatedAtMs,
-                                    towerRisk = if (is2g) MapTowerRisk.SUSPICIOUS_DANGEROUS else MapTowerRisk.SAFE_VERIFIED
+                                    towerRisk = if (is2g || isBlacklisted) MapTowerRisk.SUSPICIOUS_DANGEROUS else MapTowerRisk.SAFE_VERIFIED
                                 )
                             }
                         }
@@ -2382,6 +2402,48 @@ private fun SentinelApp(
                                                     onEvent = EventSink(::recordEvent)
                                                 )
                                             },
+                                            onVerifyAllCellsNow = {
+                                                cellular.verifyAllObservedCellsNow(
+                                                    unlocked = unlocked,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onAddCellToBlacklist = { key ->
+                                                cellular.addCellToBlacklist(
+                                                    key = key,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onRemoveCellFromBlacklist = { key ->
+                                                cellular.removeCellFromBlacklist(
+                                                    key = key,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onTrustCell = { key ->
+                                                cellular.trustCell(
+                                                    key = key,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onUntrustCell = { key ->
+                                                cellular.untrustCell(
+                                                    key = key,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onClearBlacklist = {
+                                                cellular.clearBlacklist(
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onOpenCellPolicySettings = { navigateTo(SentinelTab.SETTINGS, "cell_blacklist") },
                                             onImportCellDump = {
                                                 cellDumpImporter.launch(arrayOf("text/*", "application/octet-stream"))
                                             },
@@ -2743,6 +2805,25 @@ private fun SentinelApp(
                                                     }
                                                 )
                                             }
+                                            "cell_blacklist" -> if (moduleConfig.cellularEnabled && cellularState != null) {
+                                                val cellular = cellularHandle.get()
+                                                CellVerificationAndBlacklistCard(
+                                                    autoVerify = cellularState.autoVerifyConfig,
+                                                    blacklistRules = cellularState.blacklistRules,
+                                                    blacklistedCount = cellularState.blacklistedCells.size,
+                                                    trustedCount = cellularState.trustedCells.size,
+                                                    offlineOnly = BuildConfig.OFFLINE_ONLY,
+                                                    onUpdateAutoVerify = cellular::updateAutoVerifyConfig,
+                                                    onUpdateBlacklistRules = cellular::updateBlacklistRules,
+                                                    onClearBlacklist = {
+                                                        cellular.clearBlacklist(
+                                                            isRussian = UiText.isRussian(context),
+                                                            onEvent = EventSink(::recordEvent)
+                                                        )
+                                                    },
+                                                    onResetCellPolicies = cellular::resetVerificationAndBlacklistPolicies
+                                                )
+                                            }
                                             "modules" -> ModulePanel(
                                         config = moduleConfig,
                                         onModuleToggle = { module, enabled ->
@@ -3070,6 +3151,7 @@ private fun SentinelApp(
                                                     acousticHandle.ifInitialized { it.resetSettings(isRu) }
                                                     maskingHandle.ifInitialized { it.resetDefaults(isRu) }
                                                     mapHandle.ifInitialized { it.resetDefaults(isRu) }
+                                                    cellularHandle.ifInitialized { it.resetVerificationAndBlacklistPolicies() }
                                                 }
                                             )
                                         }

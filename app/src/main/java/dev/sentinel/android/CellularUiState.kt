@@ -1,7 +1,12 @@
 package dev.sentinel.android
 
+import dev.sentinel.android.cell.BlacklistedCellEntry
+import dev.sentinel.android.cell.CellAutoVerifyConfig
 import dev.sentinel.android.cell.CellBaselineAssessment
+import dev.sentinel.android.cell.CellBlacklistRulesConfig
 import dev.sentinel.android.cell.CellTimelineEntry
+import dev.sentinel.android.cell.CellTowerCheckStatus
+import dev.sentinel.android.cell.CellTowerKey
 import dev.sentinel.android.cell.CellVerificationResult
 
 internal data class CellularUiState(
@@ -24,5 +29,12 @@ internal data class CellularUiState(
     val unwiredLabsToken: String = "",
     val cachedTowerCount: Int = 0,
     val importStatus: String? = null,
-    val isImportingDump: Boolean = false
+    val isImportingDump: Boolean = false,
+    val autoVerifyConfig: CellAutoVerifyConfig = CellAutoVerifyConfig.Defaults,
+    val blacklistRules: CellBlacklistRulesConfig = CellBlacklistRulesConfig.Defaults,
+    val cellCheckStatuses: Map<CellTowerKey, CellTowerCheckStatus> = emptyMap(),
+    val isBatchVerifyingCells: Boolean = false,
+    val batchVerifySummary: String? = null,
+    val blacklistedCells: List<BlacklistedCellEntry> = emptyList(),
+    val trustedCells: Set<CellTowerKey> = emptySet()
 )

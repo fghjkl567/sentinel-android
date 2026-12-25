@@ -1,6 +1,6 @@
 # Sentinel Duress Mode — проектирование безопасности
 
-Статус: проектное предложение для Android MVP; функция пока не реализована.
+Статус: реализовано в Android (`DuressAndGuestPinStore`, `DuressDestructionCoordinator`, `VaultDestructionMarker`, `LockScreens`). Включается пользователем явно после подтверждения последствий.
 
 ## Цель
 

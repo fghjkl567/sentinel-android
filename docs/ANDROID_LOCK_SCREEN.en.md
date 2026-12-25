@@ -1,6 +1,6 @@
 # Sentinel Android — App Lock and Duress PIN
 
-Status: Android implementation specification; UI and credential handling are not yet implemented.
+Status: implemented in Android (`AppLockStore`, `DuressAndGuestPinStore`, `DuressDestructionCoordinator`, `LockScreens`). Optional PIN lock, optional Duress PIN (with fail-closed cryptographic erasure and offline startup recovery), and optional Guest PIN are available in Settings → Privacy.
 
 ## User flow
 

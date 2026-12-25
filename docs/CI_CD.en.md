@@ -7,7 +7,12 @@
 Read-only review on 2026-12-18. Describes workflows at the listed SHAs, not an approved configuration across all branches. This document is the current CI/CD entry point; historical results in RELEASE_ACCEPTANCE keep their date and SHA. The documentation workstream does not change pipelines or initiate publication.
 
 
-## Current operational configuration — 2026-12-18
+## Current configuration (`main`)
+
+- Primary workflow `.github/workflows/android-ci.yml`: `build` runs `:app:fastCheck` (`:core:model:test` + `:app:testDebugUnitTest`, JaCoCo >= 80%/80% on critical vault classes, Android Lint) and builds debug + instrumentation APKs; `vault-instrumented` runs smoke and the real `AndroidKeyStoreIntegrationTest` + `deviceTest` suite on API 29 (after unit tests migrated to JVM); `audio-api23` runs smoke and `AudioDiagnosticsTest` on API 23; `release-validation` builds and verifies release APK/AAB signatures using an ephemeral key.
+- Release workflow `.github/workflows/release.yml` and `tools/verify_release_ref.py`: validate `vMAJOR.MINOR.PATCH` against the default branch (`main`, retaining `master` compatibility) and latest successful push CI before reading signing secrets, then sign and publish `app-release.apk`, `app-release.aab`, `SHA256SUMS.txt`, and curated notes from `docs/releases/<tag>.md`.
+
+## Historical operational snapshot — 2026-12-18
 
 This section supersedes earlier rollout descriptions below for current configuration; historical evidence is preserved.
 
@@ -77,7 +82,7 @@ Integration variant e52b110:
 
 ```mermaid
 flowchart TD
-    A["Approved stable version tag on current master tip"] --> B["verify_release_ref.py: exact tag / latest master push CI"]
+    A["Approved stable version tag on current main tip"] --> B["verify_release_ref.py: exact tag / latest main push CI"]
     B --> C["Wrapper integrity + release policy tests"]
     C --> D["Read-only signing job: release unit / lint / APK / AAB"]
     D --> E["Verify signing alias + SHA256SUMS"]
@@ -86,7 +91,7 @@ flowchart TD
     G --> H["GitHub Release"]
 ```
 
-- verify_release_ref.py runs before signing secrets: stable vMAJOR.MINOR.PATCH tag push only, matching app versionName, checkout/tag/event commit; HEAD equals current master tip. Read-only GitHub token checks latest matching master push Android CI for exact SHA. All four jobs build, vault-instrumented, audio-api23, release-validation must be completed/success, not SKIPPED; PR runs, old PASS and incomplete job lists are rejected.
+- verify_release_ref.py runs before signing secrets: stable vMAJOR.MINOR.PATCH tag push only, matching app versionName, checkout/tag/event commit; HEAD equals current default-branch tip (`main`, keeping `master` compatibility). Read-only GitHub token checks latest matching push Android CI for exact SHA. All four jobs build, vault-instrumented, audio-api23, release-validation must be completed/success, not SKIPPED; PR runs, old PASS and incomplete job lists are rejected.
 - tools/build_signed_release.sh shared by release-validation with disposable PKCS12 and production signing. Release unit/lint rerun on release variant; no clean. Wrapper/JAR and distribution checksum, parser/ref regression tests required. --no-configuration-cache prevents retaining signing configuration.
 - tools/verify_release.sh requires exactly one APK and one AAB; APK verified by apksigner, signer SHA-256 matched to selected alias; AAB verified by jarsigner -verify -strict with keystore/alias. SHA256SUMS.txt generated. Temporary production keystore removed always; disposable CI key removed by trap. No physical disk erasure claim.
 - Release job contents:read/actions:read only; publish job contents:write, downloads sentinel-release-{checkout SHA}, verifies SHA256SUMS and publishes APK/AAB/checksums. Intermediate release artifact retention 30 days. Publish does not rebuild or receive signing secrets.

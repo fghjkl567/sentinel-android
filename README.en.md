@@ -44,7 +44,7 @@ Curious about an unfamiliar hum or what your microphone captures? Watch live RMS
 
 As you move, your phone switches cells. Inspect a local serving/neighbor cell snapshot, Android cache age, RAT-aware change indicators, **Familiar vs New cell** classification with multi-observation confidence, and air-interface cipher status. An unusual indicator is a prompt to check context, not forensic proof of an IMSI-catcher.
 
-**Today:** offline local cellular diagnostics, an offline 3GPP channel decoder (`ARFCN`/`UARFCN`/`EARFCN`/`NR-ARFCN`), a ~240 MCC global catalog, hybrid offline-first tower verification (**Room OpenCelliD/MLS dump → BeaconDB → Unwired Labs** with SAF CSV import and manual clear), plus an independently toggleable external OpenCellID lookup.
+**Today:** local cellular diagnostics, an offline 3GPP channel decoder (`ARFCN`/`UARFCN`/`EARFCN`/`NR-ARFCN`), a ~240 MCC global catalog, `0.26` mobile-network ciphering assessment (`A5/0–A5/4` + 3-layer reference), automatic per-base-station verification across **Room → BeaconDB → OpenCellID → Unwired Labs** with per-provider switches, and a **configurable Cell Blacklist** + Trusted allowlist (network providers are completely stripped in `-Psentinel.offline=true` builds).
 
 </td><td><img src="docs/assets/readme/cellular.svg" alt="Phone and illustrative cell towers" width="100%"></td></tr>
 <tr><td><img src="docs/assets/readme/privacy.svg" alt="App permissions, PIN protection and encrypted local journal" width="100%"></td><td>
@@ -53,7 +53,7 @@ As you move, your phone switches cells. Inspect a local serving/neighbor cell sn
 
 Review Sentinel's own declared permissions, Device Hygiene & audio-route audit, Private Meeting radio-perimeter checklist, and passive BLE tracker & Wi-Fi security audit. Concise diagnostic events stay in an encrypted local AES-256-GCM journal.
 
-**Today:** configurable auto-lock, Emergency Lock, optional PIN + Android Keystore journal migration, SAF redacted report export, Android 13+ `EXTRA_IS_SENSITIVE` clipboard copy, and user-adjustable optional storage & retention limits.
+**Today:** configurable auto-lock, Emergency Lock, optional PIN + Android Keystore journal migration, optional **Duress Mode** (cryptographic erasure + offline startup recovery) and **Guest Mode**, encrypted on-device storage for API keys and the Cell Blacklist (`AES-256-GCM`), SAF redacted report export, Android 13+ `EXTRA_IS_SENSITIVE` clipboard copy, and user-adjustable optional storage & retention limits.
 
 </td></tr>
 </table>
@@ -69,8 +69,8 @@ All available diagnostic modules are enabled by default (**12/12** in standard b
 | **Device profile** | Local | Enabled | Card hidden; background inspection is not started |
 | **Acoustic (microphone)** | Local, in memory | Enabled | Immediately stops `AudioRecord` / Mic Hold and clears spectrum state |
 | **Audio masking** | Local, speaker | Enabled | Immediately stops `AudioTrack` / SAF tracks and releases audio focus |
-| **Cellular & Room cache** | Local + opt-in hybrid | Enabled | Cancels cell reads, clears observations and disables OpenCellID |
-| **OpenCellID lookup** | Network, explicit | Enabled (hidden in `offline`) | Cancels lookup, clears API key and cache; local cells stay intact |
+| **Cellular, Room & Blacklist** | Local + per-BS verification | Enabled | Cancels cell reads/checks, clears observations and disables OpenCellID |
+| **OpenCellID lookup** | Network (auto / manual) | Enabled (hidden in `offline`) | Cancels lookup, clears session cache; local cells stay intact |
 | **Device hygiene & audio** | Local, 0 extra perms | Enabled | Card hidden and clears audit snapshot |
 | **Radio perimeter** | Local, 0 extra perms | Enabled | Card hidden and clears private-meeting checklist |
 | **BLE & Wi-Fi audit** | Local, passive | Enabled | Card hidden and clears passive wireless snapshot |
@@ -81,7 +81,7 @@ All available diagnostic modules are enabled by default (**12/12** in standard b
 ```mermaid
 flowchart LR
     Host["MainActivity · FLAG_SECURE · LockSession"]
-    Host --> Mod["ModuleConfigStore · 10/10 (9/9 offline)"]
+    Host --> Mod["ModuleConfigStore · 12/12 (11/11 offline)"]
     Mod -. lazy .-> P["Profile"]
     Mod -. lazy .-> A["Acoustic · FFT · Mic Hold · Room Check"]
     Mod -. lazy .-> M["Audio Masking · Noise + SAF tracks"]

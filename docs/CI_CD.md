@@ -7,7 +7,12 @@
 Read-only аудит 2026-12-18. Описаны фактические workflows на перечисленных SHA, а не утверждённая конфигурация всех веток. Этот документ — актуальная точка входа для CI/CD; исторические результаты в RELEASE_ACCEPTANCE сохраняют дату и SHA. Документационный поток не меняет pipelines и не запускает публикацию.
 
 
-## Действующая конфигурация — 2026-12-18
+## Актуальная конфигурация (`main`)
+
+- Основной workflow `.github/workflows/android-ci.yml`: `build` запускает `:app:fastCheck` (JVM-тесты `:core:model:test` + `:app:testDebugUnitTest`, JaCoCo >= 80%/80% на критических классах хранилища, Android Lint) и собирает debug + instrumentation APK; `vault-instrumented` проверяет smoke и реальный набор `AndroidKeyStoreIntegrationTest` + `deviceTest` на API 29 (после переноса unit-тестов на JVM); `audio-api23` проверяет smoke и `AudioDiagnosticsTest` на API 23; `release-validation` собирает и проверяет подпись release APK/AAB на временном ключе.
+- Релизный workflow `.github/workflows/release.yml` и `tools/verify_release_ref.py`: проверяют тег `vMAJOR.MINOR.PATCH` на вершине ветки по умолчанию (`main`, с совместимостью для `master`), успешный push CI, затем подписывают и публикуют `app-release.apk`, `app-release.aab`, `SHA256SUMS.txt` и курируемые заметки `docs/releases/<tag>.md`.
+
+## Исторический срез конфигурации — 2026-12-18
 
 Этот раздел приоритетен над предыдущим описанием rollout для текущей конфигурации; исторические доказательства сохранены.
 
@@ -77,7 +82,7 @@ Dev/internal/rollout-main содержат tag-triggered release.yml с пров
 
 ```mermaid
 flowchart TD
-    A["Approved stable version tag on current master tip"] --> B["verify_release_ref.py: exact tag / latest master push CI"]
+    A["Approved stable version tag on current main tip"] --> B["verify_release_ref.py: exact tag / latest main push CI"]
     B --> C["Wrapper integrity + release policy tests"]
     C --> D["Read-only signing job: release unit / lint / APK / AAB"]
     D --> E["Verify signing alias + SHA256SUMS"]
@@ -86,7 +91,7 @@ flowchart TD
     G --> H["GitHub Release"]
 ```
 
-- verify_release_ref.py выполняется до signing secrets: только push стабильного vMAJOR.MINOR.PATCH, совпадение app versionName, checkout/tag/event commit; HEAD равен текущей вершине master. Через read-only GitHub token проверяется последний matching master push Android CI для точного SHA. Все четыре job build, vault-instrumented, audio-api23, release-validation должны быть completed/success, не SKIPPED; PR run, старый PASS или неполный список jobs не принимается.
+- verify_release_ref.py выполняется до signing secrets: только push стабильного vMAJOR.MINOR.PATCH, совпадение app versionName, checkout/tag/event commit; HEAD равен текущей вершине ветки по умолчанию (`main`, совместимо с `master`). Через read-only GitHub token проверяется последний matching push Android CI для точного SHA. Все четыре job build, vault-instrumented, audio-api23, release-validation должны быть completed/success, не SKIPPED; PR run, старый PASS или неполный список jobs не принимается.
 - tools/build_signed_release.sh общий для release-validation с одноразовым PKCS12 и production signing. Release unit/lint выполняются повторно на release variant; clean отсутствует. Wrapper/JAR и distribution checksum, parser/ref regression tests обязательны. --no-configuration-cache исключает сохранение signing configuration.
 - tools/verify_release.sh требует ровно один APK и один AAB; APK проверяется apksigner и SHA-256 сертификата сопоставляется с выбранным alias, AAB — jarsigner -verify -strict с keystore/alias. Создаётся SHA256SUMS.txt. Временный production keystore удаляется always; в CI disposable key удаляется trap. Не обещать физическое стирание диска.
 - Release job только contents:read/actions:read; publish job contents:write, скачивает sentinel-release-{checkout SHA}, проверяет SHA256SUMS и публикует APK/AAB/checksums. 30 дней хранения промежуточного release artifact. Publish не пересобирает приложение и не получает signing secrets.

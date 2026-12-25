@@ -1,6 +1,6 @@
 # Sentinel Duress Mode — security design
 
-Status: design proposal for the Android MVP; not implemented yet.
+Status: implemented in Android (`DuressAndGuestPinStore`, `DuressDestructionCoordinator`, `VaultDestructionMarker`, `LockScreens`). Opt-in only after explicit consequence acknowledgement.
 
 ## Goal
 

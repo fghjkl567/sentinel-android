@@ -31,8 +31,33 @@ class HybridCellRepository(
         previousRadioType: CellRadioType?,
         unwiredLabsToken: String?,
         allowNetwork: Boolean
+    ): CellVerificationResult = verifyTowerWithProviders(
+        tower = tower,
+        previousRadioType = previousRadioType,
+        unwiredLabsToken = unwiredLabsToken,
+        allowNetwork = allowNetwork,
+        useLocalCache = true,
+        useBeaconDb = true,
+        useUnwiredLabs = true
+    )
+
+    override suspend fun verifyTowerWithProviders(
+        tower: CellTower,
+        previousRadioType: CellRadioType?,
+        unwiredLabsToken: String?,
+        allowNetwork: Boolean,
+        useLocalCache: Boolean,
+        useBeaconDb: Boolean,
+        useUnwiredLabs: Boolean
     ): CellVerificationResult {
-        val resolved = resolveTower(tower, unwiredLabsToken, allowNetwork)
+        val resolved = resolveTower(
+            tower = tower,
+            unwiredLabsToken = unwiredLabsToken,
+            allowNetwork = allowNetwork,
+            useLocalCache = useLocalCache,
+            useBeaconDb = useBeaconDb,
+            useUnwiredLabs = useUnwiredLabs
+        )
         if (tower.radioType == CellRadioType.GSM &&
             previousRadioType != null &&
             previousRadioType.isHigherThan2G()
@@ -68,36 +93,43 @@ class HybridCellRepository(
     private suspend fun resolveTower(
         tower: CellTower,
         unwiredLabsToken: String?,
-        allowNetwork: Boolean
+        allowNetwork: Boolean,
+        useLocalCache: Boolean,
+        useBeaconDb: Boolean,
+        useUnwiredLabs: Boolean
     ): CellVerificationResult {
-        readEncryptedCache(tower)?.let { cached ->
-            if (isValidCoordinates(cached.latitude, cached.longitude)) return cached
-        }
-        cellTowerDao.findTower(tower.mcc, tower.mnc, tower.lac, tower.cid)?.let { cached ->
-            if (isValidCoordinates(cached.latitude, cached.longitude)) {
-                return CellVerificationResult.Verified(
-                    tower = tower,
-                    latitude = cached.latitude,
-                    longitude = cached.longitude,
-                    accuracyMeters = cached.accuracyMeters,
-                    source = CellVerificationSource.LOCAL_ROOM_CACHE
-                )
+        if (useLocalCache) {
+            readEncryptedCache(tower)?.let { cached ->
+                if (isValidCoordinates(cached.latitude, cached.longitude)) return cached
+            }
+            cellTowerDao.findTower(tower.mcc, tower.mnc, tower.lac, tower.cid)?.let { cached ->
+                if (isValidCoordinates(cached.latitude, cached.longitude)) {
+                    return CellVerificationResult.Verified(
+                        tower = tower,
+                        latitude = cached.latitude,
+                        longitude = cached.longitude,
+                        accuracyMeters = cached.accuracyMeters,
+                        source = CellVerificationSource.LOCAL_ROOM_CACHE
+                    )
+                }
             }
         }
 
-        if (!allowNetwork) {
+        if (!allowNetwork || (!useBeaconDb && !useUnwiredLabs)) {
             return CellVerificationResult.UnknownSuspicious(
                 tower = tower,
                 reason = "Not found in local OpenCelliD/MLS cache and network lookup is disabled"
             )
         }
 
-        queryBeaconDb(tower)?.let { verified ->
-            cacheVerifiedTower(verified)
-            return verified
+        if (useBeaconDb) {
+            queryBeaconDb(tower)?.let { verified ->
+                cacheVerifiedTower(verified)
+                return verified
+            }
         }
 
-        val token = unwiredLabsToken?.trim()?.takeIf { it.isNotEmpty() }
+        val token = if (useUnwiredLabs) unwiredLabsToken?.trim()?.takeIf { it.isNotEmpty() } else null
         if (token != null) {
             queryUnwiredLabs(tower, token)?.let { verified ->
                 cacheVerifiedTower(verified)
@@ -107,10 +139,10 @@ class HybridCellRepository(
 
         return CellVerificationResult.UnknownSuspicious(
             tower = tower,
-            reason = if (token == null) {
-                "Not found in local cache or BeaconDB (Unwired Labs token not configured)"
-            } else {
-                "Not found in local cache, BeaconDB, or Unwired Labs"
+            reason = when {
+                !useBeaconDb && token == null -> "Enabled online providers have no configured key/token"
+                token == null -> "Not found in local cache or BeaconDB (Unwired Labs token not configured)"
+                else -> "Not found in local cache, BeaconDB, or Unwired Labs"
             }
         )
     }

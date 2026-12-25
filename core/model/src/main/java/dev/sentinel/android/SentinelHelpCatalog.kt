@@ -24,6 +24,7 @@ object SentinelHelpCatalog {
         "cellular",
         "cellular_cipher",
         "open_cell_id",
+        "cell_blacklist",
         "network",
         "masking",
         "trigger",
@@ -198,26 +199,51 @@ object SentinelHelpCatalog {
 
         "open_cell_id" -> HelpTopic(
             id = topicId,
-            title = t(isRussian, "Внешняя сверка OpenCellID", "OpenCellID external lookup"),
+            title = t(isRussian, "Проверка БС у OpenCellID и провайдеров", "OpenCellID & provider cell lookup"),
             whatItIs = t(
                 isRussian,
-                "Необязательная проверка текущей соты (MCC/MNC/TAC/Cell ID) в международной базе OpenCellID по вашему личному API-ключу.",
-                "An optional lookup of your serving cell IDs (MCC/MNC/TAC/Cell ID) in the international OpenCellID database using your own API key."
+                "Автоматическая и ручная сверка каждой наблюдаемой базовой станции (MCC/MNC/TAC/Cell ID) через включённых провайдеров: локальную базу Room, бесплатный BeaconDB, OpenCellID (по вашему ключу) и резервный Unwired Labs.",
+                "Automatic and manual verification of every observed base station (MCC/MNC/TAC/Cell ID) across enabled providers: local Room cache, free BeaconDB, OpenCellID (using your key), and optional Unwired Labs."
             ),
             whyNeeded = t(
                 isRussian,
-                "Если вышки нет в базе OpenCellID — Sentinel сразу отметит это как фактор сомнительной БС. Если есть — покажет её примерные координаты на карте.",
-                "If a tower is missing from OpenCellID, Sentinel flags it as a suspicious BS factor; if found, its approximate coordinates appear on the map."
+                "Позволяет сразу видеть, подтверждена ли обслуживающая и каждая соседняя вышка в базах, показать её примерные координаты на карте и вовремя отметить отсутствующую станцию как фактор сомнительной БС.",
+                "Immediately checks whether serving and neighbor towers exist in public/local databases, plots approximate coordinates on the map, and flags missing stations as a suspicious BS factor."
             ),
             howToUse = t(
                 isRussian,
-                "Укажите ваш API-ключ в «Настройки → API-ключи» (он хранится зашифрованно в Keystore) и нажмите «Сверить serving cell с OpenCellID».",
-                "Enter your API key in Settings → API keys (stored encrypted in Keystore) and tap Verify serving cell with OpenCellID."
+                "В «Настройки → Проверка БС и Чёрный список (ЧС)» можно включать/отключать автопроверку каждой БС, выбирать отдельных провайдеров и лимит проверяемых сот. API-ключи задаются в «Настройки → API-ключи» (AES-256-GCM / Keystore).",
+                "Configure per-BS auto-verification, individual providers and batch caps in Settings → Cell verification & Blacklist. Enter optional API keys in Settings → API keys (AES-256-GCM / Keystore)."
             ),
             importantNote = t(
                 isRussian,
-                "GPS-координаты телефона не отправляются — уходят только номера базовой станции и ключ. Новые или сельские вышки оператора иногда тоже отсутствуют в краудсорсинге.",
-                "Your phone's GPS is never sent — only tower IDs and the key. Newly deployed or rural carrier towers can occasionally be absent."
+                "GPS-координаты телефона не отправляются — передаются только идентификаторы БС. В офлайн-сборке (sentinel.offline=true) и при отключённых сетевых провайдерах используется только локальный кэш Room.",
+                "Your phone's GPS is never transmitted — only cell tower IDs. In offline builds (sentinel.offline=true) or with network providers disabled, only the local Room cache is used."
+            )
+        )
+
+        "cell_blacklist" -> HelpTopic(
+            id = topicId,
+            title = t(isRussian, "Проверка каждой БС и Чёрный список (ЧС)", "Per-BS verification & Cell Blacklist"),
+            whatItIs = t(
+                isRussian,
+                "Гибкие правила автоматической проверки каждой базовой станции по провайдерам (Room / BeaconDB / OpenCellID / Unwired Labs) и автоматического/ручного добавления подозрительных БС в локальный ЧС.",
+                "Configurable rules for automatically verifying each base station across providers (Room / BeaconDB / OpenCellID / Unwired Labs) and adding suspicious towers to the local Blacklist."
+            ),
+            whyNeeded = t(
+                isRussian,
+                "Чтобы не проверять каждую вышку руками: если одна и та же станция систематически отсутствует в базах, участвует в сбросе 4G/5G → 2G, даёт аномально сильный 2G-сигнал или скачок с обнулением соседей, Sentinel запомнит её в ЧС и предупредит при повторном появлении.",
+                "Automates tower vetting: when a station repeatedly misses databases, triggers a 4G/5G → 2G downgrade, broadcasts unusually strong 2G, or causes a signal spike/neighbor wipeout, Sentinel flags it in the Blacklist and alerts you on repeat sightings."
+            ),
+            howToUse = t(
+                isRussian,
+                "Включайте и настраивайте отдельные правила, порог пропусков (1–5) и порог 2G (dBm) под свой сценарий. Любую вышку на экране «Сеть → Сотовая» можно вручную добавить в ЧС, убрать из ЧС или пометить «Доверенной», чтобы автоправила её не трогали.",
+                "Toggle individual rules, miss threshold (1–5), and strong-2G threshold (dBm) here. On Network → Cellular you can manually blacklist, remove, or mark any carrier mast as Trusted so auto-rules skip it."
+            ),
+            importantNote = t(
+                isRussian,
+                "Обычное Android-приложение не может запретить модему подключаться к базовой станции на уровне радиомодуля. ЧС — это система раннего предупреждения, пометки на карте и журнала.",
+                "A standard Android app cannot block modem RF attachment to a tower. The Blacklist provides early warning alerts, red map highlights, and journal logging."
             )
         )
 

@@ -1,6 +1,6 @@
 # Sentinel Android — блокировка приложения и Duress PIN
 
-Статус: спецификация Android-реализации. Базовый PIN gate существует; Duress PIN и экстренный сценарий пока не реализованы.
+Статус: реализовано в Android (`AppLockStore`, `DuressAndGuestPinStore`, `DuressDestructionCoordinator`, `LockScreens`). Опциональная PIN-блокировка, опциональный Duress PIN (с fail-closed криптографическим стиранием и офлайн-восстановлением при старте) и опциональный Guest PIN доступны в «Настройки → Приватность».
 
 ## Сценарий пользователя
 

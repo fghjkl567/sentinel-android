@@ -45,6 +45,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import dev.sentinel.android.cell.CellAutoVerifyConfig
+import dev.sentinel.android.cell.CellBlacklistEvaluator
+import dev.sentinel.android.cell.CellBlacklistRulesConfig
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -790,6 +793,238 @@ internal fun ProviderKeysCard(
                 ) {
                     Text(UiText.get(context, "Очистить сохранённые ключи", "Clear saved API keys"))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CellVerificationAndBlacklistCard(
+    autoVerify: CellAutoVerifyConfig,
+    blacklistRules: CellBlacklistRulesConfig,
+    blacklistedCount: Int,
+    trustedCount: Int,
+    offlineOnly: Boolean = BuildConfig.OFFLINE_ONLY,
+    onUpdateAutoVerify: (CellAutoVerifyConfig) -> Unit,
+    onUpdateBlacklistRules: (CellBlacklistRulesConfig) -> Unit,
+    onClearBlacklist: () -> Unit = {},
+    onResetCellPolicies: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardHeadingRow(
+                title = UiText.get(context, "Проверка БС и Чёрный список (ЧС)", "Cell verification & Blacklist"),
+                helpTopicId = "cell_blacklist",
+                trailing = {
+                    StatusPill(
+                        text = if (autoVerify.autoVerifyEachCell) UiText.get(context, "Авто", "Auto") else UiText.get(context, "Вручную", "Manual"),
+                        tone = if (autoVerify.autoVerifyEachCell) StatusTone.OK else StatusTone.NEUTRAL
+                    )
+                }
+            )
+            Text(
+                UiText.get(
+                    context,
+                    "Активная цепочка: ${autoVerify.activeProviderSummary(true, offlineOnly)} · в ЧС: $blacklistedCount · доверенных: $trustedCount",
+                    "Active chain: ${autoVerify.activeProviderSummary(false, offlineOnly)} · blacklisted: $blacklistedCount · trusted: $trustedCount"
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Автоматически проверять каждую БС при обновлении (по умолчанию)",
+                    "Automatically verify every base station on refresh (default)"
+                ),
+                checked = autoVerify.autoVerifyEachCell,
+                onCheckedChange = { onUpdateAutoVerify(autoVerify.copy(autoVerifyEachCell = it)) }
+            )
+            if (autoVerify.autoVerifyEachCell) {
+                RowSwitch(
+                    label = UiText.get(
+                        context,
+                        "Проверять также соседние базовые станции",
+                        "Also verify neighbor base stations"
+                    ),
+                    checked = autoVerify.verifyNeighborCells,
+                    onCheckedChange = { onUpdateAutoVerify(autoVerify.copy(verifyNeighborCells = it)) }
+                )
+                RowSwitch(
+                    label = UiText.get(
+                        context,
+                        "Ограничивать число БС за один проход",
+                        "Cap number of towers checked per refresh"
+                    ),
+                    checked = autoVerify.maxCellsPerRefresh != null,
+                    onCheckedChange = { capped ->
+                        onUpdateAutoVerify(
+                            autoVerify.copy(
+                                maxCellsPerRefresh = if (capped) CellAutoVerifyConfig.DEFAULT_MAX_CELLS_PER_REFRESH else null
+                            )
+                        )
+                    }
+                )
+                autoVerify.safeMaxCellsPerRefresh?.let { cap ->
+                    Text(
+                        UiText.get(context, "Лимит за проход: $cap БС", "Batch cap: $cap towers"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Slider(
+                        value = cap.coerceIn(1, 24).toFloat(),
+                        onValueChange = {
+                            onUpdateAutoVerify(autoVerify.copy(maxCellsPerRefresh = it.roundToInt().coerceIn(1, 24)))
+                        },
+                        valueRange = 1f..24f
+                    )
+                }
+            }
+
+            Text(
+                UiText.get(context, "Провайдеры проверки БС", "Cell lookup providers"),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            RowSwitch(
+                label = UiText.get(context, "Локальная база Room / зашифрованный кэш", "Local Room DB / encrypted cache"),
+                checked = autoVerify.useLocalRoomCache,
+                onCheckedChange = { onUpdateAutoVerify(autoVerify.copy(useLocalRoomCache = it)) }
+            )
+            if (!offlineOnly) {
+                RowSwitch(
+                    label = UiText.get(context, "BeaconDB (международный, без API-ключа)", "BeaconDB (international, no API key)"),
+                    checked = autoVerify.useBeaconDb,
+                    onCheckedChange = { onUpdateAutoVerify(autoVerify.copy(useBeaconDb = it)) }
+                )
+                RowSwitch(
+                    label = UiText.get(context, "OpenCellID (при наличии API-ключа)", "OpenCellID (when API key is set)"),
+                    checked = autoVerify.useOpenCellId,
+                    onCheckedChange = { onUpdateAutoVerify(autoVerify.copy(useOpenCellId = it)) }
+                )
+                RowSwitch(
+                    label = UiText.get(context, "Unwired Labs (резерв, при наличии токена)", "Unwired Labs (fallback, when token is set)"),
+                    checked = autoVerify.useUnwiredLabs,
+                    onCheckedChange = { onUpdateAutoVerify(autoVerify.copy(useUnwiredLabs = it)) }
+                )
+            } else {
+                Text(
+                    UiText.get(context, "Офлайн-сборка: сетевые провайдеры отключены на уровне манифеста.", "Offline build: network providers are disabled at manifest level."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Text(
+                UiText.get(context, "Правила чёрного списка БС (ЧС)", "Cell Blacklist rules"),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                CellBlacklistEvaluator.platformBoundaryNotice(isRussian),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            RowSwitch(
+                label = UiText.get(context, "Включить чёрный список БС (ЧС)", "Enable Cell Blacklist"),
+                checked = blacklistRules.blacklistEnabled,
+                onCheckedChange = { onUpdateBlacklistRules(blacklistRules.copy(blacklistEnabled = it)) }
+            )
+            if (blacklistRules.blacklistEnabled) {
+                RowSwitch(
+                    label = UiText.get(context, "Автоматически добавлять подозрительные БС в ЧС", "Automatically add suspicious towers to Blacklist"),
+                    checked = blacklistRules.autoBlacklistEnabled,
+                    onCheckedChange = { onUpdateBlacklistRules(blacklistRules.copy(autoBlacklistEnabled = it)) }
+                )
+                if (blacklistRules.autoBlacklistEnabled) {
+                    RowSwitch(
+                        label = UiText.get(context, "Правило: БС не найдена у провайдеров", "Rule: tower not found in providers"),
+                        checked = blacklistRules.ruleNotFoundInProviders,
+                        onCheckedChange = { onUpdateBlacklistRules(blacklistRules.copy(ruleNotFoundInProviders = it)) }
+                    )
+                    if (blacklistRules.ruleNotFoundInProviders) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Добавлять в ЧС после ${blacklistRules.safeMinMisses} пропусков подряд",
+                                "Blacklist after ${blacklistRules.safeMinMisses} consecutive misses"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Slider(
+                            value = blacklistRules.safeMinMisses.coerceIn(1, 5).toFloat(),
+                            onValueChange = {
+                                onUpdateBlacklistRules(blacklistRules.copy(minMissesBeforeBlacklist = it.roundToInt().coerceIn(1, 5)))
+                            },
+                            valueRange = 1f..5f,
+                            steps = 3
+                        )
+                    }
+                    RowSwitch(
+                        label = UiText.get(context, "Правило: сброс 4G/5G → 2G (сразу в ЧС)", "Rule: 4G/5G → 2G downgrade (immediate)"),
+                        checked = blacklistRules.ruleDowngrade2G,
+                        onCheckedChange = { onUpdateBlacklistRules(blacklistRules.copy(ruleDowngrade2G = it)) }
+                    )
+                    RowSwitch(
+                        label = UiText.get(context, "Правило: аномально сильный 2G-сигнал", "Rule: abnormally strong 2G signal"),
+                        checked = blacklistRules.ruleUnusuallyStrong2G,
+                        onCheckedChange = { onUpdateBlacklistRules(blacklistRules.copy(ruleUnusuallyStrong2G = it)) }
+                    )
+                    if (blacklistRules.ruleUnusuallyStrong2G) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Порог сильного 2G: ≥ ${blacklistRules.safeStrong2GThresholdDbm} dBm",
+                                "Strong 2G threshold: ≥ ${blacklistRules.safeStrong2GThresholdDbm} dBm"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Slider(
+                            value = blacklistRules.safeStrong2GThresholdDbm.coerceIn(-65, -30).toFloat(),
+                            onValueChange = {
+                                onUpdateBlacklistRules(blacklistRules.copy(strong2GThresholdDbm = it.roundToInt().coerceIn(-65, -30)))
+                            },
+                            valueRange = -65f..-30f
+                        )
+                    }
+                    RowSwitch(
+                        label = UiText.get(context, "Правило: скачок сигнала (+22 dB) или обнуление соседей", "Rule: signal spike (+22 dB) or neighbor wipeout"),
+                        checked = blacklistRules.ruleSignalSpikeOrIsolation,
+                        onCheckedChange = { onUpdateBlacklistRules(blacklistRules.copy(ruleSignalSpikeOrIsolation = it)) }
+                    )
+                    RowSwitch(
+                        label = UiText.get(context, "Правило: 2G в регионе с отключённым 2G", "Rule: 2G in 2G-sunset region"),
+                        checked = blacklistRules.ruleUnexpected2GInRegion,
+                        onCheckedChange = { onUpdateBlacklistRules(blacklistRules.copy(ruleUnexpected2GInRegion = it)) }
+                    )
+                }
+                RowSwitch(
+                    label = UiText.get(context, "Уведомлять при появлении БС из ЧС", "Notify when a blacklisted tower appears"),
+                    checked = blacklistRules.notifyOnBlacklistHit,
+                    onCheckedChange = { onUpdateBlacklistRules(blacklistRules.copy(notifyOnBlacklistHit = it)) }
+                )
+            }
+
+            if (blacklistedCount > 0) {
+                OutlinedButton(
+                    onClick = onClearBlacklist,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(UiText.get(context, "Очистить чёрный список БС ($blacklistedCount)", "Clear Cell Blacklist ($blacklistedCount)"))
+                }
+            }
+            OutlinedButton(
+                onClick = onResetCellPolicies,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(UiText.get(context, "Сбросить правила проверки и ЧС", "Reset cell verification & Blacklist rules"))
             }
         }
     }

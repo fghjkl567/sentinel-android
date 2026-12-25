@@ -17,7 +17,7 @@ Android 4.4 (API 19) не входит в текущую матрицу: для 
 Из корня репозитория:
 
 ```bash
-./gradlew --no-daemon --build-cache --parallel :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+./gradlew --no-daemon --build-cache --parallel :app:fastCheck :app:assembleDebug :app:assembleDebugAndroidTest
 ./gradlew --no-daemon -I tools/audit_dependencies.gradle :app:auditResolved checkTinkProto
 ```
 
@@ -35,13 +35,13 @@ Android 4.4 (API 19) не входит в текущую матрицу: для 
 ./gradlew --no-daemon connectedDebugAndroidTest
 ```
 
-CI собирает debug и instrumentation APK в `build` с `--build-cache --parallel`, затем проверяет SHA-256 скачанных артефактов. `vault-instrumented` выполняет smoke и полный набор тестов на API 29 (не менее 45), `audio-api23` — smoke на API 23 для текущего RC. `release-validation` проверяет release APK/AAB с временным ключом. Тайм-аут загрузки или системный ANR эмулятора не равнозначен падению теста приложения; проверяйте логи. Не ослабляйте тесты.
+CI собирает debug и instrumentation APK в `build` с `--build-cache --parallel` и выполняет `:app:fastCheck` (JVM unit-тесты, JaCoCo >= 80%/80% и Android Lint), затем проверяет SHA-256 скачанных артефактов. `vault-instrumented` выполняет smoke и реальный набор `AndroidKeyStoreIntegrationTest` + `deviceTest` на API 29, `audio-api23` — smoke и `AudioDiagnosticsTest` на API 23. `release-validation` проверяет release APK/AAB с временным ключом. Тайм-аут загрузки или системный ANR эмулятора не равнозначен падению теста приложения; проверяйте логи. Не ослабляйте тесты.
 
 ## Продвижение изменений
 
-- `dev/*`, `feature/*`, `fix/*` — разработка в отдельных ветках; `integration/rc-audit-consolidated` (PR #19) → `integration/0.1.0-audit` — проверяемый интеграционный PR #5.
-- `master` — RC: только проверенные коммиты, без автоматической публикации релизов. `main` — default branch; продвижение в неё только после приёмки. Не считать правила процесса настроенной защитой веток.
-- [`qa/rc-device-matrix`](https://github.com/fghjkl567/sentinel-android/tree/qa/rc-device-matrix) — отдельная расширенная матрица, quick API 35/36 и opt-in full из 12 профилей. Не смешивать QA tooling с функциями 0.2. См. DEVICE_LAB.md в QA-ветке. Физические телефоны проверять отдельно на тестовых данных.
+- `main` — основная ветка репозитория (default branch); релизные теги `vMAJOR.MINOR.PATCH` ставятся на проверенный `HEAD` ветки `main`.
+- Текущая политика `tools/verify_release_ref.py` проверяет default branch (`main`, с поддержкой `master` для совместимости) перед чтением production-секретов подписи.
+- Физические устройства проверяются отдельно на тестовых данных (см. [RELEASING.ru.md](RELEASING.ru.md) и [QA_CHECKPOINT.md](QA_CHECKPOINT.md)).
 
 ## Результат сборки
 

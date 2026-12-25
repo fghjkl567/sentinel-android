@@ -22,7 +22,7 @@
 - [x] The device profile refreshes off the main thread without extra permissions or network requests. On failure the card keeps the last successful result and offers a retry.
 - [x] Compose application shell
 - [x] Local-first privacy policy
-- [x] Structured local encrypted event journal; export remains TODO
+- [x] Structured local encrypted event journal (`AES-256-GCM`) with redacted SAF export and `EXTRA_IS_SENSITIVE` clipboard copy
 - [x] Explicit microphone permission flow
 - [x] User-started AudioRecord session with visible measurement state
 - [x] Live RMS signal level in dBFS; samples discarded in memory
@@ -47,7 +47,7 @@
 - [x] App-op/privacy guidance using public Android APIs (`AppPrivacyGuidanceCatalog`)
 - [x] User-triggered read-only cellular snapshot through public Android telephony APIs
 - [x] Explain permission/device limits; no silent scanning or upload
-- [x] Persistent local diagnostic event history; cellular baseline/freshness comparison remains TODO
+- [x] Persistent local diagnostic event history with stale-cache freshness checks (`ageSeconds > 60 s`) and familiar-cell baseline comparison
 - [x] Local environment baseline with confidence, timestamps and user-controlled retention (`CellBaselineTracker`, `CellChangeTimeline`, `StorageLimitsConfig`; zero automatic upload)
 - [x] Broader cellular coverage across radio technologies and OEM variants (`SafeTelephonyCellProvider` / `CellularDiagnostics` for 5G NR, LTE, WCDMA, TD-SCDMA, GSM, CDMA, API 23–35 guards and `Top25DeviceMatrixTest`)
 
@@ -62,7 +62,7 @@
 - [x] Explicit OpenCellID lookup with per-request key, response validation and session cache
 - [x] Hardened OpenCellID lookup with redirect blocking, HTTP 200 error parsing without raw server echoes, configurable cache TTL (15-minute default) cleared on lock and pre-send field preview
 - [x] Add international cell database sources (offline Room cache for OpenCelliD/MLS SAF CSV dumps + BeaconDB → Unwired Labs fallback chain with automatic Room caching)
-- [x] API key is entered per request and not persisted; session cache and local throttling
+- [x] Provider API keys (OpenCellID / Unwired Labs / maps) stored encrypted (`AES-256-GCM` / Android Keystore in `noBackupFilesDir`) and cleared from RAM on lock; per-BS auto-verification and Cell Blacklist rules are configurable in Settings
 - [x] OpenCellID attribution and CC BY-SA 4.0 disclosure
 - [x] Encrypted persistent cache (`EncryptedCellCacheStore`, AES-256-GCM in `noBackupFilesDir` under `KeySlot.CELL_CACHE` with TTL & cap) and pluggable provider adapters (`CellLookupProviderAdapter`: BeaconDB, Unwired Labs, fallback chain)
 - [x] Explain missing fields, platform restrictions, cache age and non-forensic limits

@@ -49,6 +49,7 @@ internal class DuressDestructionCoordinator internal constructor(
     private val pinStore = PinEncryptedVaultStore(app)
     private val apiKeyStore = EncryptedApiKeyStore(app, keys)
     private val cellCacheStore = EncryptedCellCacheStore(app, keys)
+    private val cellBlacklistFile = File(app.noBackupFilesDir, EncryptedCellBlacklistStore.BLACKLIST_FILE)
     private val noBackupDir = app.noBackupFilesDir
     private val legacyPlainFile = File(app.filesDir, "sentinel-events.log")
     private val pinVaultFile = File(noBackupDir, PinEncryptedVaultStore.VAULT_FILE)
@@ -161,11 +162,12 @@ internal class DuressDestructionCoordinator internal constructor(
         val pinCleared = deleteAtomicFile(pinVaultFile)
         val apiCleared = runCatching { apiKeyStore.destroy() }.getOrDefault(false)
         val cacheCleared = runCatching { cellCacheStore.destroy() }.getOrDefault(false)
+        val blacklistCleared = deleteAtomicFile(cellBlacklistFile)
         val intentCleared = deleteAtomicFile(migrationIntentFile)
         val manifestCleared = deleteAtomicFile(migrationManifestFile)
         val plainCleared = !legacyPlainFile.exists() || legacyPlainFile.delete() || !legacyPlainFile.exists()
         val extraOk = runCatching { extraCleanup() }.getOrDefault(false)
-        return legacyCleared && pinMigrationCleared && pinCleared && apiCleared && cacheCleared &&
+        return legacyCleared && pinMigrationCleared && pinCleared && apiCleared && cacheCleared && blacklistCleared &&
             intentCleared && manifestCleared && plainCleared && extraOk
     }
 
@@ -175,7 +177,7 @@ internal class DuressDestructionCoordinator internal constructor(
         ) return true
         if (vaultKeyManager.hasWrappingMetadata()) return true
         if (legacyStore.containsCiphertext() || pinStore.containsCiphertext()) return true
-        if (apiKeyStore.hasStoredCiphertext() || cellCacheStore.hasStoredCiphertext()) return true
+        if (apiKeyStore.hasStoredCiphertext() || cellCacheStore.hasStoredCiphertext() || cellBlacklistFile.hasAtomicFiles()) return true
         if (migrationIntentFile.hasAtomicFiles() || migrationManifestFile.hasAtomicFiles()) return true
         if (legacyPlainFile.exists()) return true
         return false

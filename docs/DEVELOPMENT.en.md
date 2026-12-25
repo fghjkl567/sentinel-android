@@ -14,7 +14,7 @@ The app minimum is Android API 23 (Android 6.0). Android 4.4 (API 19) is not in 
 From the repository root:
 
 ```bash
-./gradlew --no-daemon --build-cache --parallel :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+./gradlew --no-daemon --build-cache --parallel :app:fastCheck :app:assembleDebug :app:assembleDebugAndroidTest
 ./gradlew --no-daemon -I tools/audit_dependencies.gradle :app:auditResolved checkTinkProto
 ```
 
@@ -26,13 +26,13 @@ The build job runs JVM unit tests, builds a debug APK and runs Android Lint. For
 ./gradlew --no-daemon connectedDebugAndroidTest
 ```
 
-CI builds debug and instrumentation APKs once in `build` with `--build-cache --parallel`, verifies downloaded APK SHA-256, runs smoke and the full suite (at least 45 tests) in `vault-instrumented` on API 29, and smoke in `audio-api23` for this RC. `release-validation` uses a disposable key to verify APK/AAB. Emulator boot timeouts or system ANRs are not app test assertion failures; inspect logs without weakening gates.
+CI builds debug and instrumentation APKs once in `build` with `--build-cache --parallel` and runs `:app:fastCheck` (JVM unit tests, JaCoCo >= 80%/80%, Android Lint), verifies downloaded APK SHA-256, runs smoke and the real `AndroidKeyStoreIntegrationTest` + `deviceTest` suite in `vault-instrumented` on API 29, and smoke + `AudioDiagnosticsTest` in `audio-api23`. `release-validation` uses a disposable key to verify APK/AAB. Emulator boot timeouts or system ANRs are not app test assertion failures; inspect logs without weakening gates.
 
 ## Change promotion
 
-- `dev/*`, `feature/*`, `fix/*`: separate development; `integration/rc-audit-consolidated` (PR #19) → `integration/0.1.0-audit`: integration PR #5.
-- `master`: verified RC commits only, no automatic release publication. `main`: default branch, promote only after acceptance. Process rules are not configured GitHub branch protection.
-- [`qa/rc-device-matrix`](https://github.com/fghjkl567/sentinel-android/tree/qa/rc-device-matrix): separate API 35/36 quick matrix and opt-in 12-profile full matrix; see DEVICE_LAB.md in that branch. Keep 0.2 feature changes separate. Physical-phone testing requires dedicated test data.
+- `main` is the repository default branch; release tags `vMAJOR.MINOR.PATCH` target the verified `main` tip.
+- `tools/verify_release_ref.py` validates the repository default branch (`main`, keeping `master` compatibility) before reading production signing secrets.
+- Physical-phone testing requires dedicated test data (see [RELEASING.en.md](RELEASING.en.md) and [QA_CHECKPOINT.md](QA_CHECKPOINT.md)).
 
 ## Build output
 

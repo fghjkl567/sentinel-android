@@ -3,26 +3,35 @@ package dev.sentinel.android
 import androidx.annotation.MainThread
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.sentinel.android.cell.BlacklistEvaluationInput
+import dev.sentinel.android.cell.CellAutoVerifyConfig
 import dev.sentinel.android.cell.CellBaselineTracker
+import dev.sentinel.android.cell.CellBlacklistEvaluator
+import dev.sentinel.android.cell.CellBlacklistRegistry
+import dev.sentinel.android.cell.CellBlacklistRulesConfig
 import dev.sentinel.android.cell.CellChangeTimeline
 import dev.sentinel.android.cell.CellDumpParser
 import dev.sentinel.android.cell.CellRadioType
 import dev.sentinel.android.cell.CellRepository
 import dev.sentinel.android.cell.CellTower
+import dev.sentinel.android.cell.CellTowerCheckState
+import dev.sentinel.android.cell.CellTowerCheckStatus
 import dev.sentinel.android.cell.CellTowerKey
 import dev.sentinel.android.cell.CellVerificationResult
 import dev.sentinel.android.cell.CellVerificationSource
 import dev.sentinel.android.cell.FamiliarCellRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Owns local cellular diagnostics and optional OpenCellID / hybrid lookup state across configuration changes.
- * Locking cancels in-flight operations, clears observations, API keys and cache, and invalidates late results.
+ * Owns local cellular diagnostics, configurable per-BS provider verification (Room / BeaconDB /
+ * OpenCellID / Unwired Labs), and on-device Cell Blacklist / Trusted registry across config changes.
+ * Locking cancels in-flight operations, clears observations, RAM API keys and session cache, and invalidates late results.
  */
 internal class CellularViewModel(
     private val readCells: suspend () -> CellularDiagnostics.Result,
@@ -37,7 +46,16 @@ internal class CellularViewModel(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val persistApiKeys: Boolean = false,
     private val loadSavedApiKeys: () -> StoredApiKeys = { StoredApiKeys() },
-    private val saveApiKeys: (StoredApiKeys) -> Unit = {}
+    private val saveApiKeys: (StoredApiKeys) -> Unit = {},
+    private val offlineOnly: Boolean = BuildConfig.OFFLINE_ONLY,
+    private val openCellIdModuleEnabled: () -> Boolean = { true },
+    private val loadAutoVerifyPolicy: () -> CellAutoVerifyConfig = { CellAutoVerifyConfig.Defaults },
+    private val saveAutoVerifyPolicy: (CellAutoVerifyConfig) -> Unit = {},
+    private val loadBlacklistRules: () -> CellBlacklistRulesConfig = { CellBlacklistRulesConfig.Defaults },
+    private val saveBlacklistRules: (CellBlacklistRulesConfig) -> Unit = {},
+    private val loadBlacklistRegistry: () -> CellBlacklistRegistry = { CellBlacklistRegistry() },
+    private val saveBlacklistRegistry: (CellBlacklistRegistry) -> Unit = {},
+    private val onBlacklistAlert: (String) -> Unit = {}
 ) : ViewModel() {
     private val baselineTracker = CellBaselineTracker(
         initialRecords = loadBaseline(),
@@ -45,7 +63,22 @@ internal class CellularViewModel(
         retentionMs = limitsProvider().baselineRetentionMs
     )
     private val changeTimeline = CellChangeTimeline(maxEntries = limitsProvider().baselineMaxEntries)
-    private val state = MutableStateFlow(CellularUiState(trackedBaselineCount = baselineTracker.size))
+    private val blacklistRegistry = runCatching { loadBlacklistRegistry() }.getOrDefault(CellBlacklistRegistry())
+    private val initialAutoVerify = runCatching { loadAutoVerifyPolicy() }
+        .getOrDefault(CellAutoVerifyConfig.Defaults)
+        .effectiveForOffline(offlineOnly)
+    private val initialBlacklistRules = runCatching { loadBlacklistRules() }
+        .getOrDefault(CellBlacklistRulesConfig.Defaults)
+
+    private val state = MutableStateFlow(
+        CellularUiState(
+            trackedBaselineCount = baselineTracker.size,
+            autoVerifyConfig = initialAutoVerify,
+            blacklistRules = initialBlacklistRules,
+            blacklistedCells = blacklistRegistry.blacklistedEntries,
+            trustedCells = blacklistRegistry.trustedKeys
+        )
+    )
     val uiState: StateFlow<CellularUiState> = state.asStateFlow()
 
     @MainThread
@@ -70,6 +103,7 @@ internal class CellularViewModel(
     private var cellReadJob: Job? = null
     private var externalLookupJob: Job? = null
     private var hybridVerifyJob: Job? = null
+    private var batchVerifyJob: Job? = null
     private var dumpImportJob: Job? = null
     private var previousServingRadio: CellRadioType? = null
     private var previousSnapshotCells: List<CellularDiagnostics.CellObservation> = emptyList()
@@ -85,6 +119,154 @@ internal class CellularViewModel(
         }
         refreshCachedTowerCount()
     }
+
+    @MainThread
+    fun updateAutoVerifyConfig(config: CellAutoVerifyConfig) {
+        val eff = config.effectiveForOffline(offlineOnly)
+        saveAutoVerifyPolicy(eff)
+        state.value = state.value.copy(autoVerifyConfig = eff)
+    }
+
+    @MainThread
+    fun updateBlacklistRules(rules: CellBlacklistRulesConfig) {
+        saveBlacklistRules(rules)
+        val current = state.value
+        val recomputed = recomputeFindings(
+            cells = current.snapshot.cells,
+            isRussian = lastIsRussian,
+            regionProfile = current.activeRegion,
+            openCellIdNotFound = current.snapshot.result?.notFoundInDatabase == true,
+            hybridUnknownSuspicious = current.hybridResult is CellVerificationResult.UnknownSuspicious,
+            statuses = current.cellCheckStatuses,
+            rules = rules
+        )
+        state.value = current.copy(blacklistRules = rules, findings = recomputed)
+    }
+
+    @MainThread
+    fun resetVerificationAndBlacklistPolicies() {
+        val auto = CellAutoVerifyConfig.Defaults.effectiveForOffline(offlineOnly)
+        val rules = CellBlacklistRulesConfig.Defaults
+        saveAutoVerifyPolicy(auto)
+        saveBlacklistRules(rules)
+        val current = state.value
+        val recomputed = recomputeFindings(
+            cells = current.snapshot.cells,
+            isRussian = lastIsRussian,
+            regionProfile = current.activeRegion,
+            openCellIdNotFound = current.snapshot.result?.notFoundInDatabase == true,
+            hybridUnknownSuspicious = current.hybridResult is CellVerificationResult.UnknownSuspicious,
+            statuses = current.cellCheckStatuses,
+            rules = rules
+        )
+        state.value = current.copy(
+            autoVerifyConfig = auto,
+            blacklistRules = rules,
+            findings = recomputed
+        )
+    }
+
+    @MainThread
+    fun addCellToBlacklist(
+        key: CellTowerKey,
+        reason: String? = null,
+        isRussian: Boolean = lastIsRussian,
+        onEvent: EventSink = EventSink { _, _ -> }
+    ) {
+        val summary = reason?.takeIf { it.isNotBlank() }
+            ?: UiText.get(isRussian, "добавлена вручную в ЧС", "manually blacklisted")
+        blacklistRegistry.addOrUpdate(
+            key = key,
+            reasonCodes = setOf(CellBlacklistEvaluator.RULE_MANUAL),
+            reasonSummary = summary,
+            nowMs = clockMs(),
+            manual = true
+        )
+        saveBlacklistRegistry(blacklistRegistry)
+        publishBlacklistChange(isRussian)
+        onEvent.record(
+            "CELL",
+            UiText.get(
+                isRussian,
+                "БС добавлена в чёрный список (ЧС): ${formatTowerKey(key)} ($summary)",
+                "Base station added to Blacklist: ${formatTowerKey(key)} ($summary)"
+            )
+        )
+    }
+
+    @MainThread
+    fun removeCellFromBlacklist(
+        key: CellTowerKey,
+        isRussian: Boolean = lastIsRussian,
+        onEvent: EventSink = EventSink { _, _ -> }
+    ) {
+        if (!blacklistRegistry.removeFromBlacklist(key)) return
+        saveBlacklistRegistry(blacklistRegistry)
+        publishBlacklistChange(isRussian)
+        onEvent.record(
+            "CELL",
+            UiText.get(
+                isRussian,
+                "БС удалена из чёрного списка (ЧС): ${formatTowerKey(key)}",
+                "Base station removed from Blacklist: ${formatTowerKey(key)}"
+            )
+        )
+    }
+
+    @MainThread
+    fun trustCell(
+        key: CellTowerKey,
+        isRussian: Boolean = lastIsRussian,
+        onEvent: EventSink = EventSink { _, _ -> }
+    ) {
+        blacklistRegistry.markTrusted(key)
+        saveBlacklistRegistry(blacklistRegistry)
+        publishBlacklistChange(isRussian)
+        onEvent.record(
+            "CELL",
+            UiText.get(
+                isRussian,
+                "БС помечена как доверенная (исключена из авто-ЧС): ${formatTowerKey(key)}",
+                "Base station marked Trusted (exempt from auto-blacklist): ${formatTowerKey(key)}"
+            )
+        )
+    }
+
+    @MainThread
+    fun untrustCell(
+        key: CellTowerKey,
+        isRussian: Boolean = lastIsRussian,
+        onEvent: EventSink = EventSink { _, _ -> }
+    ) {
+        if (!blacklistRegistry.removeTrusted(key)) return
+        saveBlacklistRegistry(blacklistRegistry)
+        publishBlacklistChange(isRussian)
+        onEvent.record(
+            "CELL",
+            UiText.get(
+                isRussian,
+                "С БС снята пометка «Доверенная»: ${formatTowerKey(key)}",
+                "Trusted flag removed from base station: ${formatTowerKey(key)}"
+            )
+        )
+    }
+
+    @MainThread
+    fun clearBlacklist(
+        isRussian: Boolean = lastIsRussian,
+        onEvent: EventSink = EventSink { _, _ -> }
+    ) {
+        blacklistRegistry.clearBlacklist()
+        saveBlacklistRegistry(blacklistRegistry)
+        publishBlacklistChange(isRussian)
+        onEvent.record(
+            "CELL",
+            UiText.get(isRussian, "Чёрный список БС (ЧС) очищен", "Cell tower Blacklist cleared")
+        )
+    }
+
+    fun isCellBlacklisted(key: CellTowerKey): Boolean =
+        state.value.blacklistRules.blacklistEnabled && blacklistRegistry.isBlacklisted(key)
 
     @MainThread
     fun reloadSavedApiKeys() {
@@ -185,7 +367,9 @@ internal class CellularViewModel(
                 findings = emptyList(),
                 cipherAssessment = CellularCipherAssessment.unknown(),
                 cellStatus = status,
-                openCellIdStatus = null
+                openCellIdStatus = null,
+                cellCheckStatuses = emptyMap(),
+                batchVerifySummary = null
             )
         }
     }
@@ -196,13 +380,14 @@ internal class CellularViewModel(
         val cells = state.value.snapshot.cells
         val servingMcc = cells.firstOrNull { it.registered }?.mcc
         val profile = ModuleConfig(regionPreference = regionPreference).resolveRegion(servingMcc)
-        val findings = if (cells.isEmpty()) state.value.findings else CellularRiskAnalyzer.evaluate(
-            current = cells.map(::toSample),
-            previous = previousSnapshotCells.map(::toSample),
+        val findings = if (cells.isEmpty()) state.value.findings else recomputeFindings(
+            cells = cells,
             isRussian = isRussian,
             regionProfile = profile,
             openCellIdNotFound = state.value.snapshot.result?.notFoundInDatabase == true,
-            hybridUnknownSuspicious = state.value.hybridResult is CellVerificationResult.UnknownSuspicious
+            hybridUnknownSuspicious = state.value.hybridResult is CellVerificationResult.UnknownSuspicious,
+            statuses = state.value.cellCheckStatuses,
+            rules = state.value.blacklistRules
         )
         state.value = state.value.copy(activeRegion = profile, findings = findings)
     }
@@ -219,8 +404,11 @@ internal class CellularViewModel(
         val token = sessionToken
         val previous = state.value.snapshot.cells
         previousSnapshotCells = previous
+        batchVerifyJob?.cancel()
+        batchVerifyJob = null
         state.value = state.value.copy(
             isReadingCells = true,
+            isBatchVerifyingCells = false,
             cellStatus = UiText.get(isRussian, "Чтение сведений о сотах…", "Reading cell information…")
         )
         onEvent.record(
@@ -233,12 +421,6 @@ internal class CellularViewModel(
                 if (token !== sessionToken) return@launch
                 val servingMcc = result.cells.firstOrNull { it.registered }?.mcc
                 val regionProfile = ModuleConfig(regionPreference = regionPreference).resolveRegion(servingMcc)
-                val findings = CellularRiskAnalyzer.evaluate(
-                    current = result.cells.map(::toSample),
-                    previous = previous.map(::toSample),
-                    isRussian = isRussian,
-                    regionProfile = regionProfile
-                )
                 val prevServing = previous.firstOrNull { it.registered }
                 if (prevServing != null) {
                     previousServingRadio = toCellRadioType(prevServing.technology)
@@ -278,9 +460,19 @@ internal class CellularViewModel(
                         signalDbm = currentServing.signalDbm
                     )
                 }
+                val findings = recomputeFindings(
+                    cells = result.cells,
+                    isRussian = isRussian,
+                    regionProfile = regionProfile,
+                    openCellIdNotFound = false,
+                    hybridUnknownSuspicious = false,
+                    statuses = emptyMap(),
+                    rules = state.value.blacklistRules
+                )
+                val newSnapshot = CellSnapshot(result.cells)
                 state.value = state.value.copy(
                     cellStatus = result.status,
-                    snapshot = CellSnapshot(result.cells),
+                    snapshot = newSnapshot,
                     findings = findings,
                     cipherAssessment = cipherAssessment,
                     activeRegion = regionProfile,
@@ -290,6 +482,8 @@ internal class CellularViewModel(
                     openCellIdStatus = null,
                     hybridResult = null,
                     hybridStatus = null,
+                    cellCheckStatuses = emptyMap(),
+                    batchVerifySummary = null,
                     isReadingCells = false
                 )
                 onEvent.record(
@@ -300,6 +494,26 @@ internal class CellularViewModel(
                         "Snapshot updated; available observations: ${result.cells.size}"
                     )
                 )
+
+                // Evaluate immediate local-rule blacklist hits (e.g. 2G downgrade / strong 2G / spike / already-blacklisted)
+                // and kick off automatic per-BS provider verification when enabled.
+                val policy = state.value.autoVerifyConfig.effectiveForOffline(offlineOnly)
+                val canAutoCheckProviders = policy.autoVerifyEachCell && result.cells.isNotEmpty() && hasAnyProviderBackend(policy)
+                if (canAutoCheckProviders) {
+                    launchBatchCellVerification(
+                        snapshot = newSnapshot,
+                        isRussian = isRussian,
+                        onEvent = onEvent
+                    )
+                } else if (result.cells.isNotEmpty()) {
+                    evaluateLocalBlacklistRulesWithoutNetwork(
+                        cells = result.cells,
+                        findings = findings,
+                        observedAtMs = observedAtMs,
+                        isRussian = isRussian,
+                        onEvent = onEvent
+                    )
+                }
             } catch (cancelled: CancellationException) {
                 if (token === sessionToken) {
                     state.value = state.value.copy(isReadingCells = false)
@@ -318,6 +532,465 @@ internal class CellularViewModel(
                 }
             }
         }
+    }
+
+    @MainThread
+    fun verifyAllObservedCellsNow(
+        unlocked: Boolean,
+        isRussian: Boolean,
+        onEvent: EventSink
+    ) {
+        val current = state.value
+        if (!unlocked || current.isReadingCells || current.isBatchVerifyingCells) return
+        if (current.snapshot.cells.isEmpty()) {
+            state.value = current.copy(
+                batchVerifySummary = UiText.get(
+                    isRussian,
+                    "Нет наблюдаемых БС. Сначала обновите сведения о сотах.",
+                    "No observed towers yet. Refresh cell information first."
+                )
+            )
+            return
+        }
+        lastIsRussian = isRussian
+        launchBatchCellVerification(
+            snapshot = current.snapshot,
+            isRussian = isRussian,
+            onEvent = onEvent
+        )
+    }
+
+    private fun hasAnyProviderBackend(policy: CellAutoVerifyConfig): Boolean {
+        val hasHybrid = hybridRepository != null &&
+            (policy.useLocalRoomCache || policy.useBeaconDb || (policy.useUnwiredLabs && state.value.unwiredLabsToken.isNotBlank()))
+        val hasOpenCellId = policy.useOpenCellId &&
+            !offlineOnly &&
+            openCellIdModuleEnabled() &&
+            state.value.openCellIdKey.isNotBlank()
+        return hasHybrid || hasOpenCellId
+    }
+
+    private fun launchBatchCellVerification(
+        snapshot: CellSnapshot,
+        isRussian: Boolean,
+        onEvent: EventSink
+    ) {
+        val token = sessionToken
+        val activeLookupToken = lookupToken
+        val policy = state.value.autoVerifyConfig.effectiveForOffline(offlineOnly)
+        val rules = state.value.blacklistRules
+        val ocidKey = state.value.openCellIdKey.trim()
+        val unwiredToken = state.value.unwiredLabsToken.trim().takeIf { it.isNotEmpty() }
+        val allowOcid = policy.useOpenCellId && !offlineOnly && openCellIdModuleEnabled() && ocidKey.isNotEmpty()
+        val allowHybridNetwork = !offlineOnly && (policy.useBeaconDb || (policy.useUnwiredLabs && unwiredToken != null))
+        val prevRadio = previousServingRadio
+        val initialFindings = state.value.findings
+        val findingCodes = initialFindings.mapTo(mutableSetOf()) { it.code }
+
+        val orderedCells = buildList {
+            addAll(snapshot.cells.filter { it.registered })
+            if (policy.verifyNeighborCells) {
+                addAll(snapshot.cells.filterNot { it.registered })
+            }
+        }
+        val cap = policy.safeMaxCellsPerRefresh
+        val cellsToInspect = if (cap != null) orderedCells.take(cap) else orderedCells
+
+        state.value = state.value.copy(
+            isBatchVerifyingCells = true,
+            batchVerifySummary = UiText.get(
+                isRussian,
+                "Автопроверка БС (${cellsToInspect.size}): ${policy.activeProviderSummary(true, offlineOnly)}…",
+                "Verifying towers (${cellsToInspect.size}): ${policy.activeProviderSummary(false, offlineOnly)}…"
+            )
+        )
+
+        batchVerifyJob?.cancel()
+        batchVerifyJob = viewModelScope.launch {
+            try {
+                val statuses = LinkedHashMap<CellTowerKey, CellTowerCheckStatus>()
+                var servingHybridResult: CellVerificationResult? = null
+                var servingOcidResult: OpenCellIdLookup.Result? = null
+                var servingOcidNotFound = false
+                var servingHybridUnknown = false
+                var verifiedCount = 0
+                var unverifiedCount = 0
+                var newlyBlacklistedCount = 0
+                var blacklistHitCount = 0
+                var externalOcidCalls = 0
+                var registryDirty = false
+
+                for (cell in cellsToInspect) {
+                    if (token !== sessionToken || activeLookupToken !== lookupToken) return@launch
+                    val key = toTowerKey(cell) ?: continue
+                    val tower = toCellTower(cell)
+                    val now = clockMs()
+                    if (tower == null) {
+                        statuses[key] = CellTowerCheckStatus(
+                            key = key,
+                            state = CellTowerCheckState.INCOMPLETE_ID,
+                            checkedAtMs = now
+                        )
+                        continue
+                    }
+
+                    val checkedProviders = mutableListOf<String>()
+                    var resolvedStatus: CellTowerCheckStatus? = null
+                    var cellHybridResult: CellVerificationResult? = null
+                    var cellOcidResult: OpenCellIdLookup.Result? = null
+                    var downgrade2GForCell = false
+
+                    // 1. Local Room / Encrypted cache -> BeaconDB -> Unwired Labs
+                    val repo = hybridRepository
+                    if (repo != null && (policy.useLocalRoomCache || allowHybridNetwork)) {
+                        if (policy.useLocalRoomCache) checkedProviders += "Room"
+                        if (!offlineOnly && policy.useBeaconDb) checkedProviders += "BeaconDB"
+                        if (!offlineOnly && policy.useUnwiredLabs && unwiredToken != null) checkedProviders += "Unwired Labs"
+
+                        val hybrid = repo.verifyTowerWithProviders(
+                            tower = tower,
+                            previousRadioType = if (cell.registered) prevRadio else null,
+                            unwiredLabsToken = if (policy.useUnwiredLabs) unwiredToken else null,
+                            allowNetwork = allowHybridNetwork,
+                            useLocalCache = policy.useLocalRoomCache,
+                            useBeaconDb = policy.useBeaconDb,
+                            useUnwiredLabs = policy.useUnwiredLabs
+                        )
+                        if (token !== sessionToken || activeLookupToken !== lookupToken) return@launch
+                        cellHybridResult = hybrid
+                        when (hybrid) {
+                            is CellVerificationResult.Verified -> {
+                                resolvedStatus = CellTowerCheckStatus(
+                                    key = key,
+                                    state = CellTowerCheckState.VERIFIED,
+                                    providerLabel = sourceLabel(hybrid.source),
+                                    latitude = hybrid.latitude,
+                                    longitude = hybrid.longitude,
+                                    accuracyMeters = hybrid.accuracyMeters,
+                                    checkedProviders = checkedProviders.toList(),
+                                    checkedAtMs = now
+                                )
+                            }
+                            is CellVerificationResult.Downgrade2GAlert -> {
+                                downgrade2GForCell = true
+                                val underlying = hybrid.underlyingResult
+                                if (underlying is CellVerificationResult.Verified) {
+                                    resolvedStatus = CellTowerCheckStatus(
+                                        key = key,
+                                        state = CellTowerCheckState.DOWNGRADE_2G,
+                                        providerLabel = sourceLabel(underlying.source),
+                                        latitude = underlying.latitude,
+                                        longitude = underlying.longitude,
+                                        accuracyMeters = underlying.accuracyMeters,
+                                        checkedProviders = checkedProviders.toList(),
+                                        checkedAtMs = now,
+                                        detail = "${hybrid.previousRadioType} → GSM"
+                                    )
+                                }
+                            }
+                            is CellVerificationResult.UnknownSuspicious -> Unit
+                        }
+                    }
+
+                    // 2. OpenCellID (when enabled and API key is configured, if tower not yet verified)
+                    if (resolvedStatus == null && allowOcid && cell.databaseRadio != null) {
+                        if (externalOcidCalls > 0 && policy.minProviderIntervalMs > 0L) {
+                            delay(policy.minProviderIntervalMs)
+                        }
+                        if (token !== sessionToken || activeLookupToken !== lookupToken) return@launch
+                        checkedProviders += "OpenCellID"
+                        val ocid = runCatching { lookupCell(ocidKey, cell) }.getOrNull()
+                        if (ocid != null && !ocid.fromCache) {
+                            externalOcidCalls++
+                        }
+                        cellOcidResult = ocid
+                        if (ocid != null && ocid.latitude != null && ocid.longitude != null) {
+                            resolvedStatus = CellTowerCheckStatus(
+                                key = key,
+                                state = if (downgrade2GForCell) CellTowerCheckState.DOWNGRADE_2G else CellTowerCheckState.VERIFIED,
+                                providerLabel = "OpenCellID",
+                                latitude = ocid.latitude,
+                                longitude = ocid.longitude,
+                                accuracyMeters = ocid.rangeMeters,
+                                checkedProviders = checkedProviders.toList(),
+                                checkedAtMs = now,
+                                detail = ocid.message
+                            )
+                        }
+                    }
+
+                    val notFoundInChecked = resolvedStatus == null && checkedProviders.isNotEmpty()
+                    val finalStatus = resolvedStatus ?: CellTowerCheckStatus(
+                        key = key,
+                        state = when {
+                            downgrade2GForCell -> CellTowerCheckState.DOWNGRADE_2G
+                            checkedProviders.isEmpty() -> CellTowerCheckState.SKIPPED_OFFLINE
+                            else -> CellTowerCheckState.NOT_FOUND
+                        },
+                        checkedProviders = checkedProviders.toList(),
+                        checkedAtMs = now,
+                        detail = cellOcidResult?.message
+                            ?: (cellHybridResult as? CellVerificationResult.UnknownSuspicious)?.reason
+                            ?: ""
+                    )
+                    statuses[key] = finalStatus
+
+                    if (finalStatus.state == CellTowerCheckState.VERIFIED) {
+                        verifiedCount++
+                        if (blacklistRegistry.missCount(key) > 0) {
+                            blacklistRegistry.clearProviderMisses(key)
+                            registryDirty = true
+                        }
+                    } else if (notFoundInChecked) {
+                        unverifiedCount++
+                        blacklistRegistry.recordProviderMiss(key)
+                        registryDirty = true
+                    }
+
+                    if (cell.registered) {
+                        if (cellHybridResult != null) {
+                            servingHybridResult = cellHybridResult
+                            servingHybridUnknown = cellHybridResult is CellVerificationResult.UnknownSuspicious &&
+                                finalStatus.state != CellTowerCheckState.VERIFIED
+                        }
+                        if (cellOcidResult != null) {
+                            servingOcidResult = cellOcidResult
+                            servingOcidNotFound = cellOcidResult.notFoundInDatabase &&
+                                finalStatus.state != CellTowerCheckState.VERIFIED
+                        }
+                    }
+
+                    // 3. Evaluate Blacklist rules for this BS
+                    val decision = CellBlacklistEvaluator.evaluate(
+                        input = BlacklistEvaluationInput(
+                            key = key,
+                            technology = cell.technology,
+                            signalDbm = cell.signalDbm,
+                            isServing = cell.registered,
+                            notFoundInCheckedProviders = notFoundInChecked,
+                            downgrade2GDetected = downgrade2GForCell || (cell.registered && "RAT_DOWNGRADE_TO_2G" in findingCodes),
+                            signalSpikeOrIsolationDetected = cell.registered &&
+                                ("SIGNAL_SPIKE_ON_SWITCH" in findingCodes || "NEIGHBOR_ISOLATION_ANOMALY" in findingCodes),
+                            unexpected2GInRegionDetected = cell.registered && "UNEXPECTED_2G_IN_REGION" in findingCodes,
+                            consecutiveProviderMisses = blacklistRegistry.missCount(key)
+                        ),
+                        rules = rules,
+                        alreadyBlacklisted = blacklistRegistry.isBlacklisted(key),
+                        isTrusted = blacklistRegistry.isTrusted(key),
+                        isRussian = isRussian
+                    )
+                    if (decision.newlyBlacklisted) {
+                        blacklistRegistry.addOrUpdate(
+                            key = key,
+                            reasonCodes = decision.matchedRuleCodes,
+                            reasonSummary = decision.reasonSummary,
+                            nowMs = now,
+                            manual = false
+                        )
+                        registryDirty = true
+                        newlyBlacklistedCount++
+                        val msg = UiText.get(
+                            isRussian,
+                            "Авто-ЧС: БС ${formatTowerKey(key)} добавлена (${decision.reasonSummary})",
+                            "Auto-Blacklist: BS ${formatTowerKey(key)} added (${decision.reasonSummary})"
+                        )
+                        onEvent.record("CELL", msg)
+                        if (rules.notifyOnBlacklistHit) {
+                            onBlacklistAlert(msg)
+                        }
+                    } else if (decision.isBlacklistedNow) {
+                        blacklistRegistry.recordHit(
+                            key = key,
+                            nowMs = now,
+                            extraReasons = decision.matchedRuleCodes,
+                            extraSummary = decision.reasonSummary
+                        )
+                        registryDirty = true
+                        blacklistHitCount++
+                        val msg = UiText.get(
+                            isRussian,
+                            "Обнаружена БС из чёрного списка (ЧС): ${formatTowerKey(key)}",
+                            "Blacklisted base station detected: ${formatTowerKey(key)}"
+                        )
+                        onEvent.record("CELL", msg)
+                        if (rules.notifyOnBlacklistHit) {
+                            onBlacklistAlert(msg)
+                        }
+                    }
+                }
+
+                if (token !== sessionToken || activeLookupToken !== lookupToken) return@launch
+                if (registryDirty) {
+                    saveBlacklistRegistry(blacklistRegistry)
+                }
+
+                val updatedSnapshot = servingOcidResult?.let { ocidRes ->
+                    state.value.snapshot.complete(snapshot, ocidRes)
+                } ?: state.value.snapshot
+                val updatedCount = runCatching { countCachedTowers() }.getOrDefault(state.value.cachedTowerCount)
+                val finalFindings = recomputeFindings(
+                    cells = updatedSnapshot.cells,
+                    isRussian = isRussian,
+                    regionProfile = state.value.activeRegion,
+                    openCellIdNotFound = servingOcidNotFound || updatedSnapshot.result?.notFoundInDatabase == true,
+                    hybridUnknownSuspicious = servingHybridUnknown,
+                    statuses = statuses,
+                    rules = rules
+                )
+
+                val summary = UiText.get(
+                    isRussian,
+                    "Проверено БС: ${statuses.size} · подтверждено: $verifiedCount · не найдено: $unverifiedCount" +
+                        (if (newlyBlacklistedCount > 0) " · новых в ЧС: $newlyBlacklistedCount" else "") +
+                        (if (blacklistHitCount > 0) " · совпадений с ЧС: $blacklistHitCount" else ""),
+                    "Verified towers: ${statuses.size} · confirmed: $verifiedCount · not found: $unverifiedCount" +
+                        (if (newlyBlacklistedCount > 0) " · newly blacklisted: $newlyBlacklistedCount" else "") +
+                        (if (blacklistHitCount > 0) " · blacklist hits: $blacklistHitCount" else "")
+                )
+
+                state.value = state.value.copy(
+                    snapshot = updatedSnapshot,
+                    findings = finalFindings,
+                    hybridResult = servingHybridResult ?: state.value.hybridResult,
+                    hybridStatus = servingHybridResult?.let { formatHybridStatus(it, isRussian) } ?: state.value.hybridStatus,
+                    openCellIdStatus = servingOcidResult?.message ?: state.value.openCellIdStatus,
+                    cachedTowerCount = updatedCount,
+                    cellCheckStatuses = statuses,
+                    isBatchVerifyingCells = false,
+                    batchVerifySummary = summary,
+                    blacklistedCells = blacklistRegistry.blacklistedEntries,
+                    trustedCells = blacklistRegistry.trustedKeys
+                )
+            } catch (cancelled: CancellationException) {
+                if (token === sessionToken) {
+                    state.value = state.value.copy(isBatchVerifyingCells = false)
+                }
+                throw cancelled
+            } catch (_: Exception) {
+                if (token === sessionToken) {
+                    state.value = state.value.copy(
+                        isBatchVerifyingCells = false,
+                        batchVerifySummary = UiText.get(
+                            isRussian,
+                            "Автопроверка БС завершилась с ошибкой.",
+                            "Automatic tower verification failed."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun evaluateLocalBlacklistRulesWithoutNetwork(
+        cells: List<CellularDiagnostics.CellObservation>,
+        findings: List<CellularRiskAnalyzer.Finding>,
+        observedAtMs: Long,
+        isRussian: Boolean,
+        onEvent: EventSink
+    ) {
+        val rules = state.value.blacklistRules
+        if (!rules.blacklistEnabled) return
+        val findingCodes = findings.mapTo(mutableSetOf()) { it.code }
+        var dirty = false
+        for (cell in cells) {
+            val key = toTowerKey(cell) ?: continue
+            val decision = CellBlacklistEvaluator.evaluate(
+                input = BlacklistEvaluationInput(
+                    key = key,
+                    technology = cell.technology,
+                    signalDbm = cell.signalDbm,
+                    isServing = cell.registered,
+                    notFoundInCheckedProviders = false,
+                    downgrade2GDetected = cell.registered && "RAT_DOWNGRADE_TO_2G" in findingCodes,
+                    signalSpikeOrIsolationDetected = cell.registered &&
+                        ("SIGNAL_SPIKE_ON_SWITCH" in findingCodes || "NEIGHBOR_ISOLATION_ANOMALY" in findingCodes),
+                    unexpected2GInRegionDetected = cell.registered && "UNEXPECTED_2G_IN_REGION" in findingCodes,
+                    consecutiveProviderMisses = blacklistRegistry.missCount(key)
+                ),
+                rules = rules,
+                alreadyBlacklisted = blacklistRegistry.isBlacklisted(key),
+                isTrusted = blacklistRegistry.isTrusted(key),
+                isRussian = isRussian
+            )
+            if (decision.newlyBlacklisted) {
+                blacklistRegistry.addOrUpdate(
+                    key = key,
+                    reasonCodes = decision.matchedRuleCodes,
+                    reasonSummary = decision.reasonSummary,
+                    nowMs = observedAtMs,
+                    manual = false
+                )
+                dirty = true
+                val msg = UiText.get(
+                    isRussian,
+                    "Авто-ЧС: БС ${formatTowerKey(key)} добавлена (${decision.reasonSummary})",
+                    "Auto-Blacklist: BS ${formatTowerKey(key)} added (${decision.reasonSummary})"
+                )
+                onEvent.record("CELL", msg)
+                if (rules.notifyOnBlacklistHit) onBlacklistAlert(msg)
+            } else if (decision.isBlacklistedNow) {
+                blacklistRegistry.recordHit(key, observedAtMs, decision.matchedRuleCodes, decision.reasonSummary)
+                dirty = true
+                val msg = UiText.get(
+                    isRussian,
+                    "Обнаружена БС из чёрного списка (ЧС): ${formatTowerKey(key)}",
+                    "Blacklisted base station detected: ${formatTowerKey(key)}"
+                )
+                onEvent.record("CELL", msg)
+                if (rules.notifyOnBlacklistHit) onBlacklistAlert(msg)
+            }
+        }
+        if (dirty) {
+            saveBlacklistRegistry(blacklistRegistry)
+            publishBlacklistChange(isRussian)
+        }
+    }
+
+    private fun publishBlacklistChange(isRussian: Boolean) {
+        val current = state.value
+        val recomputed = recomputeFindings(
+            cells = current.snapshot.cells,
+            isRussian = isRussian,
+            regionProfile = current.activeRegion,
+            openCellIdNotFound = current.snapshot.result?.notFoundInDatabase == true,
+            hybridUnknownSuspicious = current.hybridResult is CellVerificationResult.UnknownSuspicious,
+            statuses = current.cellCheckStatuses,
+            rules = current.blacklistRules
+        )
+        state.value = current.copy(
+            findings = recomputed,
+            blacklistedCells = blacklistRegistry.blacklistedEntries,
+            trustedCells = blacklistRegistry.trustedKeys
+        )
+    }
+
+    private fun recomputeFindings(
+        cells: List<CellularDiagnostics.CellObservation>,
+        isRussian: Boolean,
+        regionProfile: CountryRadioProfile?,
+        openCellIdNotFound: Boolean,
+        hybridUnknownSuspicious: Boolean,
+        statuses: Map<CellTowerKey, CellTowerCheckStatus>,
+        rules: CellBlacklistRulesConfig
+    ): List<CellularRiskAnalyzer.Finding> {
+        val servingKeys = cells.filter { it.registered }.mapNotNull(::toTowerKey)
+        val neighborKeys = cells.filterNot { it.registered }.mapNotNull(::toTowerKey)
+        val blServing = rules.blacklistEnabled && servingKeys.any { blacklistRegistry.isBlacklisted(it) }
+        val blNeighbors = if (rules.blacklistEnabled) neighborKeys.count { blacklistRegistry.isBlacklisted(it) } else 0
+        val unverifiedNeighbors = neighborKeys.count { key ->
+            statuses[key]?.state == CellTowerCheckState.NOT_FOUND
+        }
+        return CellularRiskAnalyzer.evaluate(
+            current = cells.map(::toSample),
+            previous = previousSnapshotCells.map(::toSample),
+            isRussian = isRussian,
+            regionProfile = regionProfile,
+            openCellIdNotFound = openCellIdNotFound,
+            hybridUnknownSuspicious = hybridUnknownSuspicious,
+            blacklistedServingCell = blServing,
+            blacklistedNeighborCount = blNeighbors,
+            unverifiedNeighborCount = unverifiedNeighbors
+        )
     }
 
     @MainThread
@@ -364,14 +1037,67 @@ internal class CellularViewModel(
                 val result = lookupCell(submittedKey, cell)
                 if (token !== sessionToken || activeLookupToken !== lookupToken) return@launch
                 val updatedSnapshot = state.value.snapshot.complete(request, result)
+                val key = toTowerKey(cell)
+                val updatedStatuses = state.value.cellCheckStatuses.toMutableMap()
+                if (key != null && updatedSnapshot.result === result) {
+                    if (result.latitude != null && result.longitude != null) {
+                        updatedStatuses[key] = CellTowerCheckStatus(
+                            key = key,
+                            state = CellTowerCheckState.VERIFIED,
+                            providerLabel = "OpenCellID",
+                            latitude = result.latitude,
+                            longitude = result.longitude,
+                            accuracyMeters = result.rangeMeters,
+                            checkedProviders = listOf("OpenCellID"),
+                            checkedAtMs = clockMs(),
+                            detail = result.message
+                        )
+                        blacklistRegistry.clearProviderMisses(key)
+                    } else if (result.notFoundInDatabase) {
+                        updatedStatuses[key] = CellTowerCheckStatus(
+                            key = key,
+                            state = CellTowerCheckState.NOT_FOUND,
+                            checkedProviders = listOf("OpenCellID"),
+                            checkedAtMs = clockMs(),
+                            detail = result.message
+                        )
+                        val misses = blacklistRegistry.recordProviderMiss(key)
+                        val rules = state.value.blacklistRules
+                        val decision = CellBlacklistEvaluator.evaluate(
+                            input = BlacklistEvaluationInput(
+                                key = key,
+                                technology = cell.technology,
+                                signalDbm = cell.signalDbm,
+                                isServing = true,
+                                notFoundInCheckedProviders = true,
+                                consecutiveProviderMisses = misses
+                            ),
+                            rules = rules,
+                            alreadyBlacklisted = blacklistRegistry.isBlacklisted(key),
+                            isTrusted = blacklistRegistry.isTrusted(key),
+                            isRussian = isRussian
+                        )
+                        if (decision.newlyBlacklisted) {
+                            blacklistRegistry.addOrUpdate(
+                                key = key,
+                                reasonCodes = decision.matchedRuleCodes,
+                                reasonSummary = decision.reasonSummary,
+                                nowMs = clockMs(),
+                                manual = false
+                            )
+                            saveBlacklistRegistry(blacklistRegistry)
+                        }
+                    }
+                }
                 val updatedFindings = if (updatedSnapshot.result === result && updatedSnapshot.cells.isNotEmpty()) {
-                    CellularRiskAnalyzer.evaluate(
-                        current = updatedSnapshot.cells.map(::toSample),
-                        previous = previousSnapshotCells.map(::toSample),
+                    recomputeFindings(
+                        cells = updatedSnapshot.cells,
                         isRussian = isRussian,
                         regionProfile = state.value.activeRegion,
                         openCellIdNotFound = result.notFoundInDatabase,
-                        hybridUnknownSuspicious = state.value.hybridResult is CellVerificationResult.UnknownSuspicious
+                        hybridUnknownSuspicious = state.value.hybridResult is CellVerificationResult.UnknownSuspicious,
+                        statuses = updatedStatuses,
+                        rules = state.value.blacklistRules
                     )
                 } else {
                     state.value.findings
@@ -379,6 +1105,9 @@ internal class CellularViewModel(
                 state.value = state.value.copy(
                     snapshot = updatedSnapshot,
                     findings = updatedFindings,
+                    cellCheckStatuses = updatedStatuses,
+                    blacklistedCells = blacklistRegistry.blacklistedEntries,
+                    trustedCells = blacklistRegistry.trustedKeys,
                     openCellIdStatus = if (updatedSnapshot.result === result) result.message else state.value.openCellIdStatus,
                     isLookingUpOpenCellId = false
                 )
@@ -417,18 +1146,21 @@ internal class CellularViewModel(
         lookupToken = Any()
         externalLookupJob?.cancel()
         externalLookupJob = null
+        batchVerifyJob?.cancel()
+        batchVerifyJob = null
         clearLookupCache()
         val current = state.value
         val recomputedFindings = if (current.snapshot.cells.isEmpty()) {
             current.findings
         } else {
-            CellularRiskAnalyzer.evaluate(
-                current = current.snapshot.cells.map(::toSample),
-                previous = previousSnapshotCells.map(::toSample),
+            recomputeFindings(
+                cells = current.snapshot.cells,
                 isRussian = lastIsRussian,
                 regionProfile = current.activeRegion,
                 openCellIdNotFound = false,
-                hybridUnknownSuspicious = current.hybridResult is CellVerificationResult.UnknownSuspicious
+                hybridUnknownSuspicious = current.hybridResult is CellVerificationResult.UnknownSuspicious,
+                statuses = current.cellCheckStatuses,
+                rules = current.blacklistRules
             )
         }
         state.value = current.copy(
@@ -436,7 +1168,8 @@ internal class CellularViewModel(
             findings = recomputedFindings,
             openCellIdKey = if (persistApiKeys) current.openCellIdKey else "",
             openCellIdStatus = null,
-            isLookingUpOpenCellId = false
+            isLookingUpOpenCellId = false,
+            isBatchVerifyingCells = false
         )
     }
 
@@ -466,6 +1199,7 @@ internal class CellularViewModel(
         val token = sessionToken
         val submittedUnwiredToken = current.unwiredLabsToken.trim().takeIf { it.isNotEmpty() }
         val prevRadio = previousServingRadio
+        val policy = current.autoVerifyConfig.effectiveForOffline(offlineOnly)
         lastIsRussian = isRussian
         state.value = current.copy(
             unwiredLabsToken = if (persistApiKeys) current.unwiredLabsToken else "",
@@ -486,22 +1220,26 @@ internal class CellularViewModel(
         )
         hybridVerifyJob = viewModelScope.launch {
             try {
-                val result = repo.verifyTower(
+                val result = repo.verifyTowerWithProviders(
                     tower = tower,
                     previousRadioType = prevRadio,
-                    unwiredLabsToken = submittedUnwiredToken,
-                    allowNetwork = allowNetwork
+                    unwiredLabsToken = if (policy.useUnwiredLabs) submittedUnwiredToken else null,
+                    allowNetwork = allowNetwork && !offlineOnly,
+                    useLocalCache = policy.useLocalRoomCache,
+                    useBeaconDb = policy.useBeaconDb,
+                    useUnwiredLabs = policy.useUnwiredLabs
                 )
                 if (token !== sessionToken) return@launch
                 val updatedCount = runCatching { countCachedTowers() }.getOrDefault(state.value.cachedTowerCount)
                 val updatedFindings = if (state.value.snapshot.cells.isNotEmpty()) {
-                    CellularRiskAnalyzer.evaluate(
-                        current = state.value.snapshot.cells.map(::toSample),
-                        previous = previousSnapshotCells.map(::toSample),
+                    recomputeFindings(
+                        cells = state.value.snapshot.cells,
                         isRussian = isRussian,
                         regionProfile = state.value.activeRegion,
                         openCellIdNotFound = state.value.snapshot.result?.notFoundInDatabase == true,
-                        hybridUnknownSuspicious = result is CellVerificationResult.UnknownSuspicious
+                        hybridUnknownSuspicious = result is CellVerificationResult.UnknownSuspicious,
+                        statuses = state.value.cellCheckStatuses,
+                        rules = state.value.blacklistRules
                     )
                 } else {
                     state.value.findings
@@ -627,6 +1365,8 @@ internal class CellularViewModel(
                     cachedTowerCount = 0,
                     hybridResult = null,
                     hybridStatus = null,
+                    cellCheckStatuses = emptyMap(),
+                    batchVerifySummary = null,
                     importStatus = UiText.get(
                         isRussian,
                         "Локальный кэш сот, база Room и история знакомых БС очищены.",
@@ -651,6 +1391,8 @@ internal class CellularViewModel(
         externalLookupJob = null
         hybridVerifyJob?.cancel()
         hybridVerifyJob = null
+        batchVerifyJob?.cancel()
+        batchVerifyJob = null
         dumpImportJob?.cancel()
         dumpImportJob = null
         previousServingRadio = null
@@ -660,7 +1402,11 @@ internal class CellularViewModel(
         state.value = CellularUiState(
             permissionGranted = state.value.permissionGranted,
             cachedTowerCount = state.value.cachedTowerCount,
-            trackedBaselineCount = baselineTracker.size
+            trackedBaselineCount = baselineTracker.size,
+            autoVerifyConfig = state.value.autoVerifyConfig,
+            blacklistRules = state.value.blacklistRules,
+            blacklistedCells = blacklistRegistry.blacklistedEntries,
+            trustedCells = blacklistRegistry.trustedKeys
         )
     }
 
@@ -672,7 +1418,7 @@ internal class CellularViewModel(
         super.onCleared()
     }
 
-    private fun toTowerKey(cell: CellularDiagnostics.CellObservation): CellTowerKey? {
+    internal fun toTowerKey(cell: CellularDiagnostics.CellObservation): CellTowerKey? {
         val mcc = cell.mcc?.takeIf { it.isNotBlank() } ?: return null
         val mnc = cell.mnc?.takeIf { it.isNotBlank() } ?: return null
         val area = cell.areaCode?.takeIf { it >= 0L } ?: return null
@@ -709,6 +1455,15 @@ internal class CellularViewModel(
         "CDMA" -> CellRadioType.CDMA
         else -> CellRadioType.UNKNOWN
     }
+
+    private fun sourceLabel(source: CellVerificationSource): String = when (source) {
+        CellVerificationSource.LOCAL_ROOM_CACHE -> "Room"
+        CellVerificationSource.BEACON_DB -> "BeaconDB"
+        CellVerificationSource.UNWIRED_LABS -> "Unwired Labs"
+    }
+
+    private fun formatTowerKey(key: CellTowerKey): String =
+        "${key.technology} ${key.mcc}/${key.mnc} LAC=${key.areaCode} CID=${key.cellId}"
 
     private fun formatHybridStatus(result: CellVerificationResult, isRussian: Boolean): String = when (result) {
         is CellVerificationResult.Verified -> {

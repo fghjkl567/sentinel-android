@@ -30,6 +30,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import dev.sentinel.android.cell.CellBlacklistEvaluator
+import dev.sentinel.android.cell.CellTowerCheckState
+import dev.sentinel.android.cell.CellTowerKey
 import dev.sentinel.android.cell.CellVerificationResult
 
 @Composable
@@ -44,6 +47,13 @@ internal fun CellularScreen(
     onLookupOpenCellId: () -> Unit,
     onUnwiredLabsTokenChanged: (String) -> Unit = {},
     onVerifyHybrid: (Boolean) -> Unit = {},
+    onVerifyAllCellsNow: () -> Unit = {},
+    onAddCellToBlacklist: (CellTowerKey) -> Unit = {},
+    onRemoveCellFromBlacklist: (CellTowerKey) -> Unit = {},
+    onTrustCell: (CellTowerKey) -> Unit = {},
+    onUntrustCell: (CellTowerKey) -> Unit = {},
+    onClearBlacklist: () -> Unit = {},
+    onOpenCellPolicySettings: () -> Unit = {},
     onImportCellDump: () -> Unit = {},
     onClearLocalCellCaches: () -> Unit = {},
     onOpenNetworkModeSettings: () -> Unit = {},
@@ -54,7 +64,16 @@ internal fun CellularScreen(
     val isRussian = UiText.isRussian(context)
     val observations = state.snapshot.cells
     val cellStatusText = state.cellStatus ?: UiText.get(context, "Сведения о сотовой сети ещё не запрошены")
-    val openCellIdStatusText = state.openCellIdStatus ?: UiText.get(context, "Внешняя проверка выключена до явного запроса.")
+    val autoVerifyActive = state.autoVerifyConfig.autoVerifyEachCell && !offlineOnly
+    val openCellIdStatusText = state.openCellIdStatus ?: if (autoVerifyActive && state.autoVerifyConfig.useOpenCellId) {
+        UiText.get(
+            context,
+            "Автопроверка каждой БС включена (OpenCellID используется автоматически при наличии API-ключа).",
+            "Automatic per-BS verification is ON (OpenCellID runs automatically when an API key is set)."
+        )
+    } else {
+        UiText.get(context, "Внешняя проверка выключена до явного запроса.")
+    }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Card(Modifier.fillMaxWidth()) {
@@ -340,24 +359,96 @@ internal fun CellularScreen(
                     mutableStateOf(!shouldAutoCollapse)
                 }
 
+                val blacklistedKeys = remember(state.blacklistedCells) {
+                    state.blacklistedCells.mapTo(mutableSetOf()) { it.key }
+                }
+
                 @Composable
                 fun CellObservationRow(indexLabel: String, cell: CellularDiagnostics.CellObservation) {
+                    val key = remember(cell) {
+                        val mcc = cell.mcc?.takeIf { it.isNotBlank() }
+                        val mnc = cell.mnc?.takeIf { it.isNotBlank() }
+                        val area = cell.areaCode?.takeIf { it >= 0L }
+                        val cid = cell.cellId?.takeIf { it >= 0L }
+                        if (mcc != null && mnc != null && area != null && cid != null) {
+                            CellTowerKey(cell.technology, mcc, mnc, area, cid)
+                        } else null
+                    }
+                    val checkStatus = key?.let { state.cellCheckStatuses[it] }
+                    val isBlacklisted = key != null && state.blacklistRules.blacklistEnabled && key in blacklistedKeys
+                    val isTrusted = key != null && key in state.trustedCells
+                    val borderColor = when {
+                        isBlacklisted -> MaterialTheme.colorScheme.error
+                        checkStatus?.state == CellTowerCheckState.NOT_FOUND ||
+                            checkStatus?.state == CellTowerCheckState.DOWNGRADE_2G -> MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+                        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                    }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = if (cell.registered) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = if (isBlacklisted) {
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+                        } else if (cell.registered) {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
                         shape = MaterialTheme.shapes.small,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                        border = BorderStroke(if (isBlacklisted) 1.5.dp else 1.dp, borderColor)
                     ) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                "$indexLabel · ${cell.technology}",
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "$indexLabel · ${cell.technology}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                when {
+                                    isBlacklisted -> StatusPill(
+                                        text = UiText.get(context, "В ЧС", "Blacklisted"),
+                                        tone = StatusTone.ALERT
+                                    )
+                                    isTrusted -> StatusPill(
+                                        text = UiText.get(context, "Доверенная", "Trusted"),
+                                        tone = StatusTone.OK
+                                    )
+                                    checkStatus != null -> StatusPill(
+                                        text = checkStatus.badgeLabel(isRussian),
+                                        tone = when (checkStatus.state) {
+                                            CellTowerCheckState.VERIFIED -> StatusTone.OK
+                                            CellTowerCheckState.NOT_FOUND,
+                                            CellTowerCheckState.DOWNGRADE_2G -> StatusTone.WARN
+                                            else -> StatusTone.NEUTRAL
+                                        }
+                                    )
+                                }
+                            }
                             Text(
                                 UiText.get(context, "Сигнал: ", "Signal: ") + DiagnosticsDisplay.signalLabel(cell.signalDbm, isRussian) +
                                     " · " + UiText.get(context, "возраст: ", "age: ") + DiagnosticsDisplay.observationAge(cell.ageSeconds, isRussian),
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            if (checkStatus != null && checkStatus.checkedProviders.isNotEmpty()) {
+                                val coordsPart = if (checkStatus.latitude != null && checkStatus.longitude != null) {
+                                    " · ${"%.4f".format(java.util.Locale.US, checkStatus.latitude)}, ${"%.4f".format(java.util.Locale.US, checkStatus.longitude)}"
+                                } else ""
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Проверка (${checkStatus.checkedProviders.joinToString("/")}): ${checkStatus.badgeLabel(true)}$coordsPart",
+                                        "Check (${checkStatus.checkedProviders.joinToString("/")}): ${checkStatus.badgeLabel(false)}$coordsPart"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (checkStatus.state == CellTowerCheckState.NOT_FOUND || checkStatus.state == CellTowerCheckState.DOWNGRADE_2G) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
                             RadioChannelDecoder.decode(cell.technology, cell.channelNumber, state.activeRegion?.ituRegion)?.let { decoded ->
                                 Text(
                                     UiText.get(context, "Диапазон: ", "Band: ") + DiagnosticsDisplay.decodedChannel(decoded, isRussian),
@@ -376,6 +467,35 @@ internal fun CellularScreen(
                                     UiText.get(context, "Время измерения: ", "Observation timestamp: ") + DiagnosticsDisplay.observationTime(cell.timestampNanos, isRussian),
                                     style = MaterialTheme.typography.bodySmall
                                 )
+                            }
+                            if (key != null && state.blacklistRules.blacklistEnabled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (isBlacklisted) onRemoveCellFromBlacklist(key) else onAddCellToBlacklist(key)
+                                        },
+                                        modifier = Modifier.weight(1f).heightIn(min = 40.dp)
+                                    ) {
+                                        Text(
+                                            if (isBlacklisted) UiText.get(context, "Убрать из ЧС", "Unblacklist")
+                                            else UiText.get(context, "В ЧС", "Blacklist")
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (isTrusted) onUntrustCell(key) else onTrustCell(key)
+                                        },
+                                        modifier = Modifier.weight(1f).heightIn(min = 40.dp)
+                                    ) {
+                                        Text(
+                                            if (isTrusted) UiText.get(context, "Снять доверие", "Untrust")
+                                            else UiText.get(context, "Доверять", "Trust")
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -449,11 +569,35 @@ internal fun CellularScreen(
                         Text(
                             UiText.get(
                                 context,
-                                "Гибридная проверка БС (Offline-First · Room: ${state.cachedTowerCount})",
-                                "Hybrid cell check (Offline-First · Room: ${state.cachedTowerCount})"
+                                "Автопроверка каждой БС и гибридная база (Room: ${state.cachedTowerCount})",
+                                "Per-BS auto-verification & hybrid cache (Room: ${state.cachedTowerCount})"
                             ),
                             style = MaterialTheme.typography.titleSmall
                         )
+                        Text(
+                            UiText.get(
+                                context,
+                                if (state.autoVerifyConfig.autoVerifyEachCell) {
+                                    "Автопроверка каждой БС: ВКЛ (${state.autoVerifyConfig.activeProviderSummary(true, offlineOnly)})"
+                                } else {
+                                    "Автопроверка каждой БС: ВЫКЛ (только вручную)"
+                                },
+                                if (state.autoVerifyConfig.autoVerifyEachCell) {
+                                    "Auto-verify each BS: ON (${state.autoVerifyConfig.activeProviderSummary(false, offlineOnly)})"
+                                } else {
+                                    "Auto-verify each BS: OFF (manual only)"
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        state.batchVerifySummary?.let { summary ->
+                            Text(
+                                text = summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                         state.hybridStatus?.let { statusText ->
                             val isAlert = state.hybridResult is CellVerificationResult.Downgrade2GAlert ||
                                 state.hybridResult is CellVerificationResult.UnknownSuspicious
@@ -474,6 +618,19 @@ internal fun CellularScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Button(
+                            onClick = onVerifyAllCellsNow,
+                            enabled = !state.isReadingCells && !state.isBatchVerifyingCells && observations.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                if (state.isBatchVerifyingCells) {
+                                    UiText.get(context, "Проверка всех БС…", "Verifying all towers…")
+                                } else {
+                                    UiText.get(context, "Проверить все наблюдаемые БС сейчас", "Verify all observed towers now")
+                                }
+                            )
+                        }
                         OutlinedButton(
                             onClick = { onVerifyHybrid(!offlineOnly) },
                             enabled = !state.isReadingCells && !state.isVerifyingHybrid,
@@ -481,11 +638,17 @@ internal fun CellularScreen(
                         ) {
                             Text(
                                 if (offlineOnly) {
-                                    UiText.get(context, "Проверить соту в локальной базе Room", "Verify cell in local Room cache")
+                                    UiText.get(context, "Проверить serving cell в локальной базе Room", "Verify serving cell in local Room cache")
                                 } else {
-                                    UiText.get(context, "Проверить: Room → BeaconDB → Unwired Labs", "Verify: Room → BeaconDB → Unwired Labs")
+                                    UiText.get(context, "Проверить serving cell: Room → BeaconDB → Unwired Labs", "Verify serving cell: Room → BeaconDB → Unwired Labs")
                                 }
                             )
+                        }
+                        OutlinedButton(
+                            onClick = onOpenCellPolicySettings,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text(UiText.get(context, "Настройки автопроверки и Чёрного списка (ЧС)", "Auto-verify & Blacklist settings"))
                         }
                         OutlinedButton(
                             onClick = onImportCellDump,
@@ -511,6 +674,95 @@ internal fun CellularScreen(
                         }
                         state.importStatus?.let { imp ->
                             Text(imp, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                if (state.blacklistRules.blacklistEnabled) {
+                    var blacklistExpanded by remember { mutableStateOf(state.blacklistedCells.isNotEmpty()) }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(
+                            1.dp,
+                            if (state.blacklistedCells.isNotEmpty()) MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        )
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { blacklistExpanded = !blacklistExpanded },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Чёрный список БС (ЧС): ${state.blacklistedCells.size} · доверенных: ${state.trustedCells.size}",
+                                        "Cell Blacklist: ${state.blacklistedCells.size} · trusted: ${state.trustedCells.size}"
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                HelpIconButton(topicId = "cell_blacklist", compact = true)
+                            }
+                            Text(
+                                CellBlacklistEvaluator.platformBoundaryNotice(isRussian),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (blacklistExpanded) {
+                                if (state.blacklistedCells.isEmpty()) {
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "Чёрный список пуст. Подозрительные БС добавляются автоматически по включённым правилам или кнопкой «В ЧС» на карточке соты.",
+                                            "Blacklist is empty. Suspicious towers are added automatically by active rules or via the Blacklist button on any cell row."
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                } else {
+                                    for (entry in state.blacklistedCells.take(10)) {
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f),
+                                            shape = MaterialTheme.shapes.small
+                                        ) {
+                                            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(
+                                                    "${entry.key.technology} ${entry.key.mcc}/${entry.key.mnc} LAC=${entry.key.areaCode} CID=${entry.key.cellId} · ×${entry.hitCount}",
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                                if (entry.reasonSummary.isNotBlank()) {
+                                                    Text(entry.reasonSummary, style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                                    OutlinedButton(
+                                                        onClick = { onRemoveCellFromBlacklist(entry.key) },
+                                                        modifier = Modifier.weight(1f).heightIn(min = 38.dp)
+                                                    ) {
+                                                        Text(UiText.get(context, "Убрать", "Remove"))
+                                                    }
+                                                    OutlinedButton(
+                                                        onClick = { onTrustCell(entry.key) },
+                                                        modifier = Modifier.weight(1f).heightIn(min = 38.dp)
+                                                    ) {
+                                                        Text(UiText.get(context, "Доверять", "Trust"))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = onClearBlacklist,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                                    ) {
+                                        Text(UiText.get(context, "Очистить весь ЧС БС", "Clear all blacklisted towers"))
+                                    }
+                                }
+                            }
                         }
                     }
                 }

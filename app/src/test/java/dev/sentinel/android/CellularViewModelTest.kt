@@ -484,13 +484,140 @@ class CellularViewModelTest {
         assertNull(lockedCipher.source)
     }
 
+    @Test
+    fun refreshCellsAutoVerifiesServingAndNeighborsAndAutoBlacklistsAfterMissThreshold() {
+        val serving = cell(technology = "LTE", cellId = 1001L)
+        val neighbor = cell(technology = "LTE", cellId = 1002L, registered = false)
+        val verifiedCids = mutableListOf<Long>()
+        val ocidCids = mutableListOf<Long>()
+        val alerts = mutableListOf<String>()
+        var savedRegistryText = ""
+
+        val repo = object : CellRepository {
+            override suspend fun verifyTower(
+                tower: CellTower,
+                previousRadioType: CellRadioType?,
+                unwiredLabsToken: String?,
+                allowNetwork: Boolean
+            ): CellVerificationResult {
+                verifiedCids += tower.cid
+                return if (tower.cid == 1001L) {
+                    CellVerificationResult.Verified(tower, 52.52, 13.40, 150, CellVerificationSource.BEACON_DB)
+                } else {
+                    CellVerificationResult.UnknownSuspicious(tower, "Not in BeaconDB")
+                }
+            }
+
+            override suspend fun importArchiveDump(towers: List<CachedCellTowerRecord>) = Unit
+        }
+
+        val viewModel = CellularViewModel(
+            readCells = { CellularDiagnostics.Result("ok", listOf(serving, neighbor)) },
+            lookupCell = { _, obs ->
+                ocidCids += (obs.cellId ?: -1L)
+                OpenCellIdLookup.Result(null, null, null, null, null, "Not found", false, notFoundInDatabase = true)
+            },
+            clearLookupCache = {},
+            hybridRepository = repo,
+            persistApiKeys = true,
+            loadSavedApiKeys = { StoredApiKeys(openCellIdKey = "ocid-test-key") },
+            loadAutoVerifyPolicy = {
+                dev.sentinel.android.cell.CellAutoVerifyConfig.Defaults.copy(minProviderIntervalMs = 0L)
+            },
+            loadBlacklistRules = {
+                dev.sentinel.android.cell.CellBlacklistRulesConfig.Defaults.copy(minMissesBeforeBlacklist = 2)
+            },
+            saveBlacklistRegistry = { savedRegistryText = it.serialize() },
+            onBlacklistAlert = { alerts += it }
+        )
+        idleMainLooper()
+
+        // First refresh: both serving (1001) and neighbor (1002) are auto-verified; 1002 falls back to OpenCellID and misses once
+        viewModel.refreshCells(unlocked = true, isRussian = false) { _, _ -> }
+        idleMainLooper()
+
+        assertEquals(listOf(1001L, 1002L), verifiedCids)
+        assertEquals(listOf(1002L), ocidCids)
+        val s1 = viewModel.uiState.value
+        assertEquals(2, s1.cellCheckStatuses.size)
+        assertTrue(s1.findings.any { it.code == "UNVERIFIED_NEIGHBOR_CELLS" })
+        assertEquals(0, s1.blacklistedCells.size) // 1 miss < threshold 2
+
+        // Second refresh: neighbor 1002 misses a 2nd time -> automatically added to Blacklist (ЧС) + alert fired
+        viewModel.refreshCells(unlocked = true, isRussian = false) { _, _ -> }
+        idleMainLooper()
+
+        val s2 = viewModel.uiState.value
+        assertEquals(1, s2.blacklistedCells.size)
+        assertEquals(1002L, s2.blacklistedCells.first().key.cellId)
+        assertTrue(s2.findings.any { it.code == "BLACKLISTED_NEIGHBOR_CELLS" })
+        assertTrue(alerts.isNotEmpty())
+        assertTrue(savedRegistryText.contains("1002"))
+
+        // Trusting the tower removes it from blacklist and prevents re-blacklisting on 3rd refresh
+        val neighborKey = s2.blacklistedCells.first().key
+        viewModel.trustCell(neighborKey, isRussian = false)
+        assertEquals(0, viewModel.uiState.value.blacklistedCells.size)
+        assertTrue(neighborKey in viewModel.uiState.value.trustedCells)
+
+        viewModel.refreshCells(unlocked = true, isRussian = false) { _, _ -> }
+        idleMainLooper()
+        assertEquals(0, viewModel.uiState.value.blacklistedCells.size)
+    }
+
+    @Test
+    fun disablingAutoVerifySkipsAutomaticProviderCallsAndAllowsManualBlacklistControls() {
+        val serving = cell(technology = "LTE", cellId = 2001L)
+        val calls = AtomicInteger(0)
+        val repo = object : CellRepository {
+            override suspend fun verifyTower(
+                tower: CellTower,
+                previousRadioType: CellRadioType?,
+                unwiredLabsToken: String?,
+                allowNetwork: Boolean
+            ): CellVerificationResult {
+                calls.incrementAndGet()
+                return CellVerificationResult.Verified(tower, 50.0, 10.0, 100, CellVerificationSource.BEACON_DB)
+            }
+
+            override suspend fun importArchiveDump(towers: List<CachedCellTowerRecord>) = Unit
+        }
+
+        val viewModel = CellularViewModel(
+            readCells = { CellularDiagnostics.Result("ok", listOf(serving)) },
+            lookupCell = { _, _ -> error("Should not run automatically") },
+            clearLookupCache = {},
+            hybridRepository = repo,
+            loadAutoVerifyPolicy = {
+                dev.sentinel.android.cell.CellAutoVerifyConfig.Defaults.copy(autoVerifyEachCell = false)
+            }
+        )
+        idleMainLooper()
+
+        viewModel.refreshCells(unlocked = true, isRussian = false) { _, _ -> }
+        idleMainLooper()
+        assertEquals(0, calls.get())
+
+        // Manual verify all still runs on demand
+        viewModel.verifyAllObservedCellsNow(unlocked = true, isRussian = false) { _, _ -> }
+        idleMainLooper()
+        assertEquals(1, calls.get())
+
+        // Manual blacklist add & remove updates findings immediately
+        val key = viewModel.toTowerKey(serving)!!
+        viewModel.addCellToBlacklist(key, reason = "manual check", isRussian = false)
+        assertTrue(viewModel.uiState.value.findings.any { it.code == "BLACKLISTED_SERVING_CELL" })
+        viewModel.removeCellFromBlacklist(key, isRussian = false)
+        assertFalse(viewModel.uiState.value.findings.any { it.code == "BLACKLISTED_SERVING_CELL" })
+    }
+
     private fun idleMainLooper() {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
 
-    private fun cell(technology: String, cellId: Long) = CellularDiagnostics.CellObservation(
+    private fun cell(technology: String, cellId: Long, registered: Boolean = true) = CellularDiagnostics.CellObservation(
         technology = technology,
-        registered = true,
+        registered = registered,
         identity = "250/01, CI=$cellId",
         signalDbm = -85,
         timestampNanos = 1_000_000_000L,
