@@ -1,0 +1,7 @@
+dev.sentinel.android.legacy-pngs-0 /opt/code/sentinel-android/legacy/build/generated/res/pngs/debug
+dev.sentinel.android.legacy-resValues-1 /opt/code/sentinel-android/legacy/build/generated/res/resValues/debug
+dev.sentinel.android.legacy-packageDebugResources-2 /opt/code/sentinel-android/legacy/build/intermediates/incremental/debug/packageDebugResources/merged.dir
+dev.sentinel.android.legacy-packageDebugResources-3 /opt/code/sentinel-android/legacy/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
+dev.sentinel.android.legacy-debug-4 /opt/code/sentinel-android/legacy/build/intermediates/merged_res/debug/mergeDebugResources
+dev.sentinel.android.legacy-debug-5 /opt/code/sentinel-android/legacy/src/debug/res
+dev.sentinel.android.legacy-main-6 /opt/code/sentinel-android/legacy/src/main/res

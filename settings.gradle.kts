@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Sentinel"
-include(":app", ":core:model")
+include(":app", ":core:model", ":legacy")

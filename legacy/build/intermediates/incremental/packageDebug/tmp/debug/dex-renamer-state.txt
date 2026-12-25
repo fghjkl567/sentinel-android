@@ -1,0 +1,4 @@
+#Fri Dec 25 10:56:10 MSK 2026
+base.0=/opt/code/sentinel-android/legacy/build/intermediates/dex/debug/mergeDexDebug/classes.dex
+renamed.0=classes.dex
+path.0=classes.dex
