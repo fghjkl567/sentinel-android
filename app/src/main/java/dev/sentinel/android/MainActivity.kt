@@ -2319,7 +2319,6 @@ private fun SentinelApp(
                         fun isCrossTabCardVisible(id: String): Boolean = when (id) {
                             "acoustic" -> moduleConfig.acousticEnabled && acousticState != null
                             "masking" -> moduleConfig.audioMaskingEnabled && maskingState != null
-                            "trigger" -> moduleConfig.acousticTriggerEnabled
                             "room_check" -> true
                             "map" -> moduleConfig.mapLayerEnabled && mapState != null
                             "cellular" -> moduleConfig.cellularEnabled && cellularState != null
@@ -2332,6 +2331,7 @@ private fun SentinelApp(
 
                         val allVisibleSettingsIds = cardOrder.forTab(ReorderableTab.SETTINGS).filter { id ->
                             when (id) {
+                                "trigger" -> moduleConfig.acousticTriggerEnabled
                                 "api_keys" -> !BuildConfig.OFFLINE_ONLY
                                 "cell_blacklist" -> moduleConfig.cellularEnabled && cellularState != null
                                 "profile" -> moduleConfig.profileEnabled && profileState != null
@@ -2491,83 +2491,6 @@ private fun SentinelApp(
                                             },
                                             onResetMasking = {
                                                 masking.resetDefaults(UiText.isRussian(context))
-                                            }
-                                        )
-                                            }
-                                            "trigger" -> if (moduleConfig.acousticTriggerEnabled) {
-                                                AcousticTriggerScreen(
-                                            config = triggerConfig,
-                                            monitorConfig = monitorConfig,
-                                            serviceState = monitorServiceState,
-                                            playbackState = playbackState,
-                                            onUpdateConfig = { next ->
-                                                triggerConfig = next
-                                                monitorConfigStore.saveTrigger(next)
-                                            },
-                                            onToggleMonitorBarkInBackground = { enabled ->
-                                                val next = monitorConfig.copy(monitorBarkTrigger = enabled)
-                                                monitorConfig = next
-                                                monitorConfigStore.saveMonitor(next)
-                                            },
-                                            onToggleServiceRunning = toggleBackgroundMonitor,
-                                            onTestResponseTone = {
-                                                if (playbackState.isPlaying) {
-                                                    TriggerActionExecutor.stopActivePlayback()
-                                                } else {
-                                                    val cfg = triggerConfig
-                                                    val durMs = cfg.resolveDurationMs()
-                                                    val lbl = cfg.responseMode.label(UiText.isRussian(context))
-                                                    when (cfg.responseMode) {
-                                                        TriggerResponseMode.NOTIFY_ONLY -> Unit
-                                                        TriggerResponseMode.EXTERNAL_MEDIA_APP -> {
-                                                            scope.launch(Dispatchers.Default) {
-                                                                TriggerActionExecutor.launchMediaTarget(context, cfg.mediaTarget, focusApp = cfg.focusMediaApp)
-                                                            }
-                                                        }
-                                                        TriggerResponseMode.MASKING_PINK_NOISE -> {
-                                                            TriggerActionExecutor.launchManagedPlayback(isInfinite = durMs <= 0, label = lbl) {
-                                                                TriggerActionExecutor.playMaskingBurstBlocking(
-                                                                    MaskingNoiseProfile.PINK,
-                                                                    durMs,
-                                                                    cfg.safeVolumeFraction
-                                                                )
-                                                            }
-                                                        }
-                                                        else -> {
-                                                            TriggerActionExecutor.launchManagedPlayback(isInfinite = durMs <= 0, label = lbl) {
-                                                                TriggerActionExecutor.playToneBlocking(
-                                                                    mode = cfg.responseMode,
-                                                                    highFreqHz = cfg.safeHighFreqHz,
-                                                                    waveform = cfg.hfWaveform,
-                                                                    durationMs = durMs,
-                                                                    volumeFraction = cfg.safeVolumeFraction
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            onToggleContinuousPlayback = {
-                                                val cfg = triggerConfig
-                                                val lbl = cfg.responseMode.label(UiText.isRussian(context))
-                                                when (cfg.responseMode) {
-                                                    TriggerResponseMode.MASKING_PINK_NOISE ->
-                                                        TriggerActionExecutor.startOrToggleContinuousNoise(MaskingNoiseProfile.PINK, cfg.safeVolumeFraction, lbl)
-                                                    TriggerResponseMode.AUDIBLE_DETERRENT,
-                                                    TriggerResponseMode.HIGH_FREQ_TONE ->
-                                                        TriggerActionExecutor.startOrToggleContinuousTone(
-                                                            mode = cfg.responseMode,
-                                                            highFreqHz = cfg.safeHighFreqHz,
-                                                            waveform = cfg.hfWaveform,
-                                                            volumeFraction = cfg.safeVolumeFraction,
-                                                            label = lbl
-                                                        )
-                                                    else -> Unit
-                                                }
-                                            },
-                                            onResetTrigger = {
-                                                TriggerActionExecutor.stopActivePlayback()
-                                                triggerConfig = monitorConfigStore.resetTrigger()
                                             }
                                         )
                                             }
@@ -2909,7 +2832,7 @@ private fun SentinelApp(
                                                     "Triggers: ${monitorServiceState.barkTriggers}"
                                                 ),
                                                 tone = if (trigActive) StatusTone.OK else StatusTone.NEUTRAL,
-                                                targetTab = SentinelTab.AUDIO,
+                                                targetTab = SentinelTab.SETTINGS,
                                                 targetSection = "trigger"
                                             )
                                         )
@@ -3341,9 +3264,9 @@ private fun SentinelApp(
                                     },
                                     onJumpToEventSection = { target ->
                                         when (target) {
-                                            "acoustic", "trigger", "masking", "room_check" -> navigateTo(SentinelTab.AUDIO, target)
+                                            "acoustic", "masking", "room_check" -> navigateTo(SentinelTab.AUDIO, target)
                                             "cellular", "network", "map", "radio", "wireless", "nearby_devices" -> navigateTo(SentinelTab.NETWORK, target)
-                                            "hygiene", "modules", "api_keys", "cell_blacklist", "offline_storage", "app_audit", "privacy" -> navigateTo(SentinelTab.SETTINGS, target)
+                                            "trigger", "trigger_us", "trigger_peak", "monitoring", "hygiene", "modules", "api_keys", "cell_blacklist", "offline_storage", "app_audit", "privacy" -> navigateTo(SentinelTab.SETTINGS, target)
                                             else -> navigateTo(SentinelTab.SETTINGS, "privacy")
                                         }
                                     },
@@ -3381,6 +3304,7 @@ private fun SentinelApp(
                                 }
                                 val allVisibleSettings = cardOrder.forTab(ReorderableTab.SETTINGS).filter { id ->
                                     when (id) {
+                                        "trigger" -> moduleConfig.acousticTriggerEnabled
                                         "api_keys" -> !BuildConfig.OFFLINE_ONLY
                                         "cell_blacklist" -> moduleConfig.cellularEnabled && cellularState != null
                                         "profile" -> moduleConfig.profileEnabled && profileState != null
@@ -3711,6 +3635,83 @@ private fun SentinelApp(
                                         monitorConfigStore.saveMonitor(next)
                                     }
                                 )
+                                            "trigger" -> if (moduleConfig.acousticTriggerEnabled) {
+                                                AcousticTriggerScreen(
+                                                    config = triggerConfig,
+                                                    monitorConfig = monitorConfig,
+                                                    serviceState = monitorServiceState,
+                                                    playbackState = playbackState,
+                                                    onUpdateConfig = { next ->
+                                                        triggerConfig = next
+                                                        monitorConfigStore.saveTrigger(next)
+                                                    },
+                                                    onToggleMonitorBarkInBackground = { enabled ->
+                                                        val next = monitorConfig.copy(monitorBarkTrigger = enabled)
+                                                        monitorConfig = next
+                                                        monitorConfigStore.saveMonitor(next)
+                                                    },
+                                                    onToggleServiceRunning = toggleBackgroundMonitor,
+                                                    onTestResponseTone = {
+                                                        if (playbackState.isPlaying) {
+                                                            TriggerActionExecutor.stopActivePlayback()
+                                                        } else {
+                                                            val cfg = triggerConfig
+                                                            val durMs = cfg.resolveDurationMs()
+                                                            val lbl = cfg.responseMode.label(UiText.isRussian(context))
+                                                            when (cfg.responseMode) {
+                                                                TriggerResponseMode.NOTIFY_ONLY -> Unit
+                                                                TriggerResponseMode.EXTERNAL_MEDIA_APP -> {
+                                                                    scope.launch(Dispatchers.Default) {
+                                                                        TriggerActionExecutor.launchMediaTarget(context, cfg.mediaTarget, focusApp = cfg.focusMediaApp)
+                                                                    }
+                                                                }
+                                                                TriggerResponseMode.MASKING_PINK_NOISE -> {
+                                                                    TriggerActionExecutor.launchManagedPlayback(isInfinite = durMs <= 0, label = lbl) {
+                                                                        TriggerActionExecutor.playMaskingBurstBlocking(
+                                                                            MaskingNoiseProfile.PINK,
+                                                                            durMs,
+                                                                            cfg.safeVolumeFraction
+                                                                        )
+                                                                    }
+                                                                }
+                                                                else -> {
+                                                                    TriggerActionExecutor.launchManagedPlayback(isInfinite = durMs <= 0, label = lbl) {
+                                                                        TriggerActionExecutor.playToneBlocking(
+                                                                            mode = cfg.responseMode,
+                                                                            highFreqHz = cfg.safeHighFreqHz,
+                                                                            waveform = cfg.hfWaveform,
+                                                                            durationMs = durMs,
+                                                                            volumeFraction = cfg.safeVolumeFraction
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                    onToggleContinuousPlayback = {
+                                                        val cfg = triggerConfig
+                                                        val lbl = cfg.responseMode.label(UiText.isRussian(context))
+                                                        when (cfg.responseMode) {
+                                                            TriggerResponseMode.MASKING_PINK_NOISE ->
+                                                                TriggerActionExecutor.startOrToggleContinuousNoise(MaskingNoiseProfile.PINK, cfg.safeVolumeFraction, lbl)
+                                                            TriggerResponseMode.AUDIBLE_DETERRENT,
+                                                            TriggerResponseMode.HIGH_FREQ_TONE ->
+                                                                TriggerActionExecutor.startOrToggleContinuousTone(
+                                                                    mode = cfg.responseMode,
+                                                                    highFreqHz = cfg.safeHighFreqHz,
+                                                                    waveform = cfg.hfWaveform,
+                                                                    volumeFraction = cfg.safeVolumeFraction,
+                                                                    label = lbl
+                                                                )
+                                                            else -> Unit
+                                                        }
+                                                    },
+                                                    onResetTrigger = {
+                                                        TriggerActionExecutor.stopActivePlayback()
+                                                        triggerConfig = monitorConfigStore.resetTrigger()
+                                                    }
+                                                )
+                                            }
                                             "api_keys" -> if (!BuildConfig.OFFLINE_ONLY) {
                                                 val storedFallback = remember(apiKeyLoadStatus, apiKeyBackupStatus, cellularState?.openCellIdKey, mapState?.userProviderApiKey) {
                                                     apiKeyStore.load()

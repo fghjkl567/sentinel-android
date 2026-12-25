@@ -106,5 +106,17 @@ class CardOrderConfigTest {
         // Normalization strips malformed keys
         val normalized = CardOrderConfig.normalizeCollapsed(listOf("audio:masking", "badkey", "unknown:map", "network:cellular"))
         assertEquals(setOf("audio:masking", "network:cellular"), normalized)
+
+        // Legacy saved audio order containing "trigger" migrates cleanly out of AUDIO and into SETTINGS
+        val migrated = CardOrderConfig.normalizeAll(
+            mapOf(
+                ReorderableTab.OVERVIEW to ReorderableTab.OVERVIEW.defaultCardIds(),
+                ReorderableTab.AUDIO to listOf("acoustic", "masking", "trigger", "room_check"),
+                ReorderableTab.NETWORK to ReorderableTab.NETWORK.defaultCardIds(),
+                ReorderableTab.SETTINGS to listOf("app_profiles", "monitoring", "trigger_us", "trigger_peak")
+            )
+        )
+        assertFalse("trigger" in migrated.getValue(ReorderableTab.AUDIO))
+        assertTrue("trigger" in migrated.getValue(ReorderableTab.SETTINGS))
     }
 }

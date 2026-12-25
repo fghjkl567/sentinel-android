@@ -104,6 +104,7 @@ class OfflineTriangulationFallbackDiscreetTest {
         assertNotNull(SettingsCategory.forCardId("discreet_mode"))
         assertNotNull(SettingsCategory.forCardId("offline_storage"))
         assertNotNull(SettingsCategory.forCardId("journal_prefs"))
+        assertEquals(SettingsCategory.MONITORING_AND_TRIGGERS, SettingsCategory.forCardId("trigger"))
         assertEquals(defaultCards, SettingsSearchCatalog.entries.map { it.cardId }.toSet())
 
         assertTrue(SettingsSearchCatalog.search("pin", isRussian = true).any { it.cardId == "privacy" })
@@ -111,5 +112,6 @@ class OfflineTriangulationFallbackDiscreetTest {
         assertTrue(SettingsSearchCatalog.search("фокус карта", isRussian = true).any { it.cardId == "offline_storage" })
         assertTrue(SettingsSearchCatalog.search("фон калибровка", isRussian = true).any { it.cardId == "app_profiles" })
         assertTrue(SettingsSearchCatalog.search("уведомл фильтр", isRussian = true).any { it.cardId == "monitoring" })
+        assertTrue(SettingsSearchCatalog.search("лай собак", isRussian = true).any { it.cardId == "trigger" })
     }
 }

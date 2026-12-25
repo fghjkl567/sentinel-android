@@ -24,7 +24,7 @@ enum class SettingsCategory(
     ),
     MONITORING_AND_TRIGGERS(
         group = SettingsGroup.PROTECTION,
-        cardIds = listOf("monitoring", "trigger_us", "trigger_peak")
+        cardIds = listOf("monitoring", "trigger_us", "trigger_peak", "trigger")
     ),
     CELL_MAPS_AND_KEYS(
         group = SettingsGroup.PROTECTION,
@@ -54,7 +54,7 @@ enum class SettingsCategory(
 
     fun subtitle(isRussian: Boolean): String = when (this) {
         PROFILES_AND_AUTO -> if (isRussian) "Авто-профиль, калибровка фона среды, готовые и свои пресеты" else "Auto profile, ambient calibration, built-in & custom presets"
-        MONITORING_AND_TRIGGERS -> if (isRussian) "Фон, фильтр уведомлений телефона, УЗ-маяк и пик шума" else "Background monitor, OS notification filter, US & peak triggers"
+        MONITORING_AND_TRIGGERS -> if (isRussian) "Фон, фильтр уведомлений, УЗ-маяк, пик шума и лай собак" else "Background monitor, OS filter, US, peak & dog bark triggers"
         CELL_MAPS_AND_KEYS -> if (isRussian) "Проверка БС и ЧС, фокус карты, офлайн-базы, ключи и .skeys" else "BS verification & blacklist, map focus, offline cache, keys & .skeys"
         SECURITY_AND_ACCESS -> if (isRussian) "PIN / Duress / Guest, маскировка, USB / Anti-Tamper, аудит прав" else "PIN / Duress / Guest, discreet mode, USB / Anti-Tamper, app audit"
         APPEARANCE_AND_LAYOUT -> if (isRussian) "Темы и палитры, стиль шапки «Обзора», порядок ⇄, фильтры журнала" else "Themes, Overview header style, cross-tab card order, journal filters"
@@ -85,6 +85,7 @@ object SettingsSearchCatalog {
         SettingsSearchEntry("monitoring", SettingsCategory.MONITORING_AND_TRIGGERS, "мониторинг фон уведомления шторка фильтр эхо тайлы старт background monitor notification filter grace"),
         SettingsSearchEntry("trigger_us", SettingsCategory.MONITORING_AND_TRIGGERS, "триггер прослушка ультразвук маяк шум музыка авиарежим ultrasonic beacon trigger masking"),
         SettingsSearchEntry("trigger_peak", SettingsCategory.MONITORING_AND_TRIGGERS, "триггер пик шум голос порог dbfs spectrum peak threshold"),
+        SettingsSearchEntry("trigger", SettingsCategory.MONITORING_AND_TRIGGERS, "триггер лай собака всплеск отпугиватель вч свип импульс trigger bark dog burst deterrent hf sweep"),
         SettingsSearchEntry("cell_blacklist", SettingsCategory.CELL_MAPS_AND_KEYS, "соты бс вышка чс черный список opencellid beacondb cell tower blacklist"),
         SettingsSearchEntry("offline_storage", SettingsCategory.CELL_MAPS_AND_KEYS, "карта фокус последняя бс офлайн тайлы mbtiles gps триангуляция map focus offline cache"),
         SettingsSearchEntry("api_keys", SettingsCategory.CELL_MAPS_AND_KEYS, "ключи api opencellid unwired skeys бэкап резервная копия backup"),

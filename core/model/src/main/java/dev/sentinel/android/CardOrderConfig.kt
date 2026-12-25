@@ -15,7 +15,7 @@ enum class ReorderableTab(val prefKey: String) {
 
     fun defaultCardIds(): List<String> = when (this) {
         OVERVIEW -> listOf("traffic_light", "spectrum", "map", "tiles")
-        AUDIO -> listOf("acoustic", "masking", "trigger", "room_check")
+        AUDIO -> listOf("acoustic", "masking", "room_check")
         NETWORK -> listOf("map", "cellular", "nearby_devices", "network", "wireless", "radio")
         SETTINGS -> listOf(
             "app_profiles",
@@ -24,6 +24,7 @@ enum class ReorderableTab(val prefKey: String) {
             "monitoring",
             "trigger_us",
             "trigger_peak",
+            "trigger",
             "api_keys",
             "cell_blacklist",
             "offline_storage",
@@ -182,7 +183,6 @@ data class CardOrderConfig(
         val CROSS_TAB_MOVABLE_IDS: Set<String> = setOf(
             "acoustic",
             "masking",
-            "trigger",
             "room_check",
             "map",
             "cellular",
@@ -261,7 +261,7 @@ data class CardOrderConfig(
 
             "acoustic" -> if (isRussian) "Спектр и ВЧ/УЗ анализ" else "Spectrum & HF/US analysis"
             "masking" -> if (isRussian) "Акустическая маскировка" else "Acoustic masking"
-            "trigger" -> if (isRussian) "Триггер лая / всплесков" else "Bark / burst trigger"
+            "trigger" -> if (isRussian) "Триггер: лай собаки / всплески" else "Trigger: dog bark / bursts"
             "room_check" -> if (isRussian) "Проверка комнаты" else "Room check"
 
             "map" -> if (isRussian) "Карта и базовые станции" else "Map & base stations"
