@@ -77,20 +77,29 @@ Live Compose Canvas screens (audio spectrum), animations, and background alerts 
    ```bash
    adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'
    ```
-   - If `mCurrentFocus=` is transiently empty during a Compose/window animation, retry 2–3 times (0.5 s apart) before deciding it drifted.
-   - Abort or recover via `KEYCODE_BACK` / relaunch if `mCurrentFocus` does **not** contain `dev.sentinel.android` (never scroll inside Android system settings or the notification shade).
+   - If `mCurrentFocus=` is transiently empty or `null` during a Compose/window animation or dropdown dismissal, retry 2–3 times (0.4–0.5 s apart) before deciding it drifted.
+   - Compose `DropdownMenu` popups temporarily report `mCurrentFocus=... Всплывающее окно` or `PopupWindow`; treat that as valid **only** when `mFocusedApp` still contains `dev.sentinel.android` (including Discreet Mode aliases like `MainActivityAlias...`).
+   - Abort or recover via `KEYCODE_BACK` / relaunch if focus leaves `dev.sentinel.android` (e.g., user switched apps, screen locked into `NotificationShade`, or system settings opened).
    - If the app itself triggered a focus jump (e.g., into Airplane/Wireless settings while in foreground), treat it as an **app bug**, fix the app logic, and retest.
 3. **Reliable UI hierarchy dump on animated Canvas screens**:
    - Always pass `--compressed` and retry up to 5–6 times with short pauses (handles both exit `137` and exit `255`):
      ```bash
      adb shell uiautomator dump --compressed /sdcard/ui.xml
      ```
+   - **Compose `RowSwitch` toggles**: tapping the horizontal center of a `RowSwitch` row can miss the `Switch` thumb. Locate the `checkable` node by Y-offset next to its label, tap near its right edge (`right - 70`), and verify the resulting `checked` state / status pill text (`Активен` / `ВКЛ` / `Выкл`) in a follow-up dump.
 4. **Verify security & stability invariants**:
    - `FLAG_SECURE` active on app window:
      ```bash
      adb shell dumpsys window windows | grep -A 6 'dev.sentinel.android'
      ```
      Confirm `SECURE` is present in window flags.
+   - **Microphone contention & live ultrasonic trigger verification (Android 10+)**:
+     - Two apps cannot share active unmuted microphone capture on Android 10+. Check active sessions before blaming DSP:
+       ```bash
+       adb shell dumpsys audio | grep -A 15 "RecordActivityMonitor dump time"
+       ```
+       Confirm `dev.sentinel.android` shows `silenced:false` and note the active source (`UNPROCESSED` vs `MIC`, `48000Hz`).
+     - To test live ultrasonic FSK detection + white-noise masking from host speakers, generate a short 48 kHz FSK WAV (`18.1 ↔ 18.75 kHz`) in scratch, check host volume with `pactl get-sink-volume @DEFAULT_SINK@` (never raise host speaker volume without user consent), play via `pw-play`, and verify `AudioPlaybackConfiguration ... state:started` for Sentinel's UID in `adb shell dumpsys audio`, followed by clean stop after the burst.
    - Dual-SIM cellular visibility on Wi-Fi (when SIM is inserted and Location is ON): verify the Network tab reports serving/neighbor cells rather than an empty list.
    - Zero crashes or ANRs in `logcat`:
      ```bash
@@ -106,4 +115,4 @@ adb uninstall dev.sentinel.android.test || true
 adb shell rm -f /sdcard/ui.xml
 ```
 
-Never record the device's model name, serial number, phone numbers, or real Cell IDs in reports, docs, or commits.
+Never record the device's model name, serial number, phone numbers, real GPS coordinates (e.g., from Journal UI dumps), or real Cell IDs in replies, reports, docs, or commits.
