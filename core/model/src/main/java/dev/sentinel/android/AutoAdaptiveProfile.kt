@@ -23,6 +23,35 @@ enum class AutoTriggerDefenseLevel {
         BALANCED_MASKING -> if (isRussian) "Сбалансированный (маскировка + УЗ на улице)" else "Balanced (masking + outdoor HF)"
         MAX_SHIELD -> if (isRussian) "Максимальный щит (полная автозащита)" else "Max Shield (full auto-defense)"
     }
+
+    fun shortLabel(isRussian: Boolean): String = when (this) {
+        SILENT_NOTIFY -> if (isRussian) "Тихо" else "Quiet"
+        BALANCED_MASKING -> if (isRussian) "Баланс" else "Balanced"
+        MAX_SHIELD -> if (isRussian) "Макс" else "Max"
+    }
+
+    fun next(): AutoTriggerDefenseLevel = when (this) {
+        SILENT_NOTIFY -> BALANCED_MASKING
+        BALANCED_MASKING -> MAX_SHIELD
+        MAX_SHIELD -> SILENT_NOTIFY
+    }
+}
+
+enum class OverviewHeaderStyle(val prefValue: String) {
+    TACTICAL_BAR("tactical_bar"),
+    MINIMAL("minimal"),
+    COMPACT_ROW("compact_row");
+
+    fun label(isRussian: Boolean): String = when (this) {
+        TACTICAL_BAR -> if (isRussian) "Тактический бар (Авто + Щит + Шум)" else "Tactical bar (Auto + Shield + Noise)"
+        MINIMAL -> if (isRussian) "Минимализм (1 ряд: Авто + Калибр.)" else "Minimal (1 row: Auto + Adapt)"
+        COMPACT_ROW -> if (isRussian) "Компактный ряд (Авто + Вид + Калибр.)" else "Compact row (Auto + View + Adapt)"
+    }
+
+    companion object {
+        fun fromPref(value: String?): OverviewHeaderStyle =
+            entries.firstOrNull { it.prefValue == value } ?: TACTICAL_BAR
+    }
 }
 
 data class AutoProfileConfig(

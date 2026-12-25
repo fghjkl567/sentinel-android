@@ -3,10 +3,12 @@ package dev.sentinel.android
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -65,6 +68,8 @@ internal fun DashboardScreen(
     headingFocus: FocusRequester,
     moduleConfig: ModuleConfig,
     detailedView: Boolean,
+    overviewHeaderStyle: OverviewHeaderStyle = OverviewHeaderStyle.TACTICAL_BAR,
+    quickMaskingActive: Boolean = false,
     onlineTilesEnabled: Boolean = !BuildConfig.OFFLINE_ONLY,
     monitorRunning: Boolean = false,
     trafficLight: PrivacyTrafficLightStatus? = null,
@@ -80,6 +85,8 @@ internal fun DashboardScreen(
     onApplyProfile: (AppEnvironmentProfile) -> Unit = {},
     onToggleAutoProfile: (Boolean) -> Unit = {},
     onSelectAutoDefenseLevel: (AutoTriggerDefenseLevel) -> Unit = {},
+    onCycleAutoDefenseLevel: () -> Unit = {},
+    onToggleQuickMasking: () -> Unit = {},
     onCalibrateAutoProfileNow: () -> Unit = {},
     onOpenProfileSettings: () -> Unit = onOpenSettings,
     onOpenPrivacyDashboard: () -> Unit = {},
@@ -116,10 +123,39 @@ internal fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SentinelHeading(Modifier.focusRequester(headingFocus).focusable())
-                    StatusPill(
-                        text = "${moduleConfig.activeCount}/${moduleConfig.totalCount}",
-                        tone = if (moduleConfig.anyEnabled) StatusTone.OK else StatusTone.NEUTRAL
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (overviewHeaderStyle != OverviewHeaderStyle.COMPACT_ROW) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = if (detailedView) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (detailedView) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable(onClick = onToggleDetailed)
+                            ) {
+                                Text(
+                                    text = if (detailedView) UiText.get(context, "Подробно", "Detailed")
+                                    else UiText.get(context, "Кратко", "Brief"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (detailedView) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                        StatusPill(
+                            text = "${moduleConfig.activeCount}/${moduleConfig.totalCount}",
+                            tone = if (moduleConfig.anyEnabled) StatusTone.OK else StatusTone.NEUTRAL
+                        )
+                    }
                 }
                 Text(
                     UiText.get(
@@ -130,33 +166,6 @@ internal fun DashboardScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = onToggleDetailed,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    ) {
-                        Text(
-                            if (detailedView) UiText.get(context, "Подробный вид", "Detailed")
-                            else UiText.get(context, "Основной вид", "Overview"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    ) {
-                        Text(
-                            UiText.get(context, "Темы и модули", "Themes & modules"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
 
                 // Quick Environment & Auto-Profile control bar right at top of Overview
                 val allProfiles = remember(customProfiles) {
@@ -164,28 +173,36 @@ internal fun DashboardScreen(
                 }
                 val currentProfile = allProfiles.firstOrNull { it.id == activeProfileId }
                 var profileMenuOpen by remember { mutableStateOf(false) }
+                val shortProfileName = when (currentProfile?.id) {
+                    AppEnvironmentProfileCatalog.INDOOR.id -> if (isRussian) "Дома" else "Home"
+                    AppEnvironmentProfileCatalog.OUTDOOR.id -> if (isRussian) "Улица" else "Outdoors"
+                    AppEnvironmentProfileCatalog.OFFICE.id -> if (isRussian) "Офис" else "Office"
+                    AppEnvironmentProfileCatalog.TRAVEL.id -> if (isRussian) "Дорога" else "Travel"
+                    AppEnvironmentProfileCatalog.STEALTH.id -> if (isRussian) "Тишина" else "Stealth"
+                    else -> currentProfile?.displayName(isRussian)
+                }
                 val activeProfileLabel = when {
-                    autoProfileConfig.enabled && autoProfileConfig.autoAdaptTriggers &&
-                        autoProfileConfig.defenseLevel == AutoTriggerDefenseLevel.MAX_SHIELD && currentProfile != null ->
-                        UiText.get(context, "Авто·Щит · ${currentProfile.nameRu}", "Auto·Shield · ${currentProfile.nameEn}")
-                    autoProfileConfig.enabled && currentProfile != null ->
-                        UiText.get(context, "Авто · ${currentProfile.nameRu}", "Auto · ${currentProfile.nameEn}")
+                    overviewHeaderStyle == OverviewHeaderStyle.COMPACT_ROW -> when {
+                        autoProfileConfig.enabled -> UiText.get(context, "Авто", "Auto")
+                        shortProfileName != null -> shortProfileName
+                        else -> UiText.get(context, "Профиль", "Profile")
+                    }
+                    autoProfileConfig.enabled && shortProfileName != null ->
+                        UiText.get(context, "Авто · $shortProfileName", "Auto · $shortProfileName")
                     autoProfileConfig.enabled ->
-                        UiText.get(context, "Авто-профиль (ВКЛ)", "Auto profile (ON)")
-                    currentProfile != null ->
-                        UiText.get(context, "Профиль: ${currentProfile.nameRu}", "Profile: ${currentProfile.nameEn}")
+                        UiText.get(context, "Авто-профиль", "Auto profile")
+                    shortProfileName != null ->
+                        UiText.get(context, "Профиль: $shortProfileName", "Profile: $shortProfileName")
                     else ->
-                        UiText.get(context, "Профиль: Выбрать", "Profile: Choose")
+                        UiText.get(context, "Профиль", "Profile")
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(modifier = Modifier.weight(1f)) {
+                @Composable
+                fun ProfileDropdownBox(modifier: Modifier) {
+                    Box(modifier = modifier) {
                         OutlinedButton(
                             onClick = { profileMenuOpen = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
                         ) {
                             Text(
@@ -263,14 +280,138 @@ internal fun DashboardScreen(
                             )
                         }
                     }
-                    Button(
-                        onClick = onCalibrateAutoProfileNow,
-                        modifier = Modifier.heightIn(min = 46.dp)
-                    ) {
-                        Text(
-                            UiText.get(context, "Калибр.", "Adapt"),
-                            maxLines = 1
-                        )
+                }
+
+                when (overviewHeaderStyle) {
+                    OverviewHeaderStyle.COMPACT_ROW -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ProfileDropdownBox(Modifier.weight(1f))
+                            OutlinedButton(
+                                onClick = onToggleDetailed,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(0.95f).heightIn(min = 46.dp)
+                            ) {
+                                Text(
+                                    if (detailedView) UiText.get(context, "Подробно", "Detailed")
+                                    else UiText.get(context, "Кратко", "Brief"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Button(
+                                onClick = onCalibrateAutoProfileNow,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(0.95f).heightIn(min = 46.dp)
+                            ) {
+                                Text(
+                                    UiText.get(context, "Калибр.", "Adapt"),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    OverviewHeaderStyle.MINIMAL -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ProfileDropdownBox(Modifier.weight(1f))
+                            Button(
+                                onClick = onCalibrateAutoProfileNow,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier.heightIn(min = 46.dp)
+                            ) {
+                                Text(
+                                    UiText.get(context, "Калибр.", "Adapt"),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    OverviewHeaderStyle.TACTICAL_BAR -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ProfileDropdownBox(Modifier.weight(1f))
+                            Button(
+                                onClick = onCalibrateAutoProfileNow,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier.heightIn(min = 46.dp)
+                            ) {
+                                Text(
+                                    UiText.get(context, "Калибр.", "Adapt"),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val shieldActive = autoProfileConfig.enabled && autoProfileConfig.autoAdaptTriggers
+                            val shieldText = if (shieldActive) {
+                                UiText.get(
+                                    context,
+                                    "Щит: ${autoProfileConfig.defenseLevel.shortLabel(true)}",
+                                    "Shield: ${autoProfileConfig.defenseLevel.shortLabel(false)}"
+                                )
+                            } else {
+                                UiText.get(context, "Щит: Ручной", "Shield: Manual")
+                            }
+                            OutlinedButton(
+                                onClick = onCycleAutoDefenseLevel,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (shieldActive && autoProfileConfig.defenseLevel == AutoTriggerDefenseLevel.MAX_SHIELD)
+                                        MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                            ) {
+                                Text(
+                                    text = shieldText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (quickMaskingActive) {
+                                Button(
+                                    onClick = onToggleQuickMasking,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                                ) {
+                                    Text(
+                                        UiText.get(context, "Стоп шум", "Stop noise"),
+                                        maxLines = 1
+                                    )
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = onToggleQuickMasking,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                                ) {
+                                    Text(
+                                        UiText.get(context, "Шум-защита", "Noise mask"),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 if (!profileStatusHint.isNullOrBlank()) {

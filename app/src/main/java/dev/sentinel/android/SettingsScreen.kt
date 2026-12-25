@@ -56,10 +56,12 @@ internal fun AppearanceAndBehaviorCard(
     themeMode: SentinelThemeMode,
     palette: SentinelPalette,
     detailedView: Boolean,
+    overviewHeaderStyle: OverviewHeaderStyle = OverviewHeaderStyle.TACTICAL_BAR,
     neighborSpoilerThreshold: Int?,
     onSelectThemeMode: (SentinelThemeMode) -> Unit,
     onSelectPalette: (SentinelPalette) -> Unit,
     onDetailedViewChanged: (Boolean) -> Unit,
+    onSelectOverviewHeaderStyle: (OverviewHeaderStyle) -> Unit = {},
     onSelectNeighborSpoiler: (Int?) -> Unit,
     onResetAppearance: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -154,6 +156,13 @@ internal fun AppearanceAndBehaviorCard(
                     }
                 }
             }
+
+            SentinelDropdownButton(
+                label = UiText.get(context, "Стиль шапки «Обзора»", "Overview header style"),
+                options = OverviewHeaderStyle.entries.map { it to it.label(isRussian) },
+                selected = overviewHeaderStyle,
+                onSelect = onSelectOverviewHeaderStyle
+            )
 
             RowSwitch(
                 label = UiText.get(

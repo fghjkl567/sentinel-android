@@ -148,4 +148,16 @@ class AutoAdaptiveProfileTest {
         )
         assertFalse(liveThreat.cooldownActive)
     }
+
+    @Test
+    fun overviewHeaderStyleAndDefenseLevelCyclePredictably() {
+        assertEquals(OverviewHeaderStyle.TACTICAL_BAR, OverviewHeaderStyle.fromPref(null))
+        assertEquals(OverviewHeaderStyle.MINIMAL, OverviewHeaderStyle.fromPref("minimal"))
+        assertEquals(OverviewHeaderStyle.COMPACT_ROW, OverviewHeaderStyle.fromPref("compact_row"))
+        assertEquals(OverviewHeaderStyle.TACTICAL_BAR, OverviewHeaderStyle.fromPref("unknown_value"))
+
+        assertEquals(AutoTriggerDefenseLevel.BALANCED_MASKING, AutoTriggerDefenseLevel.SILENT_NOTIFY.next())
+        assertEquals(AutoTriggerDefenseLevel.MAX_SHIELD, AutoTriggerDefenseLevel.BALANCED_MASKING.next())
+        assertEquals(AutoTriggerDefenseLevel.SILENT_NOTIFY, AutoTriggerDefenseLevel.MAX_SHIELD.next())
+    }
 }

@@ -674,6 +674,7 @@ private fun SentinelApp(
     }
     var themeMode by remember(appearancePrefs) { mutableStateOf(SentinelThemeMode.fromPref(appearancePrefs.getString("theme_mode", "system"))) }
     var colorPalette by remember(appearancePrefs) { mutableStateOf(SentinelPalette.fromPref(appearancePrefs.getString("palette_mode", SentinelPalette.AMOLED_COBALT.prefValue))) }
+    var overviewHeaderStyle by remember(appearancePrefs) { mutableStateOf(OverviewHeaderStyle.fromPref(appearancePrefs.getString("overview_header_style", OverviewHeaderStyle.TACTICAL_BAR.prefValue))) }
     var detailedView by remember(appearancePrefs) { mutableStateOf(appearancePrefs.getBoolean("detailed_view", false)) }
     var activeTab by remember { mutableStateOf(SentinelTab.OVERVIEW) }
     var pendingSection by remember { mutableStateOf<String?>(null) }
@@ -1776,6 +1777,10 @@ private fun SentinelApp(
                     colorPalette = chosen
                     appearancePrefs.edit().putString("palette_mode", chosen.prefValue).apply()
                 }
+                val selectOverviewHeaderStyle: (OverviewHeaderStyle) -> Unit = { style ->
+                    overviewHeaderStyle = style
+                    appearancePrefs.edit().putString("overview_header_style", style.prefValue).apply()
+                }
                 val triggerAcousticPrimary: () -> Unit = {
                     if (moduleConfig.acousticEnabled) {
                         val acoustic = acousticHandle.get()
@@ -2412,6 +2417,8 @@ private fun SentinelApp(
                                     headingFocus = headingFocus,
                                     moduleConfig = moduleConfig,
                                     detailedView = detailedView,
+                                    overviewHeaderStyle = overviewHeaderStyle,
+                                    quickMaskingActive = (maskingState?.isPlaying == true) || playbackState.isPlaying,
                                     onlineTilesEnabled = monitorConfig.effectiveOnlineTiles(BuildConfig.OFFLINE_ONLY),
                                     monitorRunning = monitorServiceState.isRunning,
                                     trafficLight = trafficLight,
@@ -2449,6 +2456,42 @@ private fun SentinelApp(
                                         autoProfileConfig = next
                                         appProfileStore.saveAutoConfig(next)
                                         runAutoProfileCalibration(forceApply = true, overrideConfig = next)
+                                    },
+                                    onCycleAutoDefenseLevel = {
+                                        val nextLevel = if (autoProfileConfig.enabled && autoProfileConfig.autoAdaptTriggers) {
+                                            autoProfileConfig.defenseLevel.next()
+                                        } else {
+                                            AutoTriggerDefenseLevel.BALANCED_MASKING
+                                        }
+                                        val next = autoProfileConfig.copy(
+                                            enabled = true,
+                                            applyMode = AutoProfileApplyMode.AUTO_APPLY,
+                                            autoAdaptTriggers = true,
+                                            defenseLevel = nextLevel
+                                        )
+                                        autoProfileConfig = next
+                                        appProfileStore.saveAutoConfig(next)
+                                        runAutoProfileCalibration(forceApply = true, overrideConfig = next)
+                                    },
+                                    onToggleQuickMasking = {
+                                        val isRu = UiText.isRussian(context)
+                                        when {
+                                            playbackState.isPlaying -> {
+                                                TriggerActionExecutor.stopActivePlayback()
+                                                recordEvent("AUDIO", UiText.get(isRu, "Быстрая шум-защита остановлена", "Quick noise mask stopped"))
+                                            }
+                                            maskingState?.isPlaying == true -> {
+                                                maskingHandle.ifInitialized { it.stopIfRunning(isRu) }
+                                            }
+                                            else -> {
+                                                TriggerActionExecutor.startOrToggleContinuousNoise(
+                                                    MaskingNoiseProfile.SPEECH_SHAPED,
+                                                    0.55f,
+                                                    UiText.get(isRu, "Речеподобный шум (Обзор)", "Speech-shaped noise (Overview)")
+                                                )
+                                                recordEvent("AUDIO", UiText.get(isRu, "Запущена быстрая шум-защита с Обзора", "Started quick noise mask from Overview"))
+                                            }
+                                        }
                                     },
                                     onCalibrateAutoProfileNow = {
                                         runAutoProfileCalibration(forceApply = true)
@@ -3231,10 +3274,12 @@ private fun SentinelApp(
                                     themeMode = themeMode,
                                     palette = colorPalette,
                                     detailedView = detailedView,
+                                    overviewHeaderStyle = overviewHeaderStyle,
                                     neighborSpoilerThreshold = storageLimits.neighborCellSpoilerThreshold,
                                     onSelectThemeMode = selectThemeMode,
                                     onSelectPalette = selectPalette,
                                     onDetailedViewChanged = setDetailed,
+                                    onSelectOverviewHeaderStyle = selectOverviewHeaderStyle,
                                     onSelectNeighborSpoiler = { threshold ->
                                         val next = storageLimits.copy(neighborCellSpoilerThreshold = threshold)
                                         storageLimitsStore.save(next)
@@ -3243,6 +3288,7 @@ private fun SentinelApp(
                                     onResetAppearance = {
                                         selectThemeMode(SentinelThemeMode.SYSTEM)
                                         selectPalette(SentinelPalette.AMOLED_COBALT)
+                                        selectOverviewHeaderStyle(OverviewHeaderStyle.TACTICAL_BAR)
                                         setDetailed(false)
                                         val next = storageLimits.copy(
                                             neighborCellSpoilerThreshold = StorageBudgetCatalog.DEFAULT_NEIGHBOR_SPOILER_THRESHOLD
@@ -3897,6 +3943,7 @@ private fun SentinelApp(
                                                     MapTileLoader.clearCache()
                                                     selectThemeMode(SentinelThemeMode.SYSTEM)
                                                     selectPalette(SentinelPalette.AMOLED_COBALT)
+                                                    selectOverviewHeaderStyle(OverviewHeaderStyle.TACTICAL_BAR)
                                                     setDetailed(false)
                                                     moduleConfig = moduleStore.resetDefaults()
                                                     storageLimits = storageLimitsStore.resetDefaults()
