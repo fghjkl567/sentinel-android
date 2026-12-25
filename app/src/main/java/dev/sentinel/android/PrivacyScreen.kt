@@ -74,6 +74,11 @@ internal fun PrivacyScreen(
     onConfigureGuestPin: (currentPrimary: String, guest: String, confirm: String) -> Unit = { _, _, _ -> },
     onDisableGuestPin: (currentPrimary: String) -> Unit = {},
     onSaveEmergencyContact: (enabled: Boolean, recipient: String, message: String) -> Unit = { _, _, _ -> },
+    deviceWipeConfig: DeviceWipeConfig = DeviceWipeConfig(),
+    deviceAdminActive: Boolean = false,
+    onUpdateDeviceWipeConfig: (DeviceWipeConfig) -> Unit = {},
+    onRequestDeviceAdmin: () -> Unit = {},
+    onRevokeDeviceAdmin: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -438,6 +443,83 @@ internal fun PrivacyScreen(
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 ) {
                                     Text(UiText.get(context, "Сохранить настройки контакта", "Save contact settings"))
+                                }
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Полный заводской сброс устройства по Duress PIN (Android Device Admin)",
+                                        "Full-device Factory Reset on Duress PIN (Android Device Admin)"
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Text(
+                                    DeviceWipeCoordinator.honestWipeExplanation(UiText.isRussian(context)),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    if (deviceAdminActive) {
+                                        UiText.get(context, "Статус Android Device Admin: АКТИВЕН", "Android Device Admin status: ACTIVE")
+                                    } else {
+                                        UiText.get(context, "Статус Android Device Admin: НЕ ВЫДАН", "Android Device Admin status: NOT GRANTED")
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (deviceAdminActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                RowSwitch(
+                                    label = UiText.get(
+                                        context,
+                                        "Перезаписывать файлы Sentinel случайными байтами перед удалением (best-effort)",
+                                        "Overwrite Sentinel files with random bytes before delete (best-effort)"
+                                    ),
+                                    checked = deviceWipeConfig.overwriteSentinelFilesBeforeDelete,
+                                    onCheckedChange = {
+                                        onUpdateDeviceWipeConfig(deviceWipeConfig.copy(overwriteSentinelFilesBeforeDelete = it))
+                                    }
+                                )
+                                RowSwitch(
+                                    label = UiText.get(
+                                        context,
+                                        "Выполнять системный заводской сброс всего телефона при вводе Duress PIN",
+                                        "Trigger full Android Factory Reset when Duress PIN is entered"
+                                    ),
+                                    checked = deviceWipeConfig.factoryResetOnDuressEnabled,
+                                    enabled = deviceAdminActive || !deviceWipeConfig.factoryResetOnDuressEnabled,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled && !deviceAdminActive) {
+                                            onRequestDeviceAdmin()
+                                        } else {
+                                            onUpdateDeviceWipeConfig(deviceWipeConfig.copy(factoryResetOnDuressEnabled = enabled))
+                                        }
+                                    }
+                                )
+                                if (deviceWipeConfig.factoryResetOnDuressEnabled) {
+                                    RowSwitch(
+                                        label = UiText.get(
+                                            context,
+                                            "Также очищать внешний накопитель (WIPE_EXTERNAL_STORAGE)",
+                                            "Also wipe external storage (WIPE_EXTERNAL_STORAGE)"
+                                        ),
+                                        checked = deviceWipeConfig.wipeExternalStorage,
+                                        onCheckedChange = {
+                                            onUpdateDeviceWipeConfig(deviceWipeConfig.copy(wipeExternalStorage = it))
+                                        }
+                                    )
+                                }
+                                if (!deviceAdminActive) {
+                                    OutlinedButton(
+                                        onClick = onRequestDeviceAdmin,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) {
+                                        Text(UiText.get(context, "Выдать права Android Device Admin", "Grant Android Device Admin"))
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = onRevokeDeviceAdmin,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) {
+                                        Text(UiText.get(context, "Отозвать права Device Admin", "Revoke Device Admin"))
+                                    }
                                 }
                                 Text(
                                     UiText.get(

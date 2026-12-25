@@ -396,7 +396,14 @@ private fun SentinelApp(
     val context = LocalContext.current
     val marker = remember(context) { VaultDestructionMarker(context) }
     val duressCoordinator = remember(context) { DuressDestructionCoordinator(context) }
+    val deviceWipeCoordinator = remember(context) { DeviceWipeCoordinator(context) }
     val emergencyNotifier = remember(context) { EmergencyContactNotifier(context) }
+    var deviceWipeConfig by remember(deviceWipeCoordinator) { mutableStateOf(deviceWipeCoordinator.loadConfig()) }
+    var deviceAdminActive by remember(deviceWipeCoordinator) { mutableStateOf(deviceWipeCoordinator.isDeviceAdminActive()) }
+    val deviceAdminLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        deviceAdminActive = deviceWipeCoordinator.isDeviceAdminActive()
+        deviceWipeConfig = deviceWipeCoordinator.loadConfig()
+    }
     var recoveryState by remember(marker) { mutableStateOf(duressCoordinator.inspectStartupRecovery()) }
     var recoveryStatusMsg by remember { mutableStateOf("") }
     var blocked by remember(marker) { mutableStateOf(marker.present) }
@@ -1114,7 +1121,8 @@ private fun SentinelApp(
                                         withContext(Dispatchers.IO) {
                                             duressCoordinator.executeDestruction(
                                                 emergencyNotifier = emergencyNotifier,
-                                                isRussian = UiText.isRussian(context)
+                                                isRussian = UiText.isRussian(context),
+                                                deviceWipeCoordinator = deviceWipeCoordinator
                                             )
                                         }
                                         recoveryState = duressCoordinator.inspectStartupRecovery()
@@ -3248,6 +3256,23 @@ private fun SentinelApp(
                                         onSaveEmergencyContact = { enabled, recipient, msg ->
                                             emergencyContactCfg = emergencyNotifier.saveConfig(enabled, recipient, msg)
                                             secondaryPinStatus = UiText.get(context, "Настройки экстренного контакта сохранены.", "Emergency contact settings saved.")
+                                        },
+                                        deviceWipeConfig = deviceWipeConfig,
+                                        deviceAdminActive = deviceAdminActive,
+                                        onUpdateDeviceWipeConfig = { next ->
+                                            deviceWipeConfig = deviceWipeCoordinator.saveConfig(next)
+                                        },
+                                        onRequestDeviceAdmin = {
+                                            runCatching {
+                                                deviceAdminLauncher.launch(
+                                                    deviceWipeCoordinator.buildActivationIntent(UiText.isRussian(context))
+                                                )
+                                            }
+                                        },
+                                        onRevokeDeviceAdmin = {
+                                            deviceWipeCoordinator.revokeDeviceAdmin()
+                                            deviceAdminActive = deviceWipeCoordinator.isDeviceAdminActive()
+                                            deviceWipeConfig = deviceWipeCoordinator.loadConfig()
                                         },
                                         exportStatus = exportStatus,
                                         onExportRedactedReport = {

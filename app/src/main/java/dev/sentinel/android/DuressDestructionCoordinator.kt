@@ -16,7 +16,8 @@ data class DestructionOutcome(
     val keysRevoked: Boolean,
     val decryptBlockedVerified: Boolean,
     val filesCleaned: Boolean,
-    val notificationResult: EmergencyNotificationResult? = null
+    val notificationResult: EmergencyNotificationResult? = null,
+    val deviceWipeStatus: WipeAttemptStatus = WipeAttemptStatus.DISABLED
 ) {
     val fullyCleaned: Boolean
         get() = markerCommitted && keysRevoked && decryptBlockedVerified && filesCleaned
@@ -72,7 +73,8 @@ internal class DuressDestructionCoordinator internal constructor(
      */
     fun executeDestruction(
         emergencyNotifier: EmergencyContactNotifier? = null,
-        isRussian: Boolean = true
+        isRussian: Boolean = true,
+        deviceWipeCoordinator: DeviceWipeCoordinator? = null
     ): DestructionOutcome = synchronized(EventLogger.LOCK) {
         // Step 1: Write and verify durable destruction marker before irreversible actions.
         val markerOk = try {
@@ -116,12 +118,21 @@ internal class DuressDestructionCoordinator internal constructor(
             runCatching { notifier.notifyIfEnabled(isRussian) }.getOrNull()
         }
 
+        // Optional user-consented full-device factory reset via Android Device Admin (ONLY after Sentinel key revocation).
+        val wipeStatus = if (decryptBlocked && deviceWipeCoordinator != null) {
+            runCatching { deviceWipeCoordinator.triggerFactoryResetIfAuthorized() }
+                .getOrDefault(WipeAttemptStatus.BLOCKED_BY_OS)
+        } else {
+            WipeAttemptStatus.DISABLED
+        }
+
         DestructionOutcome(
             markerCommitted = true,
             keysRevoked = allKeysRevoked,
             decryptBlockedVerified = decryptBlocked,
             filesCleaned = filesCleaned,
-            notificationResult = notification
+            notificationResult = notification,
+            deviceWipeStatus = wipeStatus
         )
     }
 
@@ -184,6 +195,12 @@ internal class DuressDestructionCoordinator internal constructor(
     }
 
     private fun deleteAtomicFile(base: File): Boolean {
+        val overwrite = DeviceWipeCoordinator(app).loadConfig().overwriteSentinelFilesBeforeDelete
+        if (overwrite) {
+            DeviceWipeCoordinator.overwriteFileBestEffort(base)
+            DeviceWipeCoordinator.overwriteFileBestEffort(File(base.path + ".new"))
+            DeviceWipeCoordinator.overwriteFileBestEffort(File(base.path + ".bak"))
+        }
         runCatching { AtomicFile(base).delete() }
         runCatching { File(base.path + ".new").delete() }
         runCatching { File(base.path + ".bak").delete() }
