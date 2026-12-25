@@ -273,9 +273,16 @@ data class UltrasonicTriggerConfig(
     val reaction: SurveillanceReactionConfig = SurveillanceReactionConfig(
         action = SurveillanceReactionAction.NOTIFY_ONLY
     ),
-    val cooldownTiming: FlexibleTimingSpec = FlexibleTimingSpec.fromSeconds(cooldownSeconds)
+    val cooldownTiming: FlexibleTimingSpec = FlexibleTimingSpec.fromSeconds(cooldownSeconds),
+    val minConsecutiveFrames: Int = DEFAULT_MIN_CONSECUTIVE_FRAMES,
+    val minSnrDb: Double = DEFAULT_MIN_SNR_DB,
+    val minPeakDbfs: Double = DEFAULT_MIN_PEAK_DBFS,
+    val ignoreSteadyElectronicsHum: Boolean = true
 ) {
     val safeCooldownMs: Long get() = cooldownSeconds.coerceIn(0, 3_600) * 1_000L
+    val safeMinConsecutiveFrames: Int get() = minConsecutiveFrames.coerceIn(MIN_CONSECUTIVE_FRAMES, MAX_CONSECUTIVE_FRAMES)
+    val safeMinSnrDb: Double get() = minSnrDb.coerceIn(MIN_SNR_DB, MAX_SNR_DB)
+    val safeMinPeakDbfs: Double get() = minPeakDbfs.coerceIn(MIN_PEAK_DBFS, MAX_PEAK_DBFS)
 
     fun withCooldownTiming(spec: FlexibleTimingSpec): UltrasonicTriggerConfig {
         val norm = spec.normalized()
@@ -283,6 +290,15 @@ data class UltrasonicTriggerConfig(
     }
 
     companion object {
+        const val MIN_CONSECUTIVE_FRAMES = 1
+        const val MAX_CONSECUTIVE_FRAMES = 10
+        const val DEFAULT_MIN_CONSECUTIVE_FRAMES = 3
+        const val MIN_SNR_DB = 8.0
+        const val MAX_SNR_DB = 30.0
+        const val DEFAULT_MIN_SNR_DB = 14.0
+        const val MIN_PEAK_DBFS = -95.0
+        const val MAX_PEAK_DBFS = -30.0
+        const val DEFAULT_MIN_PEAK_DBFS = -75.0
         val Defaults = UltrasonicTriggerConfig()
     }
 }

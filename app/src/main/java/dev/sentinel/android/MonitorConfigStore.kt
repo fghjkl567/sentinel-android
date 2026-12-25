@@ -62,7 +62,14 @@ internal class MonitorConfigStore(context: Context) {
             notifyOnTrigger = prefs.getBoolean(KEY_US_NOTIFY, true),
             cooldownSeconds = usCdSec,
             reaction = loadReaction("us", SurveillanceReactionAction.NOTIFY_ONLY),
-            cooldownTiming = FlexibleTimingSpec.deserialize(prefs.getString(KEY_US_COOLDOWN_TIMING, null), usCdSec)
+            cooldownTiming = FlexibleTimingSpec.deserialize(prefs.getString(KEY_US_COOLDOWN_TIMING, null), usCdSec),
+            minConsecutiveFrames = prefs.getInt(KEY_US_MIN_FRAMES, UltrasonicTriggerConfig.DEFAULT_MIN_CONSECUTIVE_FRAMES)
+                .coerceIn(UltrasonicTriggerConfig.MIN_CONSECUTIVE_FRAMES, UltrasonicTriggerConfig.MAX_CONSECUTIVE_FRAMES),
+            minSnrDb = prefs.getFloat(KEY_US_MIN_SNR_DB, UltrasonicTriggerConfig.DEFAULT_MIN_SNR_DB.toFloat()).toDouble()
+                .coerceIn(UltrasonicTriggerConfig.MIN_SNR_DB, UltrasonicTriggerConfig.MAX_SNR_DB),
+            minPeakDbfs = prefs.getFloat(KEY_US_MIN_PEAK_DBFS, UltrasonicTriggerConfig.DEFAULT_MIN_PEAK_DBFS.toFloat()).toDouble()
+                .coerceIn(UltrasonicTriggerConfig.MIN_PEAK_DBFS, UltrasonicTriggerConfig.MAX_PEAK_DBFS),
+            ignoreSteadyElectronicsHum = prefs.getBoolean(KEY_US_IGNORE_PSU_HUM, true)
         )
         val peakCdSec = prefs.getInt(KEY_PEAK_COOLDOWN, 10).coerceIn(0, 3_600)
         val peakTrigger = SpectrumPeakTriggerConfig(
@@ -127,6 +134,10 @@ internal class MonitorConfigStore(context: Context) {
             putBoolean(KEY_US_NOTIFY, config.ultrasonicTrigger.notifyOnTrigger)
             putInt(KEY_US_COOLDOWN, config.ultrasonicTrigger.cooldownSeconds.coerceIn(0, 3_600))
             putString(KEY_US_COOLDOWN_TIMING, config.ultrasonicTrigger.cooldownTiming.serialize())
+            putInt(KEY_US_MIN_FRAMES, config.ultrasonicTrigger.safeMinConsecutiveFrames)
+            putFloat(KEY_US_MIN_SNR_DB, config.ultrasonicTrigger.safeMinSnrDb.toFloat())
+            putFloat(KEY_US_MIN_PEAK_DBFS, config.ultrasonicTrigger.safeMinPeakDbfs.toFloat())
+            putBoolean(KEY_US_IGNORE_PSU_HUM, config.ultrasonicTrigger.ignoreSteadyElectronicsHum)
             putReaction("us", config.ultrasonicTrigger.reaction)
             putBoolean(KEY_PEAK_ENABLED, config.spectrumPeakTrigger.enabled)
             putBoolean(KEY_PEAK_NOTIFY, config.spectrumPeakTrigger.notifyOnTrigger)
@@ -225,6 +236,10 @@ internal class MonitorConfigStore(context: Context) {
         private const val KEY_US_NOTIFY = "us_trigger_notify"
         private const val KEY_US_COOLDOWN = "us_trigger_cooldown"
         private const val KEY_US_COOLDOWN_TIMING = "us_trigger_cooldown_timing"
+        private const val KEY_US_MIN_FRAMES = "us_trigger_min_frames"
+        private const val KEY_US_MIN_SNR_DB = "us_trigger_min_snr_db"
+        private const val KEY_US_MIN_PEAK_DBFS = "us_trigger_min_peak_dbfs"
+        private const val KEY_US_IGNORE_PSU_HUM = "us_trigger_ignore_psu_hum"
         private const val KEY_PEAK_ENABLED = "peak_trigger_enabled"
         private const val KEY_PEAK_NOTIFY = "peak_trigger_notify"
         private const val KEY_PEAK_DBFS = "peak_trigger_dbfs"

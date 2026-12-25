@@ -125,6 +125,50 @@ data class UltrasonicClassificationReport(
 )
 
 object UltrasonicSignalClassifier {
+    /**
+     * Zero-allocation hot-path classifier for fixed ring buffers inside background monitoring.
+     * Classifies [count] samples stored in chronological order in [frequenciesHz] and [snrsDb].
+     */
+    fun classifyArrays(
+        frequenciesHz: DoubleArray,
+        snrsDb: DoubleArray,
+        count: Int,
+        signalKindHint: BeaconSignalKind? = null
+    ): UltrasonicClassification {
+        val n = count.coerceAtMost(minOf(frequenciesHz.size, snrsDb.size))
+        if (n < 3) return UltrasonicClassification.IMPULSIVE_TRANSIENT
+
+        var minF = Double.POSITIVE_INFINITY
+        var maxF = Double.NEGATIVE_INFINITY
+        var sumSnr = 0.0
+        var hopCount = 0
+        for (i in 0 until n) {
+            val f = frequenciesHz[i]
+            if (f < minF) minF = f
+            if (f > maxF) maxF = f
+            sumSnr += snrsDb[i]
+            if (i > 0 && abs(f - frequenciesHz[i - 1]) >= 35.0) {
+                hopCount++
+            }
+        }
+        val driftHz = (maxF - minF).coerceAtLeast(0.0)
+        val meanSnr = sumSnr / n
+        var varSum = 0.0
+        for (i in 0 until n) {
+            val d = snrsDb[i] - meanSnr
+            varSum += d * d
+        }
+        val snrStd = sqrt(varSum / n)
+
+        return when {
+            signalKindHint == BeaconSignalKind.MODULATED_BEACON || (driftHz >= 45.0 && hopCount >= 2) ->
+                UltrasonicClassification.MODULATED_FSK_BEACON
+            driftHz <= 20.0 && snrStd <= 2.8 && n >= 4 ->
+                UltrasonicClassification.PSU_OR_DISPLAY_INTERFERENCE
+            else -> UltrasonicClassification.UNDETERMINED
+        }
+    }
+
     fun classify(
         history: List<UltrasonicPeakSample>,
         signalKindHint: BeaconSignalKind? = null

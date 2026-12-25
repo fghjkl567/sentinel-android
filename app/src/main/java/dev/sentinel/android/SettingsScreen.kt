@@ -584,11 +584,15 @@ internal fun ReactionTriggerCard(
     alertCount: Int,
     cooldownTiming: FlexibleTimingSpec,
     thresholdDbfs: Double? = null,
+    ultrasonicFilterConfig: UltrasonicTriggerConfig? = null,
+    suppressedElectronicsHumCount: Int = 0,
+    suppressedIgnoredBeaconCount: Int = 0,
     reaction: SurveillanceReactionConfig,
     playbackState: ContinuousPlaybackState = ContinuousPlaybackState(),
     onEnabledChanged: (Boolean) -> Unit,
     onNotifyChanged: (Boolean) -> Unit = {},
     onThresholdChanged: ((Double) -> Unit)? = null,
+    onUltrasonicFilterChanged: ((UltrasonicTriggerConfig) -> Unit)? = null,
     onCooldownTimingChanged: (FlexibleTimingSpec) -> Unit,
     onReactionChanged: (SurveillanceReactionConfig) -> Unit,
     onTestReaction: () -> Unit,
@@ -634,6 +638,105 @@ internal fun ReactionTriggerCard(
                     value = thresholdDbfs.toFloat(),
                     onValueChange = { onThresholdChanged(it.toDouble()) },
                     valueRange = -50f..-10f
+                )
+            }
+
+            if (ultrasonicFilterConfig != null && onUltrasonicFilterChanged != null) {
+                if (suppressedElectronicsHumCount > 0 || suppressedIgnoredBeaconCount > 0) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = MaterialTheme.shapes.small
+                    ) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Отфильтровано ложных ВЧ-пиков: БП/экраны — $suppressedElectronicsHumCount · по правилам — $suppressedIgnoredBeaconCount",
+                                "Filtered false HF peaks: PSU/display — $suppressedElectronicsHumCount · ignored rules — $suppressedIgnoredBeaconCount"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                RowSwitch(
+                    label = UiText.get(
+                        context,
+                        "Фильтровать ровный писк БП/экранов (оставить модулированные УЗ-маяки)",
+                        "Filter steady PSU/display hum (keep modulated US beacons)"
+                    ),
+                    checked = ultrasonicFilterConfig.ignoreSteadyElectronicsHum,
+                    onCheckedChange = {
+                        onUltrasonicFilterChanged(ultrasonicFilterConfig.copy(ignoreSteadyElectronicsHum = it))
+                    }
+                )
+                Text(
+                    UiText.get(
+                        context,
+                        "Подтверждение: ${ultrasonicFilterConfig.safeMinConsecutiveFrames} кадр. подряд (1–10)",
+                        "Confirmation: ${ultrasonicFilterConfig.safeMinConsecutiveFrames} consecutive frames (1–10)"
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Slider(
+                    value = ultrasonicFilterConfig.safeMinConsecutiveFrames.toFloat(),
+                    onValueChange = {
+                        onUltrasonicFilterChanged(
+                            ultrasonicFilterConfig.copy(
+                                minConsecutiveFrames = it.roundToInt().coerceIn(
+                                    UltrasonicTriggerConfig.MIN_CONSECUTIVE_FRAMES,
+                                    UltrasonicTriggerConfig.MAX_CONSECUTIVE_FRAMES
+                                )
+                            )
+                        )
+                    },
+                    valueRange = UltrasonicTriggerConfig.MIN_CONSECUTIVE_FRAMES.toFloat()..UltrasonicTriggerConfig.MAX_CONSECUTIVE_FRAMES.toFloat(),
+                    steps = 8
+                )
+                Text(
+                    UiText.get(
+                        context,
+                        "Мин. SNR ВЧ-пика: ${ultrasonicFilterConfig.safeMinSnrDb.roundToInt()} dB (выше = строже)",
+                        "Min HF peak SNR: ${ultrasonicFilterConfig.safeMinSnrDb.roundToInt()} dB (higher = stricter)"
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Slider(
+                    value = ultrasonicFilterConfig.safeMinSnrDb.toFloat(),
+                    onValueChange = {
+                        onUltrasonicFilterChanged(
+                            ultrasonicFilterConfig.copy(
+                                minSnrDb = it.roundToInt().toDouble().coerceIn(
+                                    UltrasonicTriggerConfig.MIN_SNR_DB,
+                                    UltrasonicTriggerConfig.MAX_SNR_DB
+                                )
+                            )
+                        )
+                    },
+                    valueRange = UltrasonicTriggerConfig.MIN_SNR_DB.toFloat()..UltrasonicTriggerConfig.MAX_SNR_DB.toFloat()
+                )
+                Text(
+                    UiText.get(
+                        context,
+                        "Мин. уровень ВЧ-пика: ${ultrasonicFilterConfig.safeMinPeakDbfs.roundToInt()} dBFS",
+                        "Min HF peak level: ${ultrasonicFilterConfig.safeMinPeakDbfs.roundToInt()} dBFS"
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Slider(
+                    value = ultrasonicFilterConfig.safeMinPeakDbfs.toFloat(),
+                    onValueChange = {
+                        onUltrasonicFilterChanged(
+                            ultrasonicFilterConfig.copy(
+                                minPeakDbfs = it.roundToInt().toDouble().coerceIn(
+                                    UltrasonicTriggerConfig.MIN_PEAK_DBFS,
+                                    UltrasonicTriggerConfig.MAX_PEAK_DBFS
+                                )
+                            )
+                        )
+                    },
+                    valueRange = UltrasonicTriggerConfig.MIN_PEAK_DBFS.toFloat()..UltrasonicTriggerConfig.MAX_PEAK_DBFS.toFloat()
                 )
             }
 

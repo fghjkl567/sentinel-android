@@ -304,10 +304,17 @@ class TriggerCooldownGate(
         return fired
     }
 
-    fun onReactionFinished(nowMs: Long, guardMs: Long = 1_500L) {
+    fun onReactionFinished(
+        nowMs: Long,
+        guardMs: Long = 1_500L,
+        restartCooldown: Boolean = false
+    ) {
         val until = nowMs + guardMs.coerceAtLeast(0L)
         if (guardUntilMs == Long.MIN_VALUE || until > guardUntilMs) {
             guardUntilMs = until
+        }
+        if (restartCooldown && lastFiredMs != Long.MIN_VALUE && nowMs > lastFiredMs) {
+            lastFiredMs = nowMs
         }
     }
 

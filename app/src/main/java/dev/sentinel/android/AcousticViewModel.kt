@@ -326,7 +326,10 @@ internal class AcousticViewModel(
             peakHold.update(sample.spectrumDbfs)
         } else current.peakHoldBands
         val maxFrames = waterfallMaxFramesProvider().coerceIn(16, 512)
-        val effectiveMode = if (latestWaterfallMode == WaterfallFrameMode.NORMAL && nextBeacon is BeaconScanResult.Detected) {
+        val effectiveMode = if (latestWaterfallMode == WaterfallFrameMode.NORMAL &&
+            nextBeacon is BeaconScanResult.Detected &&
+            nextBeacon.detection.action != BeaconAction.IGNORE
+        ) {
             WaterfallFrameMode.THREAT_US
         } else {
             latestWaterfallMode
@@ -425,7 +428,8 @@ internal class AcousticViewModel(
                         val frameMode = when {
                             sentinelMaskingNow -> WaterfallFrameMode.MASKING_ACTIVE
                             suppressedByDeviceAudio -> WaterfallFrameMode.DEVICE_FILTERED
-                            nextBeacon is BeaconScanResult.Detected -> WaterfallFrameMode.THREAT_US
+                            nextBeacon is BeaconScanResult.Detected && nextBeacon.detection.action != BeaconAction.IGNORE ->
+                                WaterfallFrameMode.THREAT_US
                             else -> WaterfallFrameMode.NORMAL
                         }
                         val histObs = if (suppressedByDeviceAudio && !sentinelMaskingNow) {

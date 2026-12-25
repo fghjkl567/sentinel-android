@@ -51,6 +51,8 @@ internal data class MonitorServiceState(
     val lastAlertSummary: String? = null,
     val suppressedSelfAudioCount: Int = 0,
     val activeSelfAudioFilterReason: String? = null,
+    val suppressedElectronicsHumCount: Int = 0,
+    val suppressedIgnoredBeaconCount: Int = 0,
     val latestWaterfallMode: WaterfallFrameMode = WaterfallFrameMode.NORMAL,
     val maskingInterventionsCount: Int = 0
 )
@@ -67,15 +69,25 @@ class SentinelMonitorService : Service() {
     private var cameraCallback: CameraManager.AvailabilityCallback? = null
     private val barkDetector = BarkBurstDetector()
     private val beaconDetector = UltrasonicBeaconDetector()
+    private val ultrasonicQualifier = UltrasonicTriggerQualificationGate()
     private val historyTracker = SpectrumHistoryTracker(maxEntries = 32)
     private val spectrumGate = TriggerCooldownGate()
     private val ultrasonicGate = TriggerCooldownGate()
     private val selfAudioGate = DeviceSelfAudioSuppressionGate()
     private var playbackMonitor: DevicePlaybackObserver? = null
+    private var rulesPrefs: android.content.SharedPreferences? = null
+    private var rulesListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
+    @Volatile
+    private var cachedBeaconRules: List<BeaconRule> = emptyList()
     @Volatile
     private var wasMaskingActive: Boolean = false
     @Volatile
     private var activeReactionJob: Job? = null
+
+    private enum class ReactionTriggerSource {
+        SPECTRUM_PEAK,
+        ULTRASONIC
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -153,10 +165,13 @@ class SentinelMonitorService : Service() {
         activeReactionJob = null
         barkDetector.reset()
         beaconDetector.reset()
+        ultrasonicQualifier.resetAll()
         spectrumGate.reset()
         ultrasonicGate.reset()
         selfAudioGate.reset()
         wasMaskingActive = false
+        unregisterBeaconRulesListener()
+        registerBeaconRulesListener()
         playbackMonitor?.stop()
         val devicePlayback = AndroidDevicePlaybackMonitor(applicationContext) { elapsedMs, categoryMask ->
             selfAudioGate.markEvent(elapsedMs, categoryMask)
@@ -169,6 +184,8 @@ class SentinelMonitorService : Service() {
             stoppedByUser = false,
             suppressedSelfAudioCount = 0,
             activeSelfAudioFilterReason = null,
+            suppressedElectronicsHumCount = 0,
+            suppressedIgnoredBeaconCount = 0,
             latestWaterfallMode = WaterfallFrameMode.NORMAL,
             maskingInterventionsCount = 0
         )
@@ -197,6 +214,8 @@ class SentinelMonitorService : Service() {
                         )
                         if (selfSuppression.enteredSuppression || enteredMasking) {
                             barkDetector.reset()
+                            beaconDetector.reset()
+                            ultrasonicQualifier.resetStreak()
                         }
                         val isRussian = UiText.isRussian(applicationContext)
                         val suppressionReasonLabel = if (selfSuppression.suppress) {
@@ -206,9 +225,17 @@ class SentinelMonitorService : Service() {
                         // Ultrasonic scan skipped during masking or phone notification/sound playback & reverberation tail
                         val usCfg = monCfg.ultrasonicTrigger
                         val beaconScan = if (!sentinelMaskingNow && !selfSuppression.suppress && normalizedSpec != null) {
-                            beaconDetector.analyze(normalizedSpec, emptyList())
+                            beaconDetector.analyze(
+                                spectrum = normalizedSpec,
+                                rules = cachedBeaconRules,
+                                minSnrDbOverride = usCfg.safeMinSnrDb,
+                                minPeakDbfsOverride = usCfg.safeMinPeakDbfs
+                            )
                         } else null
-                        val ultrasonicDetected = beaconScan is BeaconScanResult.Detected
+                        val usQualification = if (!sentinelMaskingNow && !selfSuppression.suppress) {
+                            ultrasonicQualifier.evaluate(beaconScan, usCfg)
+                        } else null
+                        val ultrasonicDetected = usQualification?.qualified == true
 
                         val frameMode = when {
                             sentinelMaskingNow -> WaterfallFrameMode.MASKING_ACTIVE
@@ -248,6 +275,8 @@ class SentinelMonitorService : Service() {
                             pendingJournalEntries = nextPendingJournal,
                             suppressedSelfAudioCount = selfSuppression.suppressedEpisodes,
                             activeSelfAudioFilterReason = suppressionReasonLabel,
+                            suppressedElectronicsHumCount = usQualification?.suppressedElectronicsEpisodes ?: cur.suppressedElectronicsHumCount,
+                            suppressedIgnoredBeaconCount = usQualification?.suppressedIgnoredRuleEpisodes ?: cur.suppressedIgnoredBeaconCount,
                             latestWaterfallMode = frameMode,
                             maskingInterventionsCount = cur.maskingInterventionsCount + (if (enteredMasking) 1 else 0)
                         )
@@ -286,11 +315,11 @@ class SentinelMonitorService : Service() {
                             if (monCfg.shouldPostAlert(peakCfg.notifyOnTrigger)) {
                                 postAlertNotification(msg, monCfg)
                             }
-                            executeSurveillanceReactionAsync(peakCfg.reaction)
+                            executeSurveillanceReactionAsync(peakCfg.reaction, ReactionTriggerSource.SPECTRUM_PEAK)
                         }
 
                         // 2. Independent Trigger #2: Ultrasonic / HF surveillance beacon (>= 17.5 kHz)
-                        val usDetected = usCfg.enabled && beaconScan is BeaconScanResult.Detected
+                        val usDetected = usCfg.enabled && ultrasonicDetected && beaconScan is BeaconScanResult.Detected
                         if (ultrasonicGate.evaluateWithSpec(
                                 detected = usDetected,
                                 nowMs = now,
@@ -316,7 +345,7 @@ class SentinelMonitorService : Service() {
                             if (monCfg.shouldPostAlert(usCfg.notifyOnTrigger)) {
                                 postAlertNotification(msg, monCfg)
                             }
-                            executeSurveillanceReactionAsync(usCfg.reaction)
+                            executeSurveillanceReactionAsync(usCfg.reaction, ReactionTriggerSource.ULTRASONIC)
                         }
 
                         // 3. Opt-in bark / impulsive burst trigger
@@ -358,7 +387,10 @@ class SentinelMonitorService : Service() {
         }
     }
 
-    private fun executeSurveillanceReactionAsync(reaction: SurveillanceReactionConfig) {
+    private fun executeSurveillanceReactionAsync(
+        reaction: SurveillanceReactionConfig,
+        source: ReactionTriggerSource
+    ) {
         if (reaction.action == SurveillanceReactionAction.NOTIFY_ONLY) return
         if (activeReactionJob?.isActive == true) return
         val resolvedDurMs = reaction.resolveDurationMs()
@@ -408,8 +440,16 @@ class SentinelMonitorService : Service() {
                 }
             } finally {
                 val finishedMs = SystemClock.elapsedRealtime()
-                spectrumGate.onReactionFinished(finishedMs)
-                ultrasonicGate.onReactionFinished(finishedMs)
+                beaconDetector.reset()
+                ultrasonicQualifier.resetStreak()
+                spectrumGate.onReactionFinished(
+                    nowMs = finishedMs,
+                    restartCooldown = source == ReactionTriggerSource.SPECTRUM_PEAK
+                )
+                ultrasonicGate.onReactionFinished(
+                    nowMs = finishedMs,
+                    restartCooldown = source == ReactionTriggerSource.ULTRASONIC
+                )
             }
         }
     }
@@ -448,8 +488,10 @@ class SentinelMonitorService : Service() {
                 }
             } finally {
                 val finishedMs = SystemClock.elapsedRealtime()
-                spectrumGate.onReactionFinished(finishedMs)
-                ultrasonicGate.onReactionFinished(finishedMs)
+                beaconDetector.reset()
+                ultrasonicQualifier.resetStreak()
+                spectrumGate.onReactionFinished(nowMs = finishedMs, restartCooldown = false)
+                ultrasonicGate.onReactionFinished(nowMs = finishedMs, restartCooldown = false)
             }
         }
     }
@@ -572,6 +614,29 @@ class SentinelMonitorService : Service() {
         }
     }
 
+    private fun registerBeaconRulesListener() {
+        val prefs = applicationContext.getSharedPreferences(BEACON_RULES_PREFS, Context.MODE_PRIVATE)
+        cachedBeaconRules = BeaconRuleEngine.deserialize(prefs.getString(KEY_BEACON_RULES, null))
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+            if (key == KEY_BEACON_RULES || key == null) {
+                cachedBeaconRules = BeaconRuleEngine.deserialize(sp.getString(KEY_BEACON_RULES, null))
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        rulesPrefs = prefs
+        rulesListener = listener
+    }
+
+    private fun unregisterBeaconRulesListener() {
+        val prefs = rulesPrefs
+        val listener = rulesListener
+        if (prefs != null && listener != null) {
+            runCatching { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        rulesPrefs = null
+        rulesListener = null
+    }
+
     private fun stopMonitoring() {
         monitorJob?.cancel()
         monitorJob = null
@@ -579,6 +644,7 @@ class SentinelMonitorService : Service() {
         cellMonitorJob = null
         playbackMonitor?.stop()
         playbackMonitor = null
+        unregisterBeaconRulesListener()
         unregisterCameraCallback()
         _state.value = _state.value.copy(
             isRunning = false,
@@ -782,6 +848,8 @@ class SentinelMonitorService : Service() {
         private const val ONGOING_NOTIFICATION_ID = 4101
         private const val ALERT_NOTIFICATION_ID = 4102
         private const val ALERT_COOLDOWN_MS = 10_000L
+        private const val BEACON_RULES_PREFS = "sentinel_acoustic_rules"
+        private const val KEY_BEACON_RULES = "beacon_rules"
 
         private val _state = MutableStateFlow(MonitorServiceState())
         internal val state: StateFlow<MonitorServiceState> = _state.asStateFlow()

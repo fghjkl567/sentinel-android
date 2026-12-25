@@ -80,4 +80,62 @@ class UltrasonicBeaconDetectorTest {
         val outside = detector.analyze(tone, restored, activeLocationTag = "home") as BeaconScanResult.Detected
         assertEquals(BeaconAction.ASK, outside.detection.action)
     }
+
+    @Test
+    fun qualificationGateFiltersIgnoredRulesSteadyElectronicsHumAndWeakTransientsButPassesModulatedBeacons() {
+        val gate = UltrasonicTriggerQualificationGate()
+        val strictCfg = UltrasonicTriggerConfig(
+            minConsecutiveFrames = 3,
+            minSnrDb = 14.0,
+            minPeakDbfs = -75.0,
+            ignoreSteadyElectronicsHum = true
+        )
+
+        fun scan(
+            freqHz: Double,
+            peakDbfs: Double = -55.0,
+            snrDb: Double = 20.0,
+            kind: BeaconSignalKind = BeaconSignalKind.STEADY_TONE,
+            action: BeaconAction = BeaconAction.ASK
+        ) = BeaconScanResult.Detected(
+            BeaconDetection(
+                frequencyHz = freqHz,
+                peakDbfs = peakDbfs,
+                snrDb = snrDb,
+                kind = kind,
+                consecutiveFrames = 1,
+                action = action
+            )
+        )
+
+        // 1. User-ignored frequency is suppressed immediately
+        val ignored = gate.evaluate(scan(19_000.0, action = BeaconAction.IGNORE), strictCfg)
+        assertTrue(!ignored.qualified && ignored.ignoredByRule)
+        assertEquals(1, ignored.suppressedIgnoredRuleEpisodes)
+
+        // 2. Weak peak below configured dBFS/SNR threshold is rejected
+        val weak = gate.evaluate(scan(19_000.0, peakDbfs = -82.0, snrDb = 13.0), strictCfg)
+        assertTrue(!weak.qualified && !weak.suppressedAsElectronicsHum)
+
+        // 3. Steady unmodulated PSU/charger carrier (18 kHz +- 3 Hz) is suppressed after 4 frames
+        assertTrue(gate.evaluate(scan(18_000.0, snrDb = 18.0), strictCfg).pendingConfirmation)
+        assertTrue(gate.evaluate(scan(18_002.0, snrDb = 18.2), strictCfg).pendingConfirmation)
+        assertTrue(gate.evaluate(scan(18_001.0, snrDb = 18.1), strictCfg).pendingConfirmation)
+        val psu = gate.evaluate(scan(18_003.0, snrDb = 18.0), strictCfg)
+        assertTrue(!psu.qualified && psu.suppressedAsElectronicsHum)
+        assertEquals(1, psu.suppressedElectronicsEpisodes)
+
+        // 4. Disabling steady-hum filter allows steady tones once minConsecutiveFrames is met
+        val allowSteadyCfg = strictCfg.copy(ignoreSteadyElectronicsHum = false, minConsecutiveFrames = 2)
+        gate.resetStreak()
+        assertTrue(gate.evaluate(scan(18_000.0), allowSteadyCfg).pendingConfirmation)
+        assertTrue(gate.evaluate(scan(18_000.0), allowSteadyCfg).qualified)
+
+        // 5. Modulated FSK beacon passes strict mode immediately at minConsecutiveFrames
+        gate.resetStreak()
+        assertTrue(gate.evaluate(scan(18_400.0, kind = BeaconSignalKind.STEADY_TONE), strictCfg).pendingConfirmation)
+        assertTrue(gate.evaluate(scan(18_850.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg).pendingConfirmation)
+        val fsk = gate.evaluate(scan(18_410.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg)
+        assertTrue(fsk.qualified && !fsk.suppressedAsElectronicsHum)
+    }
 }

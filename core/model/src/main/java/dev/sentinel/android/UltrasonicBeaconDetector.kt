@@ -111,7 +111,9 @@ class UltrasonicBeaconDetector(
         rules: List<BeaconRule> = emptyList(),
         bandOverride: UltrasonicBandPreset? = null,
         hardwareNearUltrasoundSupported: Boolean? = null,
-        activeLocationTag: String? = null
+        activeLocationTag: String? = null,
+        minSnrDbOverride: Double? = null,
+        minPeakDbfsOverride: Double? = null
     ): BeaconScanResult {
         if (hardwareNearUltrasoundSupported == false) {
             reset()
@@ -148,7 +150,9 @@ class UltrasonicBeaconDetector(
         val floorDbfs = neighborLevels[neighborLevels.size / 2]
         val snrDb = peakDbfs - floorDbfs
 
-        if (peakDbfs < minPeakDbfs || snrDb < minSnrDb) {
+        val effectiveMinPeak = minPeakDbfsOverride ?: minPeakDbfs
+        val effectiveMinSnr = minSnrDbOverride ?: minSnrDb
+        if (peakDbfs < effectiveMinPeak || snrDb < effectiveMinSnr) {
             reset()
             return BeaconScanResult.Quiet
         }
@@ -184,5 +188,161 @@ class UltrasonicBeaconDetector(
         const val MIN_SNR_DB = 12.0
         const val MIN_PEAK_DBFS = -85.0
         private const val STEADY_DRIFT_HZ = 40.0
+    }
+}
+
+data class UltrasonicQualificationDecision(
+    val qualified: Boolean,
+    val ignoredByRule: Boolean = false,
+    val suppressedAsElectronicsHum: Boolean = false,
+    val pendingConfirmation: Boolean = false,
+    val suppressedElectronicsEpisodes: Int = 0,
+    val suppressedIgnoredRuleEpisodes: Int = 0
+)
+
+/**
+ * Pure-Kotlin, zero-allocation hot-path qualification gate for background ultrasonic triggers.
+ * Filters out:
+ * - user-ignored frequencies ([BeaconAction.IGNORE]);
+ * - peaks below configurable SNR / dBFS sensitivity thresholds;
+ * - single-frame transient glitches via [UltrasonicTriggerConfig.safeMinConsecutiveFrames];
+ * - steady unmodulated PSU/charger/display carriers when [UltrasonicTriggerConfig.ignoreSteadyElectronicsHum] is enabled.
+ */
+class UltrasonicTriggerQualificationGate {
+    private val freqs = DoubleArray(HISTORY_CAPACITY)
+    private val snrs = DoubleArray(HISTORY_CAPACITY)
+    private var sampleCount = 0
+    private var suppressedElectronicsEpisodes = 0
+    private var suppressedIgnoredRuleEpisodes = 0
+    private var inElectronicsSuppressedEpisode = false
+    private var inIgnoredRuleEpisode = false
+
+    fun resetStreak() {
+        sampleCount = 0
+        inElectronicsSuppressedEpisode = false
+        inIgnoredRuleEpisode = false
+    }
+
+    fun resetAll() {
+        resetStreak()
+        suppressedElectronicsEpisodes = 0
+        suppressedIgnoredRuleEpisodes = 0
+    }
+
+    fun evaluate(
+        scan: BeaconScanResult?,
+        config: UltrasonicTriggerConfig
+    ): UltrasonicQualificationDecision {
+        if (scan !is BeaconScanResult.Detected) {
+            resetStreak()
+            return UltrasonicQualificationDecision(
+                qualified = false,
+                suppressedElectronicsEpisodes = suppressedElectronicsEpisodes,
+                suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
+            )
+        }
+
+        val d = scan.detection
+        if (d.action == BeaconAction.IGNORE) {
+            sampleCount = 0
+            inElectronicsSuppressedEpisode = false
+            if (!inIgnoredRuleEpisode) {
+                suppressedIgnoredRuleEpisodes += 1
+                inIgnoredRuleEpisode = true
+            }
+            return UltrasonicQualificationDecision(
+                qualified = false,
+                ignoredByRule = true,
+                suppressedElectronicsEpisodes = suppressedElectronicsEpisodes,
+                suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
+            )
+        }
+        inIgnoredRuleEpisode = false
+
+        if (d.peakDbfs < config.safeMinPeakDbfs || d.snrDb < config.safeMinSnrDb) {
+            sampleCount = 0
+            inElectronicsSuppressedEpisode = false
+            return UltrasonicQualificationDecision(
+                qualified = false,
+                suppressedElectronicsEpisodes = suppressedElectronicsEpisodes,
+                suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
+            )
+        }
+
+        appendSample(d.frequencyHz, d.snrDb)
+        val requiredFrames = config.safeMinConsecutiveFrames
+        if (sampleCount < requiredFrames) {
+            return UltrasonicQualificationDecision(
+                qualified = false,
+                pendingConfirmation = true,
+                suppressedElectronicsEpisodes = suppressedElectronicsEpisodes,
+                suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
+            )
+        }
+
+        if (config.ignoreSteadyElectronicsHum) {
+            if (d.kind == BeaconSignalKind.MODULATED_BEACON) {
+                inElectronicsSuppressedEpisode = false
+                return UltrasonicQualificationDecision(
+                    qualified = true,
+                    suppressedElectronicsEpisodes = suppressedElectronicsEpisodes,
+                    suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
+                )
+            }
+            val minFramesForPsuCheck = maxOf(requiredFrames, PSU_CLASSIFICATION_MIN_FRAMES)
+            if (sampleCount < minFramesForPsuCheck) {
+                return UltrasonicQualificationDecision(
+                    qualified = false,
+                    pendingConfirmation = true,
+                    suppressedElectronicsEpisodes = suppressedElectronicsEpisodes,
+                    suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
+                )
+            }
+            val classification = UltrasonicSignalClassifier.classifyArrays(
+                frequenciesHz = freqs,
+                snrsDb = snrs,
+                count = sampleCount,
+                signalKindHint = d.kind
+            )
+            if (classification == UltrasonicClassification.PSU_OR_DISPLAY_INTERFERENCE) {
+                if (!inElectronicsSuppressedEpisode) {
+                    suppressedElectronicsEpisodes += 1
+                    inElectronicsSuppressedEpisode = true
+                }
+                return UltrasonicQualificationDecision(
+                    qualified = false,
+                    suppressedAsElectronicsHum = true,
+                    suppressedElectronicsEpisodes = suppressedElectronicsEpisodes,
+                    suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
+                )
+            }
+        }
+
+        inElectronicsSuppressedEpisode = false
+        return UltrasonicQualificationDecision(
+            qualified = true,
+            suppressedElectronicsEpisodes = suppressedElectronicsEpisodes,
+            suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
+        )
+    }
+
+    private fun appendSample(freqHz: Double, snrDb: Double) {
+        if (sampleCount < HISTORY_CAPACITY) {
+            freqs[sampleCount] = freqHz
+            snrs[sampleCount] = snrDb
+            sampleCount += 1
+        } else {
+            for (i in 1 until HISTORY_CAPACITY) {
+                freqs[i - 1] = freqs[i]
+                snrs[i - 1] = snrs[i]
+            }
+            freqs[HISTORY_CAPACITY - 1] = freqHz
+            snrs[HISTORY_CAPACITY - 1] = snrDb
+        }
+    }
+
+    companion object {
+        private const val HISTORY_CAPACITY = 12
+        private const val PSU_CLASSIFICATION_MIN_FRAMES = 4
     }
 }

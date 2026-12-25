@@ -243,5 +243,16 @@ class AcousticTriggerEngineTest {
         timedGate.onReactionFinished(nowMs = 25_000L, guardMs = 1_500L)
         assertFalse(timedGate.evaluate(true, nowMs = 26_000L, cooldownMs = 10_000L, reactionBusy = false, musicAlreadyPlaying = false, isMusicReaction = false))
         assertTrue(timedGate.evaluate(true, nowMs = 27_000L, cooldownMs = 10_000L, reactionBusy = false, musicAlreadyPlaying = false, isMusicReaction = false))
+
+        // 3. Post-reaction cooldown restart prevents 30s-noise + 1.5s-silence infinite loop
+        val postReactionGate = TriggerCooldownGate()
+        assertTrue(postReactionGate.evaluate(true, nowMs = 10_000L, cooldownMs = 10_000L, reactionBusy = false, musicAlreadyPlaying = false, isMusicReaction = false))
+        // 30-second masking burst ends at t = 40_000 ms
+        postReactionGate.onReactionFinished(nowMs = 40_000L, guardMs = 1_500L, restartCooldown = true)
+        // At +2s (42_000 ms) and +9s (49_000 ms) must remain quiet until full 10s cooldown elapses after reaction end
+        assertFalse(postReactionGate.evaluate(true, nowMs = 42_000L, cooldownMs = 10_000L, reactionBusy = false, musicAlreadyPlaying = false, isMusicReaction = false))
+        assertFalse(postReactionGate.evaluate(true, nowMs = 49_000L, cooldownMs = 10_000L, reactionBusy = false, musicAlreadyPlaying = false, isMusicReaction = false))
+        // At +10s (50_000 ms) may fire again
+        assertTrue(postReactionGate.evaluate(true, nowMs = 50_000L, cooldownMs = 10_000L, reactionBusy = false, musicAlreadyPlaying = false, isMusicReaction = false))
     }
 }

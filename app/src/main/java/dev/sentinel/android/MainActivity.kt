@@ -3623,6 +3623,9 @@ private fun SentinelApp(
                                     notifyOnTrigger = monitorConfig.ultrasonicTrigger.notifyOnTrigger,
                                     alertCount = monitorServiceState.ultrasonicAlerts,
                                     cooldownTiming = monitorConfig.ultrasonicTrigger.cooldownTiming,
+                                    ultrasonicFilterConfig = monitorConfig.ultrasonicTrigger,
+                                    suppressedElectronicsHumCount = monitorServiceState.suppressedElectronicsHumCount,
+                                    suppressedIgnoredBeaconCount = monitorServiceState.suppressedIgnoredBeaconCount,
                                     reaction = monitorConfig.ultrasonicTrigger.reaction,
                                     playbackState = playbackState,
                                     onEnabledChanged = { en ->
@@ -3632,6 +3635,11 @@ private fun SentinelApp(
                                     },
                                     onNotifyChanged = { notify ->
                                         val next = monitorConfig.copy(ultrasonicTrigger = monitorConfig.ultrasonicTrigger.copy(notifyOnTrigger = notify))
+                                        monitorConfig = next
+                                        monitorConfigStore.saveMonitor(next)
+                                    },
+                                    onUltrasonicFilterChanged = { updatedUs ->
+                                        val next = monitorConfig.copy(ultrasonicTrigger = updatedUs)
                                         monitorConfig = next
                                         monitorConfigStore.saveMonitor(next)
                                     },

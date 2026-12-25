@@ -53,7 +53,11 @@ class SettingsAndResetIntegrationTest {
                     highFreqHz = 19_500,
                     durationSeconds = 0, // Continuous (∞)
                     maxVolumePercent = 70
-                )
+                ),
+                minConsecutiveFrames = 5,
+                minSnrDb = 18.0,
+                minPeakDbfs = -65.0,
+                ignoreSteadyElectronicsHum = false
             ),
             spectrumPeakTrigger = SpectrumPeakTriggerConfig(
                 enabled = false,
