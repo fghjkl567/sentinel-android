@@ -41,8 +41,41 @@ enum class ReorderableTab(val prefKey: String) {
 
 data class CardOrderConfig(
     val orders: Map<ReorderableTab, List<String>> = defaultOrders(),
-    val showInlineReorderButtons: Boolean = false
+    val showInlineReorderButtons: Boolean = false,
+    val collapsedCards: Set<String> = emptySet()
 ) {
+    fun isCollapsed(tab: ReorderableTab, cardId: String): Boolean =
+        collapseKey(tab, cardId) in collapsedCards
+
+    fun toggleCollapsed(tab: ReorderableTab, cardId: String): CardOrderConfig {
+        val key = collapseKey(tab, cardId)
+        val next = if (key in collapsedCards) collapsedCards - key else collapsedCards + key
+        return copy(collapsedCards = next)
+    }
+
+    fun setCollapsed(tab: ReorderableTab, cardId: String, collapsed: Boolean): CardOrderConfig {
+        val key = collapseKey(tab, cardId)
+        val currentlyCollapsed = key in collapsedCards
+        if (currentlyCollapsed == collapsed) return this
+        val next = if (collapsed) collapsedCards + key else collapsedCards - key
+        return copy(collapsedCards = next)
+    }
+
+    fun collapseAll(tab: ReorderableTab, cardIds: Collection<String> = forTab(tab)): CardOrderConfig {
+        if (cardIds.isEmpty()) return this
+        val additions = cardIds.map { collapseKey(tab, it) }
+        return copy(collapsedCards = collapsedCards + additions)
+    }
+
+    fun expandAll(tab: ReorderableTab): CardOrderConfig {
+        val prefix = "${tab.prefKey}:"
+        val next = collapsedCards.filterNot { it.startsWith(prefix) }.toSet()
+        return if (next.size == collapsedCards.size) this else copy(collapsedCards = next)
+    }
+
+    fun expandAllTabs(): CardOrderConfig =
+        if (collapsedCards.isEmpty()) this else copy(collapsedCards = emptySet())
+
     fun forTab(tab: ReorderableTab): List<String> {
         val raw = orders[tab]
         if (raw == null) return tab.defaultCardIds()
@@ -88,12 +121,26 @@ data class CardOrderConfig(
         if (!src.remove(cardId)) return this
         val dst = forTab(toTab).toMutableList()
         if (cardId !in dst) dst.add(cardId)
-        return copy(orders = orders + (fromTab to src) + (toTab to dst))
+        val fromKey = collapseKey(fromTab, cardId)
+        val nextCollapsed = if (fromKey in collapsedCards) {
+            collapsedCards - fromKey + collapseKey(toTab, cardId)
+        } else {
+            collapsedCards
+        }
+        return copy(
+            orders = orders + (fromTab to src) + (toTab to dst),
+            collapsedCards = nextCollapsed
+        )
     }
 
     fun resetTab(tab: ReorderableTab): CardOrderConfig {
+        val prefix = "${tab.prefKey}:"
+        val nextCollapsed = collapsedCards.filterNot { it.startsWith(prefix) }.toSet()
         if (tab !in CROSS_TAB_POOL) {
-            return copy(orders = orders + (tab to tab.defaultCardIds()))
+            return copy(
+                orders = orders + (tab to tab.defaultCardIds()),
+                collapsedCards = nextCollapsed
+            )
         }
         val restored = tab.defaultCardIds()
         val restoredSet = restored.toSet()
@@ -104,12 +151,28 @@ data class CardOrderConfig(
             nextOrders[other] = forTab(other).filter { id -> id !in restoredSet || id in otherDefaults }
         }
         nextOrders[tab] = restored
-        return copy(orders = normalizeAll(nextOrders))
+        return copy(
+            orders = normalizeAll(nextOrders),
+            collapsedCards = nextCollapsed
+        )
     }
 
     fun resetAll(): CardOrderConfig = Defaults
 
     companion object {
+        fun collapseKey(tab: ReorderableTab, cardId: String): String = "${tab.prefKey}:$cardId"
+
+        fun normalizeCollapsed(raw: Iterable<String>): Set<String> {
+            val validTabs = ReorderableTab.entries.map { it.prefKey }.toSet()
+            return raw.asSequence()
+                .map { it.trim() }
+                .filter { entry ->
+                    val sep = entry.indexOf(':')
+                    sep > 0 && sep < entry.lastIndex && entry.substring(0, sep) in validTabs
+                }
+                .toSet()
+        }
+
         val CROSS_TAB_POOL: List<ReorderableTab> = listOf(
             ReorderableTab.OVERVIEW,
             ReorderableTab.AUDIO,

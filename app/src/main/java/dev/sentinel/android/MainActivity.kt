@@ -1462,6 +1462,20 @@ private fun SentinelApp(
                             }
                         }
                     }
+                    if (section != null) {
+                        val targetReorderTab = when (resolvedTab) {
+                            SentinelTab.OVERVIEW -> ReorderableTab.OVERVIEW
+                            SentinelTab.AUDIO -> ReorderableTab.AUDIO
+                            SentinelTab.NETWORK -> ReorderableTab.NETWORK
+                            SentinelTab.SETTINGS -> ReorderableTab.SETTINGS
+                            SentinelTab.JOURNAL -> null
+                        }
+                        if (targetReorderTab != null && cardOrder.isCollapsed(targetReorderTab, section)) {
+                            val expanded = cardOrder.setCollapsed(targetReorderTab, section, collapsed = false)
+                            cardOrder = expanded
+                            cardOrderStore.save(expanded)
+                        }
+                    }
                     var categoryChanged = false
                     if (resolvedTab == SentinelTab.SETTINGS) {
                         if (section != null) {
@@ -2043,6 +2057,36 @@ private fun SentinelApp(
                         cardOrder = next
                         cardOrderStore.save(next)
                     }
+                    val toggleCardCollapsed: (ReorderableTab, String) -> Unit = { tab, id ->
+                        val next = cardOrder.toggleCollapsed(tab, id)
+                        cardOrder = next
+                        cardOrderStore.save(next)
+                    }
+                    val collapseAllInTab: (ReorderableTab) -> Unit = { tab ->
+                        val next = cardOrder.collapseAll(tab)
+                        cardOrder = next
+                        cardOrderStore.save(next)
+                    }
+                    val expandAllInTab: (ReorderableTab) -> Unit = { tab ->
+                        val next = cardOrder.expandAll(tab)
+                        cardOrder = next
+                        cardOrderStore.save(next)
+                    }
+                    var overviewSearchQuery by remember { mutableStateOf("") }
+                    var audioSearchQuery by remember { mutableStateOf("") }
+                    var networkSearchQuery by remember { mutableStateOf("") }
+                    val jumpToSearchHit: (CrossTabSearchHit) -> Unit = { hit ->
+                        overviewSearchQuery = ""
+                        audioSearchQuery = ""
+                        networkSearchQuery = ""
+                        val destTab = when (hit.tab) {
+                            ReorderableTab.OVERVIEW -> SentinelTab.OVERVIEW
+                            ReorderableTab.AUDIO -> SentinelTab.AUDIO
+                            ReorderableTab.NETWORK -> SentinelTab.NETWORK
+                            ReorderableTab.SETTINGS -> SentinelTab.SETTINGS
+                        }
+                        navigateTo(destTab, hit.cardId)
+                    }
                     val netChips = cardOrder.forTab(ReorderableTab.NETWORK).mapNotNull { id ->
                         when (id) {
                             "map" -> if (moduleConfig.mapLayerEnabled) "map" to UiText.get(context, "Карта", "Map") else null
@@ -2278,6 +2322,23 @@ private fun SentinelApp(
                             "radio" -> moduleConfig.radioPerimeterEnabled && radioState != null
                             else -> false
                         }
+
+                        val allVisibleSettingsIds = cardOrder.forTab(ReorderableTab.SETTINGS).filter { id ->
+                            when (id) {
+                                "api_keys" -> !BuildConfig.OFFLINE_ONLY
+                                "cell_blacklist" -> moduleConfig.cellularEnabled && cellularState != null
+                                "profile" -> moduleConfig.profileEnabled && profileState != null
+                                "hygiene" -> moduleConfig.hygieneEnabled && hygieneState != null
+                                "app_audit" -> moduleConfig.appAuditEnabled
+                                else -> true
+                            }
+                        }
+                        val visibleCardIdsByTab = mapOf(
+                            ReorderableTab.OVERVIEW to cardOrder.forTab(ReorderableTab.OVERVIEW),
+                            ReorderableTab.AUDIO to cardOrder.forTab(ReorderableTab.AUDIO).filter(::isCrossTabCardVisible),
+                            ReorderableTab.NETWORK to cardOrder.forTab(ReorderableTab.NETWORK).filter(::isCrossTabCardVisible),
+                            ReorderableTab.SETTINGS to allVisibleSettingsIds
+                        )
 
                         @Composable
                         fun RenderCrossTabCard(cardId: String) {
@@ -3078,6 +3139,17 @@ private fun SentinelApp(
                                     onMoveCardDown = { id -> moveCardDown(ReorderableTab.OVERVIEW, id) },
                                     movableTargetsForCard = { id -> cardOrder.movableTargetsFor(ReorderableTab.OVERVIEW, id) },
                                     onMoveCardToTab = { id, dest -> moveCardToTab(ReorderableTab.OVERVIEW, dest, id) },
+                                    isCardCollapsed = { id -> cardOrder.isCollapsed(ReorderableTab.OVERVIEW, id) },
+                                    onToggleCardCollapsed = { id -> toggleCardCollapsed(ReorderableTab.OVERVIEW, id) },
+                                    searchQuery = overviewSearchQuery,
+                                    onSearchQueryChange = { overviewSearchQuery = it },
+                                    otherTabSearchHits = TabSearchEngine.searchOtherTabs(
+                                        query = overviewSearchQuery,
+                                        currentTab = ReorderableTab.OVERVIEW,
+                                        config = cardOrder,
+                                        visibleByTab = visibleCardIdsByTab
+                                    ),
+                                    onSelectOtherTabHit = jumpToSearchHit,
                                     extraCardVisible = ::isCrossTabCardVisible,
                                     extraCardContent = { id -> RenderCrossTabCard(id) }
                                 )
@@ -3100,7 +3172,35 @@ private fun SentinelApp(
                                         }
                                     }
                                 }
-                                val audioOrder = cardOrder.forTab(ReorderableTab.AUDIO).filter(::isCrossTabCardVisible)
+                                val allAudioOrder = cardOrder.forTab(ReorderableTab.AUDIO).filter(::isCrossTabCardVisible)
+                                TabSearchBar(
+                                    query = audioSearchQuery,
+                                    onQueryChange = { audioSearchQuery = it },
+                                    placeholder = UiText.get(
+                                        context,
+                                        "Поиск по Звуку (водопад, шум, лай, комната…)",
+                                        "Search Audio (waterfall, noise, bark, room…)"
+                                    )
+                                )
+                                val audioOrder = if (audioSearchQuery.isBlank()) {
+                                    allAudioOrder
+                                } else {
+                                    allAudioOrder.filter { id ->
+                                        TabSearchEngine.matchesCard(ReorderableTab.AUDIO, id, audioSearchQuery)
+                                    }
+                                }
+                                TabSearchFeedbackSection(
+                                    query = audioSearchQuery,
+                                    currentTabHasMatches = audioOrder.isNotEmpty(),
+                                    otherTabHits = TabSearchEngine.searchOtherTabs(
+                                        query = audioSearchQuery,
+                                        currentTab = ReorderableTab.AUDIO,
+                                        config = cardOrder,
+                                        visibleByTab = visibleCardIdsByTab
+                                    ),
+                                    onClearQuery = { audioSearchQuery = "" },
+                                    onSelectOtherHit = jumpToSearchHit
+                                )
                                 audioOrder.forEachIndexed { idx, cardId ->
                                     ReorderableCardSlot(
                                         showControls = cardOrder.showInlineReorderButtons,
@@ -3111,6 +3211,8 @@ private fun SentinelApp(
                                         onMoveDown = { moveCardDown(ReorderableTab.AUDIO, cardId) },
                                         movableTargets = cardOrder.movableTargetsFor(ReorderableTab.AUDIO, cardId),
                                         onMoveToTab = { dest -> moveCardToTab(ReorderableTab.AUDIO, dest, cardId) },
+                                        isCollapsed = cardOrder.isCollapsed(ReorderableTab.AUDIO, cardId),
+                                        onToggleCollapse = { toggleCardCollapsed(ReorderableTab.AUDIO, cardId) },
                                         modifier = Modifier.onGloballyPositioned { sectionOffsets[cardId] = it.positionInParent().y.roundToInt() }
                                     ) {
                                         RenderCrossTabCard(cardId)
@@ -3135,7 +3237,35 @@ private fun SentinelApp(
                                         }
                                     }
                                 }
-                                val networkOrder = cardOrder.forTab(ReorderableTab.NETWORK).filter(::isCrossTabCardVisible)
+                                val allNetworkOrder = cardOrder.forTab(ReorderableTab.NETWORK).filter(::isCrossTabCardVisible)
+                                TabSearchBar(
+                                    query = networkSearchQuery,
+                                    onQueryChange = { networkSearchQuery = it },
+                                    placeholder = UiText.get(
+                                        context,
+                                        "Поиск по Сети (карта, БС, роутер, VPN, Wi-Fi…)",
+                                        "Search Network (map, cell, router, VPN, Wi-Fi…)"
+                                    )
+                                )
+                                val networkOrder = if (networkSearchQuery.isBlank()) {
+                                    allNetworkOrder
+                                } else {
+                                    allNetworkOrder.filter { id ->
+                                        TabSearchEngine.matchesCard(ReorderableTab.NETWORK, id, networkSearchQuery)
+                                    }
+                                }
+                                TabSearchFeedbackSection(
+                                    query = networkSearchQuery,
+                                    currentTabHasMatches = networkOrder.isNotEmpty(),
+                                    otherTabHits = TabSearchEngine.searchOtherTabs(
+                                        query = networkSearchQuery,
+                                        currentTab = ReorderableTab.NETWORK,
+                                        config = cardOrder,
+                                        visibleByTab = visibleCardIdsByTab
+                                    ),
+                                    onClearQuery = { networkSearchQuery = "" },
+                                    onSelectOtherHit = jumpToSearchHit
+                                )
                                 networkOrder.forEachIndexed { idx, cardId ->
                                     ReorderableCardSlot(
                                         showControls = cardOrder.showInlineReorderButtons,
@@ -3146,6 +3276,8 @@ private fun SentinelApp(
                                         onMoveDown = { moveCardDown(ReorderableTab.NETWORK, cardId) },
                                         movableTargets = cardOrder.movableTargetsFor(ReorderableTab.NETWORK, cardId),
                                         onMoveToTab = { dest -> moveCardToTab(ReorderableTab.NETWORK, dest, cardId) },
+                                        isCollapsed = cardOrder.isCollapsed(ReorderableTab.NETWORK, cardId),
+                                        onToggleCollapse = { toggleCardCollapsed(ReorderableTab.NETWORK, cardId) },
                                         modifier = Modifier.onGloballyPositioned { sectionOffsets[cardId] = it.positionInParent().y.roundToInt() }
                                     ) {
                                         RenderCrossTabCard(cardId)
@@ -3275,6 +3407,8 @@ private fun SentinelApp(
                                         canMoveDown = idx < settingsOrder.lastIndex,
                                         onMoveUp = { moveCardUp(ReorderableTab.SETTINGS, cardId) },
                                         onMoveDown = { moveCardDown(ReorderableTab.SETTINGS, cardId) },
+                                        isCollapsed = cardOrder.isCollapsed(ReorderableTab.SETTINGS, cardId),
+                                        onToggleCollapse = { toggleCardCollapsed(ReorderableTab.SETTINGS, cardId) },
                                         modifier = Modifier.onGloballyPositioned { sectionOffsets[cardId] = it.positionInParent().y.roundToInt() }
                                     ) {
                                         when (cardId) {
@@ -3735,6 +3869,9 @@ private fun SentinelApp(
                                                 onMoveUp = moveCardUp,
                                                 onMoveDown = moveCardDown,
                                                 onMoveToTab = moveCardToTab,
+                                                onToggleCollapsed = toggleCardCollapsed,
+                                                onCollapseAllInTab = collapseAllInTab,
+                                                onExpandAllInTab = expandAllInTab,
                                                 onResetTab = { tab ->
                                                     val next = cardOrder.resetTab(tab)
                                                     cardOrder = next

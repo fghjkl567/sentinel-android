@@ -16,18 +16,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -588,17 +592,68 @@ internal fun ReorderableCardSlot(
     onMoveDown: () -> Unit,
     movableTargets: List<ReorderableTab> = emptyList(),
     onMoveToTab: (ReorderableTab) -> Unit = {},
+    isCollapsed: Boolean = false,
+    onToggleCollapse: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
+    var moveMenuOpen by remember { mutableStateOf(false) }
+
+    val renderBody: @Composable () -> Unit = {
+        if (isCollapsed && onToggleCollapse != null) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable(onClick = onToggleCollapse)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = UiText.get(context, "Свёрнуто · нажмите, чтобы развернуть", "Collapsed · tap to expand"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    CardCollapseButton(
+                        collapsed = true,
+                        onClick = onToggleCollapse
+                    )
+                }
+            }
+        } else {
+            CompositionLocalProvider(LocalCardCollapseToggle provides onToggleCollapse) {
+                content()
+            }
+        }
+    }
+
     if (!showControls) {
         Box(modifier = modifier.fillMaxWidth()) {
-            content()
+            renderBody()
         }
         return
     }
-    val context = LocalContext.current
-    var moveMenuOpen by remember { mutableStateOf(false) }
+
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -621,6 +676,14 @@ internal fun ReorderableCardSlot(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (onToggleCollapse != null) {
+                    OutlinedButton(
+                        onClick = onToggleCollapse,
+                        modifier = Modifier.heightIn(min = 40.dp)
+                    ) {
+                        Text(if (isCollapsed) "▾" else "▴")
+                    }
+                }
                 if (movableTargets.isNotEmpty()) {
                     Box {
                         OutlinedButton(
@@ -629,12 +692,12 @@ internal fun ReorderableCardSlot(
                         ) {
                             Text("⇄")
                         }
-                        androidx.compose.material3.DropdownMenu(
+                        DropdownMenu(
                             expanded = moveMenuOpen,
                             onDismissRequest = { moveMenuOpen = false }
                         ) {
                             for (target in movableTargets) {
-                                androidx.compose.material3.DropdownMenuItem(
+                                DropdownMenuItem(
                                     text = {
                                         Text(
                                             UiText.get(
@@ -669,7 +732,122 @@ internal fun ReorderableCardSlot(
                 }
             }
         }
-        content()
+        renderBody()
+    }
+}
+
+@Composable
+internal fun TabSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = modifier.fillMaxWidth(),
+        singleLine = true,
+        shape = MaterialTheme.shapes.large,
+        placeholder = {
+            Text(
+                text = placeholder,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                TextButton(onClick = { onQueryChange("") }) {
+                    Text(UiText.get(context, "✕", "✕"))
+                }
+            }
+        } else null
+    )
+}
+
+@Composable
+internal fun TabSearchFeedbackSection(
+    query: String,
+    currentTabHasMatches: Boolean,
+    otherTabHits: List<CrossTabSearchHit>,
+    onClearQuery: () -> Unit,
+    onSelectOtherHit: (CrossTabSearchHit) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (query.isBlank()) return
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    if (!currentTabHasMatches || otherTabHits.isNotEmpty()) {
+        Card(modifier = modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!currentTabHasMatches) {
+                    Text(
+                        text = UiText.get(
+                            context,
+                            "В этом разделе ничего не найдено по «${query.trim()}».",
+                            "No matches in this tab for \"${query.trim()}\"."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (otherTabHits.isNotEmpty()) {
+                    Text(
+                        text = UiText.get(context, "Найдено в других разделах:", "Found in other tabs:"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    for (hit in otherTabHits) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { onSelectOtherHit(hit) },
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = CardOrderConfig.cardTitle(hit.tab, hit.cardId, isRussian),
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = hit.tab.label(isRussian),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = "→",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+                if (!currentTabHasMatches) {
+                    OutlinedButton(
+                        onClick = onClearQuery,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                    ) {
+                        Text(UiText.get(context, "Сбросить поиск", "Clear search"))
+                    }
+                }
+            }
+        }
     }
 }
 

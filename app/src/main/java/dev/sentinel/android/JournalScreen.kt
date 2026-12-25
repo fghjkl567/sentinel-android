@@ -82,8 +82,18 @@ internal fun JournalScreen(
             windowEvents.count { event -> filter.matchesCategory(event.category) }
         }
     }
-    val filtered = remember(windowEvents, categoryFilter) {
+    var searchQuery by remember { mutableStateOf("") }
+    val categoryFiltered = remember(windowEvents, categoryFilter) {
         windowEvents.filter { event -> categoryFilter.matchesCategory(event.category) }
+    }
+    val filtered = remember(categoryFiltered, searchQuery) {
+        if (searchQuery.isBlank()) {
+            categoryFiltered
+        } else {
+            categoryFiltered.filter { event ->
+                TabSearchEngine.matchesJournalEvent(event.category, event.message, searchQuery)
+            }
+        }
     }
     val formatter = remember { SimpleDateFormat("dd.MM HH:mm:ss", Locale.US) }
     val utcFormatter = remember {
@@ -138,6 +148,16 @@ internal fun JournalScreen(
                         )
                     }
                 }
+
+                TabSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = UiText.get(
+                        context,
+                        "Поиск по журналу: сота, УЗ, OpenCellID, VPN…",
+                        "Search journal: cell, US, OpenCellID, VPN…"
+                    )
+                )
 
                 if (journalPrefs.showFilterChipsInJournal) {
                     Row(

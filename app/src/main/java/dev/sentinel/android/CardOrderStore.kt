@@ -12,9 +12,14 @@ internal class CardOrderStore(context: Context) {
         }
         val orders = CardOrderConfig.normalizeAll(rawOrders)
         val showInline = prefs.getBoolean(KEY_SHOW_INLINE, false)
+        val collapsedRaw = prefs.getString(KEY_COLLAPSED_CARDS, "")
+            ?.split(',')
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
         return CardOrderConfig(
             orders = orders,
-            showInlineReorderButtons = showInline
+            showInlineReorderButtons = showInline,
+            collapsedCards = CardOrderConfig.normalizeCollapsed(collapsedRaw)
         )
     }
 
@@ -24,6 +29,7 @@ internal class CardOrderStore(context: Context) {
             editor.putString(keyFor(tab), config.forTab(tab).joinToString(","))
         }
         editor.putBoolean(KEY_SHOW_INLINE, config.showInlineReorderButtons)
+        editor.putString(KEY_COLLAPSED_CARDS, config.collapsedCards.sorted().joinToString(","))
         editor.apply()
     }
 
@@ -37,5 +43,6 @@ internal class CardOrderStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "sentinel_card_order"
         private const val KEY_SHOW_INLINE = "show_inline_reorder_buttons"
+        private const val KEY_COLLAPSED_CARDS = "collapsed_cards"
     }
 }

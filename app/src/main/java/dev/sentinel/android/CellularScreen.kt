@@ -776,7 +776,8 @@ internal fun CellularScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CardHeadingRow(
                         title = UiText.get(context, "OpenCellID · внешняя сверка"),
-                        helpTopicId = "open_cell_id"
+                        helpTopicId = "open_cell_id",
+                        collapsible = false
                     )
                     val ocidNotFound = state.snapshot.result?.notFoundInDatabase == true
                     Surface(

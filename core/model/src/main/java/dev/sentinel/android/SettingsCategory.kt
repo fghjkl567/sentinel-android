@@ -105,12 +105,17 @@ object SettingsSearchCatalog {
         if (terms.isEmpty()) return emptyList()
         return entries.filter { item ->
             if (allowedCardIds != null && item.cardId !in allowedCardIds) return@filter false
+            val helpRu = SentinelHelpCatalog.get(item.cardId, isRussian = true)
+            val helpEn = SentinelHelpCatalog.get(item.cardId, isRussian = false)
             val hay = buildString {
                 append(item.title(true)).append(' ')
                 append(item.title(false)).append(' ')
                 append(item.category.title(true)).append(' ')
                 append(item.category.title(false)).append(' ')
-                append(item.keywords)
+                append(item.keywords).append(' ')
+                append(helpRu.whatItIs).append(' ')
+                append(helpRu.whyNeeded).append(' ')
+                append(helpEn.whatItIs)
             }.lowercase()
             terms.all { hay.contains(it) }
         }

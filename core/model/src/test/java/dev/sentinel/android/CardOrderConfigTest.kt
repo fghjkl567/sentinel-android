@@ -78,4 +78,33 @@ class CardOrderConfigTest {
         assertEquals(ReorderableTab.AUDIO.defaultCardIds(), reset.forTab(ReorderableTab.AUDIO))
         assertEquals(ReorderableTab.NETWORK.defaultCardIds(), reset.forTab(ReorderableTab.NETWORK))
     }
+
+    @Test
+    fun collapsesExpandsAndMigratesCollapsedStateAcrossTabs() {
+        val base = CardOrderConfig.Defaults
+        assertFalse(base.isCollapsed(ReorderableTab.AUDIO, "masking"))
+
+        val collapsed = base.toggleCollapsed(ReorderableTab.AUDIO, "masking")
+        assertTrue(collapsed.isCollapsed(ReorderableTab.AUDIO, "masking"))
+        assertFalse(collapsed.isCollapsed(ReorderableTab.OVERVIEW, "masking"))
+
+        // Moving a collapsed card migrates its collapsed flag to the destination tab
+        val moved = collapsed.moveToTab(ReorderableTab.AUDIO, ReorderableTab.OVERVIEW, "masking")
+        assertFalse(moved.isCollapsed(ReorderableTab.AUDIO, "masking"))
+        assertTrue(moved.isCollapsed(ReorderableTab.OVERVIEW, "masking"))
+
+        // Explicit expand (e.g., on navigateTo) opens the card
+        val expanded = moved.setCollapsed(ReorderableTab.OVERVIEW, "masking", collapsed = false)
+        assertFalse(expanded.isCollapsed(ReorderableTab.OVERVIEW, "masking"))
+
+        // Bulk collapse/expand per tab
+        val allCollapsed = expanded.collapseAll(ReorderableTab.NETWORK)
+        assertTrue(ReorderableTab.NETWORK.defaultCardIds().all { allCollapsed.isCollapsed(ReorderableTab.NETWORK, it) })
+        val allExpanded = allCollapsed.expandAll(ReorderableTab.NETWORK)
+        assertTrue(ReorderableTab.NETWORK.defaultCardIds().none { allExpanded.isCollapsed(ReorderableTab.NETWORK, it) })
+
+        // Normalization strips malformed keys
+        val normalized = CardOrderConfig.normalizeCollapsed(listOf("audio:masking", "badkey", "unknown:map", "network:cellular"))
+        assertEquals(setOf("audio:masking", "network:cellular"), normalized)
+    }
 }

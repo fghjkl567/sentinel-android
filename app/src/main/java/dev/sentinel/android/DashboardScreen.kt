@@ -104,6 +104,12 @@ internal fun DashboardScreen(
     onMoveCardDown: (String) -> Unit = {},
     movableTargetsForCard: (String) -> List<ReorderableTab> = { emptyList() },
     onMoveCardToTab: (String, ReorderableTab) -> Unit = { _, _ -> },
+    isCardCollapsed: (String) -> Boolean = { false },
+    onToggleCardCollapsed: (String) -> Unit = {},
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
+    otherTabSearchHits: List<CrossTabSearchHit> = emptyList(),
+    onSelectOtherTabHit: (CrossTabSearchHit) -> Unit = {},
     extraCardVisible: (String) -> Boolean = { false },
     extraCardContent: @Composable (String) -> Unit = {},
     modifier: Modifier = Modifier
@@ -430,7 +436,29 @@ internal fun DashboardScreen(
             }
         }
 
-        val visibleCardIds = cardOrder.filter { id ->
+        TabSearchBar(
+            query = searchQuery,
+            onQueryChange = onSearchQueryChange,
+            placeholder = UiText.get(
+                context,
+                "Поиск по Обзору и разделам (УЗ, БС, карта, шум…)",
+                "Search Overview & tabs (US, cell, map, noise…)"
+            )
+        )
+
+        val filteredTiles = remember(tiles, searchQuery) {
+            if (searchQuery.isBlank()) {
+                tiles
+            } else {
+                tiles.filter { tile ->
+                    TabSearchEngine.matchesText(searchQuery, tile.title, tile.metric, tile.subtitle, tile.id)
+                }
+            }
+        }
+        val tilesSearchHaystack = remember(tiles) {
+            tiles.joinToString(" ") { "${it.title} ${it.metric} ${it.subtitle}" }
+        }
+        val allOverviewVisible = cardOrder.filter { id ->
             when (id) {
                 "traffic_light" -> trafficLight != null
                 "spectrum" -> moduleConfig.acousticEnabled && acousticState != null
@@ -439,6 +467,26 @@ internal fun DashboardScreen(
                 else -> extraCardVisible(id)
             }
         }
+        val visibleCardIds = if (searchQuery.isBlank()) {
+            allOverviewVisible
+        } else {
+            allOverviewVisible.filter { id ->
+                val extra = when (id) {
+                    "tiles" -> tilesSearchHaystack
+                    "traffic_light" -> trafficLight?.let { "${it.title} ${it.summary} ${it.reasons.joinToString(" ")}" }.orEmpty()
+                    else -> ""
+                }
+                TabSearchEngine.matchesCard(ReorderableTab.OVERVIEW, id, searchQuery, extra) ||
+                    (id == "tiles" && filteredTiles.isNotEmpty())
+            }
+        }
+        TabSearchFeedbackSection(
+            query = searchQuery,
+            currentTabHasMatches = visibleCardIds.isNotEmpty(),
+            otherTabHits = otherTabSearchHits,
+            onClearQuery = { onSearchQueryChange("") },
+            onSelectOtherHit = onSelectOtherTabHit
+        )
         visibleCardIds.forEachIndexed { idx, cardId ->
             ReorderableCardSlot(
                 showControls = showInlineReorderButtons,
@@ -448,7 +496,9 @@ internal fun DashboardScreen(
                 onMoveUp = { onMoveCardUp(cardId) },
                 onMoveDown = { onMoveCardDown(cardId) },
                 movableTargets = movableTargetsForCard(cardId),
-                onMoveToTab = { dest -> onMoveCardToTab(cardId, dest) }
+                onMoveToTab = { dest -> onMoveCardToTab(cardId, dest) },
+                isCollapsed = isCardCollapsed(cardId),
+                onToggleCollapse = { onToggleCardCollapsed(cardId) }
             ) {
                 when (cardId) {
                     "traffic_light" -> if (trafficLight != null) {
@@ -488,6 +538,9 @@ internal fun DashboardScreen(
                             }
                         )
                         HelpIconButton(topicId = "spectrum", compact = true)
+                        LocalCardCollapseToggle.current?.let { toggle ->
+                            CardCollapseButton(collapsed = false, onClick = toggle, compact = true)
+                        }
                     }
 
                     MiniSpectrumCanvas(
@@ -663,6 +716,9 @@ internal fun DashboardScreen(
                             tone = if (mapState.dangerousTowerCount > 0) StatusTone.ALERT else StatusTone.OK
                         )
                         HelpIconButton(topicId = "map", compact = true)
+                        LocalCardCollapseToggle.current?.let { toggle ->
+                            CardCollapseButton(collapsed = false, onClick = toggle, compact = true)
+                        }
                     }
 
                     TacticalMapViewport(
@@ -720,7 +776,7 @@ internal fun DashboardScreen(
                 }
             }
                     }
-                    "tiles" -> if (tiles.isNotEmpty()) {
+                    "tiles" -> if (filteredTiles.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -733,11 +789,19 @@ internal fun DashboardScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
                                 )
-                                HelpIconButton(topicId = "tiles", compact = true)
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    HelpIconButton(topicId = "tiles", compact = true)
+                                    LocalCardCollapseToggle.current?.let { toggle ->
+                                        CardCollapseButton(collapsed = false, onClick = toggle, compact = true)
+                                    }
+                                }
                             }
                             if (stackLayout) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                    for (tile in tiles) {
+                                    for (tile in filteredTiles) {
                                         BentoTile(
                                             title = tile.title,
                                             metric = tile.metric,
@@ -751,7 +815,7 @@ internal fun DashboardScreen(
                                 }
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                    for (row in tiles.chunked(2)) {
+                                    for (row in filteredTiles.chunked(2)) {
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)
@@ -912,6 +976,9 @@ private fun PrivacyTrafficLightCard(
                             .background(if (status.level == PrivacyTrafficLevel.CALM) greenColor else greenColor.copy(alpha = dimAlpha))
                     )
                     HelpIconButton(topicId = "traffic_light", compact = true)
+                    LocalCardCollapseToggle.current?.let { toggle ->
+                        CardCollapseButton(collapsed = false, onClick = toggle, compact = true)
+                    }
                 }
             }
 

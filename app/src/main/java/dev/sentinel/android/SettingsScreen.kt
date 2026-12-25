@@ -2464,6 +2464,9 @@ internal fun CardOrderEditorCard(
     onMoveUp: (ReorderableTab, String) -> Unit,
     onMoveDown: (ReorderableTab, String) -> Unit,
     onMoveToTab: (ReorderableTab, ReorderableTab, String) -> Unit = { _, _, _ -> },
+    onToggleCollapsed: (ReorderableTab, String) -> Unit = { _, _ -> },
+    onCollapseAllInTab: (ReorderableTab) -> Unit = {},
+    onExpandAllInTab: (ReorderableTab) -> Unit = {},
     onResetTab: (ReorderableTab) -> Unit,
     onResetAll: () -> Unit,
     modifier: Modifier = Modifier
@@ -2502,6 +2505,7 @@ internal fun CardOrderEditorCard(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 cards.forEachIndexed { idx, cardId ->
                     val targets = config.movableTargetsFor(selectedTab, cardId)
+                    val collapsed = config.isCollapsed(selectedTab, cardId)
                     var moveMenuOpen by remember(selectedTab, cardId) { mutableStateOf(false) }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -2517,12 +2521,22 @@ internal fun CardOrderEditorCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${idx + 1}. ${CardOrderConfig.cardTitle(selectedTab, cardId, isRussian)}",
+                                text = buildString {
+                                    append("${idx + 1}. ${CardOrderConfig.cardTitle(selectedTab, cardId, isRussian)}")
+                                    if (collapsed) {
+                                        append(if (isRussian) " (свёрнуто)" else " (collapsed)")
+                                    }
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = if (collapsed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
+                            )
+                            CardCollapseButton(
+                                collapsed = collapsed,
+                                onClick = { onToggleCollapsed(selectedTab, cardId) },
+                                compact = true
                             )
                             if (targets.isNotEmpty()) {
                                 Box {
@@ -2572,6 +2586,31 @@ internal fun CardOrderEditorCard(
                             }
                         }
                     }
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)
+            ) {
+                OutlinedButton(
+                    onClick = { onCollapseAllInTab(selectedTab) },
+                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 44.dp)
+                ) {
+                    Text(
+                        UiText.get(context, "Свернуть все", "Collapse all"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = { onExpandAllInTab(selectedTab) },
+                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 44.dp)
+                ) {
+                    Text(
+                        UiText.get(context, "Развернуть все", "Expand all"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             Row(
