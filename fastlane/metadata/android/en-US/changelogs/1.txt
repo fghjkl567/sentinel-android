@@ -1,0 +1,5 @@
+• Configurable API key persistence across updates + portable encrypted backup (.skeys)
+• Rich Journal event details with inline map preview, cell/geo context & one-tap map focus
+• Physical security: USB / Juice-Jacking guard, Anti-Tamper Table Guard, and interactive µT radar
+• Smart acoustics: 3s room auto-calibration, speech-adaptive masking gain, and US carrier vs FSK classifier
+• Startup acceleration (ART Baseline Profile + deferred modules) and Fastlane / Obtainium / F-Droid metadata

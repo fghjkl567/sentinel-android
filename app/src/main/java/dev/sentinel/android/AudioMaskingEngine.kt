@@ -183,12 +183,29 @@ internal object AudioMaskingEngine {
 
         try {
             sink = sinkFactory(sampleRate)
+            var adaptiveGain = stateProvider().levelFraction
             while (currentCoroutineContext().isActive && !interrupted) {
                 val cfg = stateProvider()
+                val effectiveLevel = if (cfg.adaptiveVolumeEnabled) {
+                    val ambientDbfs = SentinelMonitorService.state.value.lastDbfs
+                    adaptiveGain = AdaptiveMaskingController.nextGain(
+                        currentGain = adaptiveGain,
+                        ambientDbfs = ambientDbfs,
+                        config = AdaptiveMaskingConfig(
+                            enabled = true,
+                            minGain = cfg.adaptiveMinGain,
+                            maxGain = cfg.adaptiveMaxGain
+                        )
+                    )
+                    adaptiveGain
+                } else {
+                    adaptiveGain = cfg.levelFraction
+                    cfg.levelFraction
+                }
                 val tracks = cfg.tracks
                 val hasTracks = tracks.isNotEmpty()
-                val noiseGain = MaskingMixMath.effectiveNoiseGain(cfg.levelFraction, cfg.noiseMixRatio, hasTracks)
-                val trackGain = MaskingMixMath.effectiveTrackGain(cfg.levelFraction, cfg.noiseMixRatio, hasTracks)
+                val noiseGain = MaskingMixMath.effectiveNoiseGain(effectiveLevel, cfg.noiseMixRatio, hasTracks)
+                val trackGain = MaskingMixMath.effectiveTrackGain(effectiveLevel, cfg.noiseMixRatio, hasTracks)
 
                 if (hasTracks && trackGain > 0.01f) {
                     if (mediaPlayer == null || trackCompleted || currentTrackIndex !in tracks.indices) {

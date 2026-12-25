@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -487,7 +488,13 @@ private fun SentinelApp(
     var triggerConfig by remember(monitorConfigStore) { mutableStateOf(monitorConfigStore.loadTrigger()) }
     var cardOrder by remember(cardOrderStore) { mutableStateOf(cardOrderStore.load()) }
     var apiKeyRetention by remember(apiKeyRetentionStore) { mutableStateOf(apiKeyRetentionStore.load()) }
-    var apiKeyLoadStatus by remember(apiKeyStore) { mutableStateOf(apiKeyStore.loadDetailed().status) }
+    var apiKeyLoadStatus by remember { mutableStateOf(ApiKeyLoadStatus.EMPTY) }
+    var deferredModulesReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        kotlinx.coroutines.delay(140L)
+        deferredModulesReady = true
+    }
     var apiKeyBackupStatus by remember { mutableStateOf<String?>(null) }
     var pendingExportPassphrase by remember { mutableStateOf<CharArray?>(null) }
     var pendingImportPayload by remember { mutableStateOf<ByteArray?>(null) }
@@ -716,13 +723,54 @@ private fun SentinelApp(
         if (!unlocked) return
         val ticket = lockSession.ticket()
         val eventLogger = lockSession.logger(baseLogger)
+        val catUpper = category.uppercase(Locale.US)
+        val enrichedMessage = if (catUpper in setOf("EXPORT", "REPORT", "PRIVACY")) {
+            message
+        } else {
+            var geo: JournalEventGeoPoint? = null
+            mapHandle.ifInitialized { vm ->
+                val pin = vm.uiState.value.currentLocationPin ?: vm.uiState.value.pins.firstOrNull()
+                if (pin != null) {
+                    val src = when {
+                        pin.label.contains("триангул", true) || pin.label.contains("triangul", true) -> "TRIANGULATION"
+                        pin.id.startsWith("room_") -> "ROOM"
+                        pin.kind == MapPinKind.CURRENT_LOCATION -> "GPS"
+                        else -> "LOCAL"
+                    }
+                    geo = JournalEventGeoPoint(
+                        latitude = pin.latitude,
+                        longitude = pin.longitude,
+                        accuracyMeters = pin.accuracyMeters,
+                        source = src
+                    )
+                }
+            }
+            var cellRef: JournalEventCellRef? = null
+            cellularHandle.ifInitialized { vm ->
+                val srv = vm.uiState.value.snapshot.serving
+                val mcc = srv?.mcc?.takeIf { it.isNotBlank() }
+                val mnc = srv?.mnc?.takeIf { it.isNotBlank() }
+                val area = srv?.areaCode?.takeIf { it >= 0L }
+                val cid = srv?.cellId?.takeIf { it >= 0L }
+                if (mcc != null && mnc != null && area != null && cid != null) {
+                    cellRef = JournalEventCellRef(
+                        radioType = srv.technology,
+                        mcc = mcc,
+                        mnc = mnc,
+                        areaCode = area,
+                        cellId = cid
+                    )
+                }
+            }
+            JournalEventContextCodec.attach(message = message, geoPoint = geo, cellRef = cellRef)
+        }
         privacy.recordEvent(
             unlocked = unlocked,
             isRussian = UiText.isRussian(context),
             isSessionValid = { unlocked && lockSession.accepts(ticket) },
             appendAndSnapshot = {
                 withContext(Dispatchers.IO) {
-                    eventLogger.append(category, message)
+                    eventLogger.append(category, enrichedMessage)
                     eventLogger.snapshot()
                 }
             }
@@ -1586,15 +1634,15 @@ private fun SentinelApp(
                         recordEvent(category, msg)
                     }
                 }
-                LaunchedEffect(unlocked) {
-                    if (unlocked) {
-                        apiKeyLoadStatus = apiKeyStore.loadDetailed().status
+                LaunchedEffect(unlocked, deferredModulesReady) {
+                    if (unlocked && deferredModulesReady) {
+                        apiKeyLoadStatus = withContext(Dispatchers.IO) { apiKeyStore.loadDetailed().status }
                         cellularHandle.ifInitialized { it.reloadSavedApiKeys() }
                         mapHandle.ifInitialized { it.reloadSavedApiKey() }
                     }
                 }
-                LaunchedEffect(unlocked, moduleConfig.appAuditEnabled, includeSystemAppsInAudit, auditRefreshNonce) {
-                    if (!unlocked) return@LaunchedEffect
+                LaunchedEffect(unlocked, deferredModulesReady, moduleConfig.appAuditEnabled, includeSystemAppsInAudit, auditRefreshNonce) {
+                    if (!unlocked || !deferredModulesReady) return@LaunchedEffect
                     if (!moduleConfig.appAuditEnabled) {
                         appAuditReport = AppPermissionAuditReport()
                         return@LaunchedEffect
@@ -1610,14 +1658,14 @@ private fun SentinelApp(
                     trustedAppCount = AppPermissionAuditInspector.loadTrusted(context).size
                 }
 
-                val cellularState = if (moduleConfig.cellularEnabled) {
+                val cellularState = if (moduleConfig.cellularEnabled && (deferredModulesReady || activeTab == SentinelTab.NETWORK || activeTab == SentinelTab.SETTINGS)) {
                     val vm = cellularHandle.get()
                     val st by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm, cellGranted) { vm.onPermissionGrantChanged(cellGranted) }
                     st
                 } else null
 
-                val hygieneState = if (moduleConfig.hygieneEnabled) {
+                val hygieneState = if (moduleConfig.hygieneEnabled && (deferredModulesReady || activeTab == SentinelTab.SETTINGS)) {
                     val vm = hygieneHandle.get()
                     val st by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm, unlocked) {
@@ -1626,7 +1674,7 @@ private fun SentinelApp(
                     st
                 } else null
 
-                val radioState = if (moduleConfig.radioPerimeterEnabled) {
+                val radioState = if (moduleConfig.radioPerimeterEnabled && (deferredModulesReady || activeTab == SentinelTab.NETWORK)) {
                     val vm = radioHandle.get()
                     val st by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm, unlocked) {
@@ -1635,11 +1683,11 @@ private fun SentinelApp(
                     st
                 } else null
 
-                val maskingState = if (moduleConfig.audioMaskingEnabled) {
+                val maskingState = if (moduleConfig.audioMaskingEnabled && (deferredModulesReady || activeTab == SentinelTab.AUDIO)) {
                     maskingHandle.get().uiState.collectAsStateWithLifecycle().value
                 } else null
 
-                val wirelessState = if (moduleConfig.wirelessAuditEnabled) {
+                val wirelessState = if (moduleConfig.wirelessAuditEnabled && (deferredModulesReady || activeTab == SentinelTab.NETWORK)) {
                     wirelessHandle.get().uiState.collectAsStateWithLifecycle().value
                 } else null
 
@@ -2303,7 +2351,20 @@ private fun SentinelApp(
                                             detailedView = detailedView,
                                             mainsHzHint = moduleConfig.resolveRegion(null)?.mainsHz,
                                             waterfallMaxFrames = storageLimits.waterfallMaxFrames,
+                                            ambientMonitorDbfs = monitorServiceState.lastDbfs,
                                             onThresholdChanged = acoustic::onThresholdChanged,
+                                            onApplyCalibratedTriggerThreshold = { calibratedDbfs ->
+                                                val nextTrigger = triggerConfig.copy(thresholdDbfs = calibratedDbfs)
+                                                triggerConfig = nextTrigger
+                                                monitorConfigStore.saveTrigger(nextTrigger)
+                                                val nextMonitor = monitorConfig.copy(
+                                                    spectrumPeakTrigger = monitorConfig.spectrumPeakTrigger.copy(
+                                                        thresholdDbfs = calibratedDbfs
+                                                    )
+                                                )
+                                                monitorConfig = nextMonitor
+                                                monitorConfigStore.saveMonitor(nextMonitor)
+                                            },
                                             onPrimaryAction = triggerAcousticPrimary,
                                             onCycleCalibrationDuration = acoustic::cycleCalibrationDuration,
                                             onToggleNoiseCalibration = acoustic::toggleNoiseCalibration,
@@ -2406,6 +2467,8 @@ private fun SentinelApp(
                                             onCyclePreset = masking::cyclePreset,
                                             onSelectPreset = masking::selectPreset,
                                             onLevelChanged = masking::onLevelChanged,
+                                            onToggleAdaptiveVolume = masking::setAdaptiveVolumeEnabled,
+                                            onAdaptiveMaxGainChanged = masking::onAdaptiveMaxGainChanged,
                                             onNoiseMixChanged = masking::onNoiseMixChanged,
                                             onAddTracks = { maskingTrackPicker.launch(arrayOf("audio/*")) },
                                             onClearTracks = masking::clearTracks,
@@ -2524,6 +2587,16 @@ private fun SentinelApp(
                                                             "radio" -> navigateTo(SentinelTab.NETWORK, "radio")
                                                             else -> navigateTo(SentinelTab.AUDIO, "acoustic")
                                                         }
+                                                    },
+                                                    onMagneticAnomalyDetected = { magUt, deltaUt ->
+                                                        recordEvent(
+                                                            "HYGIENE",
+                                                            UiText.get(
+                                                                context,
+                                                                String.format(Locale.US, "µT-радар: сильная магнитная аномалия %.1f µT (Δ%.1f µT)", magUt, deltaUt),
+                                                                String.format(Locale.US, "µT radar: strong magnetic anomaly %.1f µT (Δ%.1f µT)", magUt, deltaUt)
+                                                            )
+                                                        )
                                                     }
                                                 )
                                             }
@@ -2834,7 +2907,10 @@ private fun SentinelApp(
                                     onCopySingleEvent = { ev ->
                                         if (unlocked) {
                                             val isRu = UiText.isRussian(context)
-                                            val text = "[${ev.category}] ${ev.message}"
+                                            val parsed = JournalEventContextCodec.parse(ev.message)
+                                            val locPart = parsed.geoPoint?.let { " | ${it.formatCoordinates()}" } ?: ""
+                                            val cellPart = parsed.cellRef?.let { " | ${it.shortLabel()}" } ?: ""
+                                            val text = "[${ev.category}] ${parsed.cleanMessage}$locPart$cellPart"
                                             val ok = SensitiveClipboard.copySensitive(context, "Sentinel Event", text)
                                             exportStatus = if (ok) {
                                                 UiText.get(isRu, "Запись скопирована с EXTRA_IS_SENSITIVE.", "Entry copied with EXTRA_IS_SENSITIVE.")
@@ -2851,6 +2927,14 @@ private fun SentinelApp(
                                             else -> navigateTo(SentinelTab.SETTINGS, "privacy")
                                         }
                                     },
+                                    onShowEventOnMap = { pin ->
+                                        if (moduleConfig.mapLayerEnabled) {
+                                            mapHandle.get().focusJournalEventPin(pin, UiText.isRussian(context))
+                                        }
+                                        navigateTo(SentinelTab.NETWORK, "map")
+                                    },
+                                    mapProvider = mapState?.provider ?: MapProvider.OPEN_STREET_MAP,
+                                    onlineTilesEnabled = !BuildConfig.OFFLINE_ONLY,
                                     onClearJournalEntries = {
                                         if (unlocked) {
                                             val ticket = lockSession.ticket()
@@ -3399,6 +3483,10 @@ private fun SentinelApp(
                                             },
                                             onOpenPrivacyDashboard = {
                                                 AppPermissionAuditInspector.openPrivacyDashboard(context)
+                                            },
+                                            onRecordSecurityEvent = ::recordEvent,
+                                            onAutoLockRequested = {
+                                                if (lockStore.isEnabled) lockNow()
                                             }
                                         )
                                             }

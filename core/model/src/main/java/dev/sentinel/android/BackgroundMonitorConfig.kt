@@ -100,6 +100,34 @@ object JournalEventInspector {
                 },
                 targetSection = "trigger"
             )
+            cat.contains("USB") -> JournalEventInsight(
+                title = if (isRussian) "Событие USB / Juice-Jacking" else "USB / Juice-Jacking event",
+                explanation = if (isRussian) {
+                    "Во время подключения кабеля обнаружен активный data-канал (MTP/PTP/ADB/HID/USB-Host). Через чужую зарядную станцию или недоверенный ПК возможны атаки на стек USB."
+                } else {
+                    "An active USB data channel (MTP/PTP/ADB/HID/USB-Host) was observed while connected. Public charging ports or untrusted hosts can abuse USB data lines."
+                },
+                recommendation = if (isRussian) {
+                    "Отключите кабель или переключите режим USB на «Только зарядка», выключите отладку по USB и используйте USB Data Blocker."
+                } else {
+                    "Unplug or switch USB mode to Charge-Only, disable USB debugging, and consider a physical USB data blocker."
+                },
+                targetSection = "hygiene"
+            )
+            cat.contains("TAMPER") -> JournalEventInsight(
+                title = if (isRussian) "Тревога Anti-Tamper (сдвиг устройства)" else "Anti-Tamper motion / unplug alert",
+                explanation = if (isRussian) {
+                    "Пока смартфон стоял на охране «Оставил на столе», датчики зафиксировали перемещение, поворот или отключение кабеля зарядки."
+                } else {
+                    "While Table Guard was armed, device sensors detected physical movement, rotation, or charger disconnection."
+                },
+                recommendation = if (isRussian) {
+                    "Проверьте, не подключали ли к устройству кабели/носители и не менялись ли права приложений (Настройки → Аудит шпионских связок прав)."
+                } else {
+                    "Inspect the device for unauthorized physical access, USB activity, or permission changes in Settings → App spyware permission audit."
+                },
+                targetSection = "hygiene"
+            )
             cat.contains("CAMERA") -> JournalEventInsight(
                 title = if (isRussian) "Активность камеры устройства" else "Device camera activity",
                 explanation = if (isRussian) {

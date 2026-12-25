@@ -3,6 +3,7 @@ package dev.sentinel.android
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -56,6 +57,9 @@ internal fun JournalScreen(
     onCopyReport: () -> Unit,
     onCopySingleEvent: (EventLogger.Event) -> Unit = {},
     onJumpToEventSection: (String) -> Unit = {},
+    onShowEventOnMap: (MapPin) -> Unit = {},
+    mapProvider: MapProvider = MapProvider.OPEN_STREET_MAP,
+    onlineTilesEnabled: Boolean = !BuildConfig.OFFLINE_ONLY,
     onClearJournalEntries: () -> Unit = {},
     onResetJournalFilters: () -> Unit,
     modifier: Modifier = Modifier
@@ -254,6 +258,7 @@ internal fun JournalScreen(
             }
         } else {
             for (event in filtered.asReversed().take(80)) {
+                val parsed = remember(event.message) { JournalEventContextCodec.parse(event.message) }
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -271,15 +276,26 @@ internal fun JournalScreen(
                         ) {
                             val matchedType = JournalCategoryFilter.fromCategory(event.category)
                             val pillLabel = matchedType?.label(isRussian) ?: event.category
-                            StatusPill(
-                                text = pillLabel,
-                                tone = when (event.category.uppercase(Locale.US)) {
-                                    "BEACON", "TRIGGER", "CAMERA" -> StatusTone.ALERT
-                                    "CELL", "NETWORK" -> StatusTone.WARN
-                                    "AUDIO", "SPECTRUM" -> StatusTone.OK
-                                    else -> StatusTone.NEUTRAL
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                StatusPill(
+                                    text = pillLabel,
+                                    tone = when (event.category.uppercase(Locale.US)) {
+                                        "BEACON", "TRIGGER", "CAMERA", "USB", "TAMPER" -> StatusTone.ALERT
+                                        "CELL", "NETWORK" -> StatusTone.WARN
+                                        "AUDIO", "SPECTRUM" -> StatusTone.OK
+                                        else -> StatusTone.NEUTRAL
+                                    }
+                                )
+                                if (parsed.hasLocation) {
+                                    StatusPill(
+                                        text = UiText.get(context, "Карта", "Map"),
+                                        tone = StatusTone.OK
+                                    )
                                 }
-                            )
+                            }
                             Text(
                                 text = formatter.format(Date(event.timestampMs)),
                                 style = MaterialTheme.typography.labelSmall,
@@ -287,9 +303,25 @@ internal fun JournalScreen(
                             )
                         }
                         Text(
-                            text = event.message,
+                            text = parsed.cleanMessage,
                             style = MaterialTheme.typography.bodySmall
                         )
+                        val metaLine = buildList {
+                            parsed.geoPoint?.let { g ->
+                                val acc = g.accuracyMeters?.let { " ±${it}м" } ?: ""
+                                add("${g.formatCoordinates()}$acc")
+                            }
+                            parsed.cellRef?.let { c -> add(c.shortLabel()) }
+                        }.joinToString(" · ")
+                        if (metaLine.isNotEmpty()) {
+                            Text(
+                                text = metaLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Text(
                             text = UiText.get(context, "Нажмите для подробностей →", "Tap for details →"),
                             style = MaterialTheme.typography.labelSmall,
@@ -302,8 +334,26 @@ internal fun JournalScreen(
     }
 
     selectedEvent?.let { ev ->
-        val insight = remember(ev, isRussian) {
-            JournalEventInspector.inspect(ev.category, ev.message, isRussian)
+        val parsed = remember(ev.message) { JournalEventContextCodec.parse(ev.message) }
+        val insight = remember(ev, parsed.cleanMessage, isRussian) {
+            JournalEventInspector.inspect(ev.category, parsed.cleanMessage, isRussian)
+        }
+        val eventPin = remember(ev, parsed) {
+            parsed.geoPoint?.let { geo ->
+                MapPin(
+                    id = "journal_ev_${ev.timestampMs}",
+                    latitude = geo.latitude,
+                    longitude = geo.longitude,
+                    accuracyMeters = geo.accuracyMeters,
+                    kind = MapPinKind.USER_ANNOTATION,
+                    label = "[${ev.category}] ${parsed.cleanMessage.take(64)}",
+                    timestampMs = ev.timestampMs,
+                    towerRisk = when (ev.category.uppercase(Locale.US)) {
+                        "BEACON", "TRIGGER", "CAMERA", "USB", "TAMPER", "CELL" -> MapTowerRisk.SUSPICIOUS_DANGEROUS
+                        else -> MapTowerRisk.NONE
+                    }
+                )
+            }
         }
         AlertDialog(
             onDismissRequest = { selectedEvent = null },
@@ -314,12 +364,17 @@ internal fun JournalScreen(
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
                         UiText.get(
                             context,
-                            "Время: ${formatter.format(Date(ev.timestampMs))} (${utcFormatter.format(Date(ev.timestampMs))})",
-                            "Time: ${formatter.format(Date(ev.timestampMs))} (${utcFormatter.format(Date(ev.timestampMs))})"
+                            "Когда: ${formatter.format(Date(ev.timestampMs))} (${utcFormatter.format(Date(ev.timestampMs))})",
+                            "When: ${formatter.format(Date(ev.timestampMs))} (${utcFormatter.format(Date(ev.timestampMs))})"
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -329,15 +384,100 @@ internal fun JournalScreen(
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = ev.message,
-                            modifier = Modifier.padding(10.dp),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-                        )
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = UiText.get(context, "Что зафиксировано", "What was observed"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = parsed.cleanMessage,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                            )
+                            parsed.acoustic?.let { ac ->
+                                val parts = buildList {
+                                    ac.frequencyHz?.let { f ->
+                                        add(if (f >= 1000.0) String.format(Locale.US, "%.2f кГц", f / 1000.0) else "${f.toInt()} Гц")
+                                    }
+                                    ac.levelDbfs?.let { d -> add(String.format(Locale.US, "%.1f dBFS", d)) }
+                                }
+                                if (parts.isNotEmpty()) {
+                                    Text(
+                                        text = UiText.get(context, "Сигнал: ", "Signal: ") + parts.joinToString(" · "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            parsed.cellRef?.let { cell ->
+                                Text(
+                                    text = UiText.get(context, "Базовая станция: ", "Base station: ") + cell.shortLabel(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
-                    Text(insight.explanation, style = MaterialTheme.typography.bodySmall)
+
+                    // Where section: inline map preview + full map jump when geo context exists
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = UiText.get(context, "Где это произошло (карта и БС)", "Where it happened (map & cell)"),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            val geo = parsed.geoPoint
+                            if (eventPin != null && geo != null) {
+                                val accTxt = geo.accuracyMeters?.let { " (±${it} м)" } ?: ""
+                                Text(
+                                    text = "${geo.formatCoordinates()}$accTxt · ${geo.sourceLabel(isRussian)}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                TacticalMapViewport(
+                                    pins = listOf(eventPin),
+                                    provider = mapProvider,
+                                    safeTowerCount = 0,
+                                    dangerousTowerCount = if (eventPin.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS) 1 else 0,
+                                    onlineTilesEnabled = onlineTilesEnabled,
+                                    zoom = 15,
+                                    preferredTileSourceIdx = 0,
+                                    compact = true
+                                )
+                                Button(
+                                    onClick = {
+                                        selectedEvent = null
+                                        onShowEventOnMap(eventPin)
+                                    },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                                ) {
+                                    Text(UiText.get(context, "Показать точку на карте Sentinel →", "Show point on Sentinel map →"))
+                                }
+                            } else {
+                                Text(
+                                    text = UiText.get(
+                                        context,
+                                        "В момент записи локальные координаты были недоступны (GPS/триангуляция не были активны). Чтобы новые события автоматически привязывались к карте, запросите разовую точку на карте или обновите базу БС.",
+                                        "No local coordinates were available when this entry was logged (GPS/triangulation inactive). Request a single map fix or refresh cached cell towers so new events attach to the map."
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
                     Text(
-                        UiText.get(context, "Рекомендация: ", "Recommendation: ") + insight.recommendation,
+                        text = UiText.get(context, "Как это понимать: ", "What it means: ") + insight.explanation,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        UiText.get(context, "Что делать: ", "Recommended action: ") + insight.recommendation,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )

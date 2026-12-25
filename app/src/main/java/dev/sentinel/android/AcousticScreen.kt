@@ -15,6 +15,13 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -26,6 +33,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun AcousticScreen(
@@ -33,7 +41,9 @@ internal fun AcousticScreen(
     detailedView: Boolean,
     mainsHzHint: Int? = null,
     waterfallMaxFrames: Int = StorageBudgetCatalog.SPECTRUM_WATERFALL_MAX_FRAMES,
+    ambientMonitorDbfs: Double? = null,
     onThresholdChanged: (Float) -> Unit,
+    onApplyCalibratedTriggerThreshold: (Double) -> Unit = {},
     onPrimaryAction: () -> Unit,
     onCycleCalibrationDuration: () -> Unit = {},
     onToggleNoiseCalibration: () -> Unit = {},
@@ -58,6 +68,62 @@ internal fun AcousticScreen(
     val isRussian = UiText.isRussian(context)
     val statusText = state.status ?: UiText.get(context, "Измерение не запущено")
     val measuredRate = state.sampleRate
+    var autoCalibrating by remember { mutableStateOf(false) }
+    var autoCalibCountdown by remember { mutableIntStateOf(0) }
+    var autoCalibSummary by remember { mutableStateOf<String?>(null) }
+    val ultrasonicHistory = remember { mutableStateListOf<UltrasonicPeakSample>() }
+
+    LaunchedEffect(state.beaconScan) {
+        val detected = (state.beaconScan as? BeaconScanResult.Detected)?.detection
+        if (detected != null) {
+            ultrasonicHistory.add(
+                UltrasonicPeakSample(
+                    frequencyHz = detected.frequencyHz,
+                    snrDb = detected.snrDb,
+                    timestampMs = System.currentTimeMillis()
+                )
+            )
+            while (ultrasonicHistory.size > 12) {
+                ultrasonicHistory.removeAt(0)
+            }
+        } else if (state.beaconScan == BeaconScanResult.Quiet) {
+            if (ultrasonicHistory.size > 2) ultrasonicHistory.clear()
+        }
+    }
+
+    LaunchedEffect(autoCalibrating) {
+        if (!autoCalibrating) return@LaunchedEffect
+        val collected = ArrayList<Double>(24)
+        for (tick in 0 until 15) {
+            autoCalibCountdown = 3 - (tick / 5)
+            val live = state.dbfs ?: ambientMonitorDbfs
+            if (live != null && live.isFinite()) {
+                collected.add(live)
+            }
+            delay(200L)
+        }
+        val res = AcousticAutoCalibrator.analyze(collected)
+        autoCalibrating = false
+        autoCalibCountdown = 0
+        if (res != null) {
+            if (!state.isCapturing) {
+                onThresholdChanged(res.recommendedAcousticThresholdDbfs)
+            }
+            onApplyCalibratedTriggerThreshold(res.recommendedTriggerThresholdDbfs)
+            val roomLabel = res.roomCategory.label(isRussian)
+            autoCalibSummary = UiText.get(
+                context,
+                "$roomLabel: фон ${"%.1f".format(Locale.US, res.medianFloorDbfs)} dBFS → порог ${res.recommendedAcousticThresholdDbfs.toInt()} dBFS (триггеры: ${res.recommendedTriggerThresholdDbfs.toInt()} dBFS).",
+                "$roomLabel: floor ${"%.1f".format(Locale.US, res.medianFloorDbfs)} dBFS → threshold ${res.recommendedAcousticThresholdDbfs.toInt()} dBFS (triggers: ${res.recommendedTriggerThresholdDbfs.toInt()} dBFS)."
+            )
+        } else {
+            autoCalibSummary = UiText.get(
+                context,
+                "Нет активного сигнала микрофона для автокалибровки — запустите измерение или фоновый мониторинг.",
+                "No live microphone signal for auto-calibration — start measurement or background monitor first."
+            )
+        }
+    }
 
     Card(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -135,6 +201,22 @@ internal fun AcousticScreen(
                 ),
                 style = MaterialTheme.typography.bodySmall
             )
+            OutlinedButton(
+                onClick = { if (!autoCalibrating) autoCalibrating = true },
+                enabled = !autoCalibrating,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+            ) {
+                Text(
+                    if (autoCalibrating) {
+                        UiText.get(context, "Автокалибровка фона: ${autoCalibCountdown} с…", "Auto-calibrating room floor: ${autoCalibCountdown}s…")
+                    } else {
+                        UiText.get(context, "Автокалибровка фона комнаты (3 с)", "Auto-calibrate room noise floor (3s)")
+                    }
+                )
+            }
+            autoCalibSummary?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
             Button(
                 onClick = onPrimaryAction,
                 enabled = !state.isStopping && !state.isMicHoldActive,
@@ -295,6 +377,20 @@ internal fun AcousticScreen(
                                     BeaconSignalKind.STEADY_TONE -> UiText.get(context, "ровный тон", "steady tone")
                                     BeaconSignalKind.MODULATED_BEACON -> UiText.get(context, "модулированный сигнал", "modulated signal")
                                 }
+                                val classification = UltrasonicSignalClassifier.classify(ultrasonicHistory.toList(), d.kind)
+                                StatusPill(
+                                    text = "${if (isRussian) classification.titleRu else classification.titleEn} (${classification.confidencePercent}%)",
+                                    tone = when (classification.classification) {
+                                        UltrasonicClassification.MODULATED_FSK_BEACON -> StatusTone.ALERT
+                                        UltrasonicClassification.PSU_OR_DISPLAY_INTERFERENCE -> StatusTone.OK
+                                        else -> StatusTone.WARN
+                                    }
+                                )
+                                Text(
+                                    text = if (isRussian) classification.detailRu else classification.detailEn,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 if (d.action == BeaconAction.IGNORE) {
                                     Text(
                                         UiText.get(

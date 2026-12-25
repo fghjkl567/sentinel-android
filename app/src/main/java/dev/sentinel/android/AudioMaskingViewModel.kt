@@ -50,6 +50,21 @@ internal class AudioMaskingViewModel(
     }
 
     @MainThread
+    fun setAdaptiveVolumeEnabled(enabled: Boolean) {
+        state.value = state.value.copy(adaptiveVolumeEnabled = enabled)
+    }
+
+    @MainThread
+    fun onAdaptiveMaxGainChanged(maxGain: Float) {
+        val clampedMax = maxGain.coerceIn(0.25f, NoiseGenerator.MAX_SAFE_GAIN)
+        val clampedMin = state.value.adaptiveMinGain.coerceAtMost(clampedMax - 0.10f).coerceAtLeast(0.10f)
+        state.value = state.value.copy(
+            adaptiveMinGain = clampedMin,
+            adaptiveMaxGain = clampedMax
+        )
+    }
+
+    @MainThread
     fun onNoiseMixChanged(ratio: Float) {
         state.value = state.value.copy(
             noiseMixRatio = ratio.coerceIn(0f, 1f),

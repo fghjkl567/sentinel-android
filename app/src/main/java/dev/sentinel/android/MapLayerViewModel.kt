@@ -267,6 +267,22 @@ internal class MapLayerViewModel(
     }
 
     @MainThread
+    fun focusJournalEventPin(pin: MapPin, isRussian: Boolean) {
+        val withoutPrev = state.value.pins.filterNot { it.id == pin.id }
+        val updated = listOf(pin) + withoutPrev
+        val cap = state.value.maxAnnotations
+        state.value = state.value.copy(
+            pins = if (cap != null) updated.take(cap) else updated,
+            currentLocationPin = pin,
+            status = UiText.get(
+                isRussian,
+                "На карте отмечена точка события из журнала: ${pin.label}",
+                "Focused map on journal event: ${pin.label}"
+            )
+        )
+    }
+
+    @MainThread
     fun resetDefaults(isRussian: Boolean) {
         fixJob?.cancel()
         fixJob = null

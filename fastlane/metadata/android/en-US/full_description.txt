@@ -1,0 +1,10 @@
+Sentinel is a local-first modular privacy, acoustic, cellular and physical-security diagnostics app for Android (6.0+, no root, The Unlicense).
+
+Key capabilities:
+• 48 kHz UNPROCESSED acoustics: live spectrum, waterfall spectrogram, ultrasonic beacon scanner (>= 17.5 kHz) with PSU-hum vs modulated-FSK classifier, 3-second room floor auto-calibration, bark/peak triggers, and speech-adaptive local acoustic masking.
+• Cellular & offline maps: local downgrade/cell-change heuristics, hybrid verification (Room -> BeaconDB -> OpenCellID -> Unwired Labs), encrypted Cell Blacklist, offline map tiles / MBTiles storage, and GPS-free cell trilateration.
+• Physical security: USB / Juice-Jacking guard, Table Guard (Anti-Tamper via accelerometer/gyroscope/unplug), interactive µT electronics radar in Room Check, and mic/camera-off fallback monitoring.
+• Network & device hygiene: passive nearby phones/devices exposure audit, Wi-Fi/BLE audit, local DNS/VPN metadata inspector, and spyware permission-combo audit.
+• Hardened storage & UX: FLAG_SECURE, allowBackup=false, AES-256-GCM encrypted journal with inline event map & breakdown, portable passphrase-encrypted API key backup (.skeys), whole-app environment profiles, Discreet Mode (neutral notifications & launcher alias), PIN, Guest mode, Duress cryptographic erasure and opt-in Device Admin factory reset.
+
+Honest limits: Sentinel evaluates only observable on-device signals and cannot prove the presence or absence of surveillance.

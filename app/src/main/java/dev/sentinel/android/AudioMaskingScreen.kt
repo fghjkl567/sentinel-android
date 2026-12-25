@@ -36,6 +36,8 @@ internal fun AudioMaskingScreen(
     onCyclePreset: () -> Unit = {},
     onSelectPreset: (MaskingPreset) -> Unit = { _ -> onCyclePreset() },
     onLevelChanged: (Float) -> Unit,
+    onToggleAdaptiveVolume: (Boolean) -> Unit = {},
+    onAdaptiveMaxGainChanged: (Float) -> Unit = {},
     onNoiseMixChanged: (Float) -> Unit = {},
     onAddTracks: () -> Unit = {},
     onClearTracks: () -> Unit = {},
@@ -171,6 +173,33 @@ internal fun AudioMaskingScreen(
                 onValueChange = onLevelChanged,
                 valueRange = 0.10f..NoiseGenerator.MAX_SAFE_GAIN
             )
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Адаптивная громкость маскировки под уровень речи",
+                    "Adaptive masking volume (follows room speech level)"
+                ),
+                checked = state.adaptiveVolumeEnabled,
+                onCheckedChange = onToggleAdaptiveVolume
+            )
+            if (state.adaptiveVolumeEnabled) {
+                val minPct = (state.adaptiveMinGain * 100f).roundToInt()
+                val maxPct = (state.adaptiveMaxGain * 100f).roundToInt()
+                Text(
+                    text = UiText.get(
+                        context,
+                        "Диапазон адаптации: $minPct% – $maxPct% (плавное усиление при речи, спад в паузах)",
+                        "Adaptive range: $minPct% – $maxPct% (smooth rise on speech, gentle decay on pauses)"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Slider(
+                    value = state.adaptiveMaxGain,
+                    onValueChange = onAdaptiveMaxGainChanged,
+                    valueRange = 0.25f..NoiseGenerator.MAX_SAFE_GAIN
+                )
+            }
             OutlinedButton(
                 onClick = onAddTracks,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
