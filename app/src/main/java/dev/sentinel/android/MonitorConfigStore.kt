@@ -108,6 +108,9 @@ internal class MonitorConfigStore(context: Context) {
                 postSoundGraceMs = prefs.getInt(KEY_SELF_FILTER_GRACE_MS, SelfAudioFilterConfig.DEFAULT_GRACE_MS)
                     .coerceIn(SelfAudioFilterConfig.MIN_GRACE_MS, SelfAudioFilterConfig.MAX_GRACE_MS)
             ),
+            micCaptureSource = AudioCaptureSourcePreference.entries.firstOrNull {
+                it.name == prefs.getString(KEY_MIC_CAPTURE_SOURCE, AudioCaptureSourcePreference.AUTO_UNPROCESSED.name)
+            } ?: AudioCaptureSourcePreference.AUTO_UNPROCESSED,
             spectrumJournalTiming = FlexibleTimingSpec.deserialize(prefs.getString(KEY_SPECTRUM_JOURNAL_TIMING, null), journalSec)
         )
     }
@@ -152,6 +155,7 @@ internal class MonitorConfigStore(context: Context) {
             putBoolean(KEY_SELF_FILTER_MEDIA, config.selfAudioFilter.ignoreMediaPlayback)
             putBoolean(KEY_SELF_FILTER_OWN, config.selfAudioFilter.ignoreSentinelOwnAudio)
             putInt(KEY_SELF_FILTER_GRACE_MS, config.selfAudioFilter.safeGraceMs.toInt())
+            putString(KEY_MIC_CAPTURE_SOURCE, config.micCaptureSource.name)
             apply()
         }
         SentinelMonitorService.refreshNotification(appContext)
@@ -252,6 +256,7 @@ internal class MonitorConfigStore(context: Context) {
         private const val KEY_SELF_FILTER_MEDIA = "self_audio_filter_media"
         private const val KEY_SELF_FILTER_OWN = "self_audio_filter_own"
         private const val KEY_SELF_FILTER_GRACE_MS = "self_audio_filter_grace_ms"
+        private const val KEY_MIC_CAPTURE_SOURCE = "mic_capture_source"
         private const val KEY_TRIG_DBFS = "trig_dbfs"
         private const val KEY_TRIG_BURSTS = "trig_bursts"
         private const val KEY_TRIG_COOLDOWN = "trig_cooldown_sec"

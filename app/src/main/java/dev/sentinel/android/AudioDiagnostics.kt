@@ -5,9 +5,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -25,13 +29,15 @@ object AudioDiagnostics {
         val sampleRate: Int,
         val spectrumDbfs: List<Double>,
         val selectedSource: DiagnosticAudioSource,
-        val normalized: NormalizedSpectrum? = null
+        val normalized: NormalizedSpectrum? = null,
+        val isSilencedByOs: Boolean = false
     )
 
     @SuppressLint("MissingPermission")
     suspend fun capture(
         context: Context,
         windowProvider: () -> FftWindowFunction = { FftWindowFunction.HANN },
+        sourcePreferenceProvider: () -> AudioCaptureSourcePreference = { AudioCaptureSourcePreference.AUTO_UNPROCESSED },
         onSample: (Sample) -> Unit
     ) = withContext(Dispatchers.IO) {
         check(
@@ -40,7 +46,7 @@ object AudioDiagnostics {
         ) { "Microphone permission is not granted" }
 
         val captureContext = currentCoroutineContext()
-        val started = createStartedRecorder(context) {
+        val started = createStartedRecorder(context, sourcePreferenceProvider()) {
             captureContext.ensureActive()
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
                 PackageManager.PERMISSION_GRANTED) {
@@ -48,6 +54,25 @@ object AudioDiagnostics {
             }
         }
         val recorder = started.resource
+        val sessionId = runCatching { recorder.audioSessionId }.getOrDefault(-1)
+        val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val silencedByOs = java.util.concurrent.atomic.AtomicBoolean(false)
+        val recordingCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && audioManager != null && sessionId > 0) {
+            fun evaluateConfigs(configs: List<AudioRecordingConfiguration>?) {
+                val mine = configs?.firstOrNull { it.clientAudioSessionId == sessionId }
+                if (mine != null) {
+                    silencedByOs.set(mine.isClientSilenced)
+                }
+            }
+            runCatching { evaluateConfigs(audioManager.activeRecordingConfigurations) }
+            object : AudioManager.AudioRecordingCallback() {
+                override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>?) {
+                    evaluateConfigs(configs)
+                }
+            }.also { cb ->
+                runCatching { audioManager.registerAudioRecordingCallback(cb, Handler(Looper.getMainLooper())) }
+            }
+        } else null
         var cleanupFrame: PcmFrameBuffer? = null
         try {
             captureContext.ensureActive()
@@ -83,7 +108,8 @@ object AudioDiagnostics {
                         sampleRate = sampleRate,
                         spectrumDbfs = analyzed.legacyBandsDbfs,
                         selectedSource = started.candidate.source,
-                        normalized = analyzed.normalized
+                        normalized = analyzed.normalized,
+                        isSilencedByOs = silencedByOs.get()
                     )
                     frame.reset()
                     withContext(Dispatchers.Main.immediate) { onSample(sample) }
@@ -94,6 +120,9 @@ object AudioDiagnostics {
                 }
             }
         } finally {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && recordingCallback != null) {
+                runCatching { audioManager?.unregisterAudioRecordingCallback(recordingCallback) }
+            }
             cleanupFrame?.clear()
             releaseRecorder(recorder)
         }
@@ -135,10 +164,11 @@ object AudioDiagnostics {
     @SuppressLint("MissingPermission")
     private fun createStartedRecorder(
         context: Context,
+        sourcePreference: AudioCaptureSourcePreference = AudioCaptureSourcePreference.AUTO_UNPROCESSED,
         ensureCanAttempt: () -> Unit
     ): StartedCapture<AudioRecord> {
         val hardware = AudioHardwareCapabilities.inspect(context)
-        val candidates = AudioSourcePolicy.candidates(Build.VERSION.SDK_INT, hardware.unprocessedCapture)
+        val candidates = AudioSourcePolicy.candidates(Build.VERSION.SDK_INT, hardware.unprocessedCapture, sourcePreference)
         return selectStartedCapture(
             candidates = candidates,
             ensureCanAttempt = ensureCanAttempt,

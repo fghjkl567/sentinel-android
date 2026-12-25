@@ -147,8 +147,29 @@ internal fun AcousticScreen(
                     )
                     Text(
                         if (measuredRate == null) UiText.get(context, "Уровень в dBFS · Частота в Гц", "Level in dBFS · Frequency in Hz")
-                        else UiText.get(context, "Частота дискретизации · $measuredRate Гц", "Sample rate · $measuredRate Hz"),
+                        else {
+                            val srcLabel = state.selectedSource?.name?.let { " · $it" } ?: ""
+                            UiText.get(context, "Частота дискретизации · $measuredRate Гц$srcLabel", "Sample rate · $measuredRate Hz$srcLabel")
+                        },
                         style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            if (state.micSilencedByOtherApp) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Text(
+                        UiText.get(
+                            context,
+                            "Микрофон заглушён Android — другое приложение перехватило запись (в Sentinel приходят нули). Остановите конкурирующее приложение для честного анализа.",
+                            "Microphone silenced by Android — another app took capture priority (Sentinel is receiving zeros). Stop the competing app for live analysis."
+                        ),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(12.dp)
                     )
                 }
             }

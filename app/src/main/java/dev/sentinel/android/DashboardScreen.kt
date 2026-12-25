@@ -523,6 +523,7 @@ internal fun DashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         val statusText = when {
+                            acousticState.micSilencedByOtherApp -> UiText.get(context, "Заглушён др. прил.", "Silenced by app")
                             monitorRunning -> UiText.get(context, "Фон · эфир", "Live · bg")
                             acousticState.isCapturing -> UiText.get(context, "В эфире", "Live")
                             acousticState.isMicHoldActive -> UiText.get(context, "Удержание", "Mic Hold")
@@ -532,6 +533,7 @@ internal fun DashboardScreen(
                         StatusPill(
                             text = statusText,
                             tone = when {
+                                acousticState.micSilencedByOtherApp -> StatusTone.ALERT
                                 monitorRunning || acousticState.isCapturing -> StatusTone.OK
                                 acousticState.isMicHoldActive -> StatusTone.WARN
                                 else -> StatusTone.NEUTRAL

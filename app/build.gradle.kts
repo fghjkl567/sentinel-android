@@ -32,8 +32,8 @@ android {
         applicationId = "dev.sentinel.android"
         minSdk = 23
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.2.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "OFFLINE_ONLY", offlineBuild.toString())
     }

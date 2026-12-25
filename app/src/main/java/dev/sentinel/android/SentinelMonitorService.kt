@@ -53,6 +53,7 @@ internal data class MonitorServiceState(
     val activeSelfAudioFilterReason: String? = null,
     val suppressedElectronicsHumCount: Int = 0,
     val suppressedIgnoredBeaconCount: Int = 0,
+    val micSilencedByOtherApp: Boolean = false,
     val latestWaterfallMode: WaterfallFrameMode = WaterfallFrameMode.NORMAL,
     val maskingInterventionsCount: Int = 0
 )
@@ -81,6 +82,8 @@ class SentinelMonitorService : Service() {
     private var cachedBeaconRules: List<BeaconRule> = emptyList()
     @Volatile
     private var wasMaskingActive: Boolean = false
+    @Volatile
+    private var wasMicSilenced: Boolean = false
     @Volatile
     private var activeReactionJob: Job? = null
 
@@ -170,6 +173,7 @@ class SentinelMonitorService : Service() {
         ultrasonicGate.reset()
         selfAudioGate.reset()
         wasMaskingActive = false
+        wasMicSilenced = false
         unregisterBeaconRulesListener()
         registerBeaconRulesListener()
         playbackMonitor?.stop()
@@ -186,6 +190,7 @@ class SentinelMonitorService : Service() {
             activeSelfAudioFilterReason = null,
             suppressedElectronicsHumCount = 0,
             suppressedIgnoredBeaconCount = 0,
+            micSilencedByOtherApp = false,
             latestWaterfallMode = WaterfallFrameMode.NORMAL,
             maskingInterventionsCount = 0
         )
@@ -195,12 +200,40 @@ class SentinelMonitorService : Service() {
             try {
                 AudioDiagnostics.capture(
                     context = applicationContext,
+                    sourcePreferenceProvider = { store.loadMonitor().micCaptureSource },
                     onSample = { sample ->
                         val monCfg = store.loadMonitor()
                         val trigCfg = store.loadTrigger()
                         val now = SystemClock.elapsedRealtime()
                         val wallNow = System.currentTimeMillis()
                         val normalizedSpec = sample.normalized
+
+                        val isRussian = UiText.isRussian(applicationContext)
+                        val micSilencedNow = sample.isSilencedByOs
+                        val enteredMicSilence = micSilencedNow && !wasMicSilenced
+                        wasMicSilenced = micSilencedNow
+                        if (micSilencedNow) {
+                            barkDetector.reset()
+                            beaconDetector.reset()
+                            ultrasonicQualifier.resetStreak()
+                            val curSil = _state.value
+                            val nextPending = if (enteredMicSilence) {
+                                val msg = UiText.get(
+                                    applicationContext,
+                                    "Микрофон Sentinel заглушён системой: другое приложение перехватило запись (приходят нули)",
+                                    "Sentinel microphone silenced by OS: another app took capture priority (receiving zeros)"
+                                )
+                                (curSil.pendingTriggerEvents + Triple(wallNow, "AUDIO", msg)).takeLast(16)
+                            } else curSil.pendingTriggerEvents
+                            _state.value = curSil.copy(
+                                isRunning = true,
+                                lastDbfs = sample.dbfs,
+                                latestSample = sample,
+                                micSilencedByOtherApp = true,
+                                pendingTriggerEvents = nextPending
+                            )
+                            return@capture
+                        }
 
                         // Filter out phone system/app notifications, ringtones, calls, media & Sentinel own sounds
                         val sentinelMaskingNow = TriggerActionExecutor.playbackState.value.isPlaying
@@ -217,7 +250,6 @@ class SentinelMonitorService : Service() {
                             beaconDetector.reset()
                             ultrasonicQualifier.resetStreak()
                         }
-                        val isRussian = UiText.isRussian(applicationContext)
                         val suppressionReasonLabel = if (selfSuppression.suppress) {
                             selfSuppression.reason?.label(isRussian)
                         } else null
@@ -277,6 +309,7 @@ class SentinelMonitorService : Service() {
                             activeSelfAudioFilterReason = suppressionReasonLabel,
                             suppressedElectronicsHumCount = usQualification?.suppressedElectronicsEpisodes ?: cur.suppressedElectronicsHumCount,
                             suppressedIgnoredBeaconCount = usQualification?.suppressedIgnoredRuleEpisodes ?: cur.suppressedIgnoredBeaconCount,
+                            micSilencedByOtherApp = false,
                             latestWaterfallMode = frameMode,
                             maskingInterventionsCount = cur.maskingInterventionsCount + (if (enteredMasking) 1 else 0)
                         )
@@ -649,7 +682,8 @@ class SentinelMonitorService : Service() {
         _state.value = _state.value.copy(
             isRunning = false,
             activeCameraIds = emptySet(),
-            activeSelfAudioFilterReason = null
+            activeSelfAudioFilterReason = null,
+            micSilencedByOtherApp = false
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)

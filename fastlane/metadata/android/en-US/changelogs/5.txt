@@ -1,0 +1,5 @@
+• Smarter ultrasonic trigger filter: steady PSU/display hum suppression, configurable consecutive frames, SNR and dBFS thresholds, and background ignore-rules sync
+• Post-reaction cooldown restart after masking ends to prevent looping
+• Android 10+ microphone silencing/hijack indicator (isClientSilenced) on Overview, Audio and Journal
+• Selectable microphone capture source: UNPROCESSED, preamp-boosted MIC, or VOICE_RECOGNITION
+• Moved dog-bark trigger card into Settings -> Monitoring & triggers

@@ -15,14 +15,31 @@ internal data class CaptureCandidate(
 internal object AudioSourcePolicy {
     private val rates = listOf(48_000, 44_100, 32_000, 16_000)
 
-    /** Preserve high-rate capture first; prefer the least-processed declared source at each rate. */
-    fun candidates(apiLevel: Int, unprocessed: HardwareSupport): List<CaptureCandidate> {
+    /** Preserve high-rate capture first; order sources according to user capture preference. */
+    fun candidates(
+        apiLevel: Int,
+        unprocessed: HardwareSupport,
+        preference: AudioCaptureSourcePreference = AudioCaptureSourcePreference.AUTO_UNPROCESSED
+    ): List<CaptureCandidate> {
+        val canUnprocessed = apiLevel >= 24 && unprocessed == HardwareSupport.REPORTED_SUPPORTED
         val sources = buildList {
-            if (apiLevel >= 24 && unprocessed == HardwareSupport.REPORTED_SUPPORTED) {
-                add(DiagnosticAudioSource.UNPROCESSED)
+            when (preference) {
+                AudioCaptureSourcePreference.AUTO_UNPROCESSED -> {
+                    if (canUnprocessed) add(DiagnosticAudioSource.UNPROCESSED)
+                    add(DiagnosticAudioSource.VOICE_RECOGNITION)
+                    add(DiagnosticAudioSource.MIC)
+                }
+                AudioCaptureSourcePreference.MIC_BOOSTED -> {
+                    add(DiagnosticAudioSource.MIC)
+                    if (canUnprocessed) add(DiagnosticAudioSource.UNPROCESSED)
+                    add(DiagnosticAudioSource.VOICE_RECOGNITION)
+                }
+                AudioCaptureSourcePreference.VOICE_RECOGNITION -> {
+                    add(DiagnosticAudioSource.VOICE_RECOGNITION)
+                    if (canUnprocessed) add(DiagnosticAudioSource.UNPROCESSED)
+                    add(DiagnosticAudioSource.MIC)
+                }
             }
-            add(DiagnosticAudioSource.VOICE_RECOGNITION)
-            add(DiagnosticAudioSource.MIC)
         }
         return rates.flatMap { rate -> sources.map { CaptureCandidate(it, rate) } }
     }

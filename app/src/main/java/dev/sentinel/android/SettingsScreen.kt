@@ -242,10 +242,53 @@ internal fun BackgroundMonitoringCard(
                 helpTopicId = "monitoring",
                 trailing = {
                     StatusPill(
-                        text = if (serviceState.isRunning) UiText.get(context, "Активен", "Running") else UiText.get(context, "Выкл", "Off"),
-                        tone = if (serviceState.isRunning) StatusTone.OK else StatusTone.NEUTRAL
+                        text = when {
+                            serviceState.micSilencedByOtherApp -> UiText.get(context, "Перехвачен", "Silenced")
+                            serviceState.isRunning -> UiText.get(context, "Активен", "Running")
+                            else -> UiText.get(context, "Выкл", "Off")
+                        },
+                        tone = when {
+                            serviceState.micSilencedByOtherApp -> StatusTone.ALERT
+                            serviceState.isRunning -> StatusTone.OK
+                            else -> StatusTone.NEUTRAL
+                        }
                     )
                 }
+            )
+
+            if (serviceState.micSilencedByOtherApp) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = MaterialTheme.shapes.small
+                ) {
+                    Text(
+                        UiText.get(
+                            context,
+                            "Android заглушил микрофон Sentinel — другое приложение перехватило запись (приходят нули).",
+                            "Android silenced Sentinel's microphone — another app holds capture priority (receiving zeros)."
+                        ),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            SentinelDropdownButton(
+                label = UiText.get(context, "Источник микрофона", "Microphone source"),
+                options = AudioCaptureSourcePreference.entries.map { it to it.label(isRussian) },
+                selected = monitorConfig.micCaptureSource,
+                onSelect = { onUpdateConfig(monitorConfig.copy(micCaptureSource = it)) }
+            )
+            Text(
+                UiText.get(
+                    context,
+                    "UNPROCESSED — честный сырой ВЧ без АРУ; MIC с предусилением — выше чувствительность к слабым ВЧ-пикам (+12…20 dB).",
+                    "UNPROCESSED gives flat raw HF without AGC; MIC boosted increases sensitivity to weak HF peaks (+12..20 dB)."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             RowSwitch(

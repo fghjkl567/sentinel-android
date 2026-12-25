@@ -303,7 +303,8 @@ internal class AcousticViewModel(
             return
         }
         val threshold = current.thresholdDbfs.toDouble()
-        val skipAnalysis = suppressedBySelfAudio ||
+        val skipAnalysis = sample.isSilencedByOs ||
+            suppressedBySelfAudio ||
             latestWaterfallMode == WaterfallFrameMode.MASKING_ACTIVE ||
             latestWaterfallMode == WaterfallFrameMode.DEVICE_FILTERED
         val nextNoiseFloor = if (current.noiseFloor.isCalibrating && !skipAnalysis) {
@@ -350,7 +351,8 @@ internal class AcousticViewModel(
             summary = if (skipAnalysis) current.summary else current.summary.observe(sample.dbfs, threshold),
             noiseFloor = nextNoiseFloor,
             beaconScan = nextBeacon,
-            peakHoldBands = nextPeakHold
+            peakHoldBands = nextPeakHold,
+            micSilencedByOtherApp = sample.isSilencedByOs
         )
     }
 
@@ -405,7 +407,7 @@ internal class AcousticViewModel(
                         val current = state.value
                         val sentinelMaskingNow = TriggerActionExecutor.playbackState.value.isPlaying
                         val suppressedByDeviceAudio = selfAudioSuppressionProvider()
-                        val skipAnalysis = sentinelMaskingNow || suppressedByDeviceAudio
+                        val skipAnalysis = sample.isSilencedByOs || sentinelMaskingNow || suppressedByDeviceAudio
                         val nextNoiseFloor = if (current.noiseFloor.isCalibrating && !skipAnalysis) {
                             calibrator.observe(sample.dbfs, clockMs())
                         } else current.noiseFloor
@@ -464,7 +466,8 @@ internal class AcousticViewModel(
                             summary = if (skipAnalysis) current.summary else current.summary.observe(sample.dbfs, threshold),
                             noiseFloor = nextNoiseFloor,
                             beaconScan = nextBeacon,
-                            peakHoldBands = nextPeakHold
+                            peakHoldBands = nextPeakHold,
+                            micSilencedByOtherApp = sample.isSilencedByOs
                         )
                     }
                 }

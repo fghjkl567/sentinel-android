@@ -103,4 +103,29 @@ class AudioSourcePolicyTest {
         }
         assertEquals(0, created)
     }
+
+    @Test
+    fun micBoostedAndVoiceRecognitionPreferencesOrderSourceFirstWhileKeepingHighRatePriority() {
+        val micFirst = AudioSourcePolicy.candidates(
+            apiLevel = 34,
+            unprocessed = HardwareSupport.REPORTED_SUPPORTED,
+            preference = AudioCaptureSourcePreference.MIC_BOOSTED
+        )
+        assertEquals(
+            listOf(DiagnosticAudioSource.MIC, DiagnosticAudioSource.UNPROCESSED, DiagnosticAudioSource.VOICE_RECOGNITION),
+            micFirst.take(3).map { it.source }
+        )
+        assertEquals(48_000, micFirst.first().sampleRate)
+        assertEquals(CaptureCandidate(DiagnosticAudioSource.MIC, 44_100), micFirst[3])
+
+        val voiceFirst = AudioSourcePolicy.candidates(
+            apiLevel = 34,
+            unprocessed = HardwareSupport.REPORTED_SUPPORTED,
+            preference = AudioCaptureSourcePreference.VOICE_RECOGNITION
+        )
+        assertEquals(
+            listOf(DiagnosticAudioSource.VOICE_RECOGNITION, DiagnosticAudioSource.UNPROCESSED, DiagnosticAudioSource.MIC),
+            voiceFirst.take(3).map { it.source }
+        )
+    }
 }

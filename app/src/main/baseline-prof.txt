@@ -57,6 +57,8 @@ Ldev/sentinel/android/SentinelMonitorService;
 HSPLdev/sentinel/android/SentinelMonitorService;->**(**)**
 Ldev/sentinel/android/SpectrumAnalyzer;
 HSPLdev/sentinel/android/SpectrumAnalyzer;->**(**)**
+Ldev/sentinel/android/UltrasonicTriggerQualificationGate;
+HSPLdev/sentinel/android/UltrasonicTriggerQualificationGate;->**(**)**
 Ldev/sentinel/android/JournalEventContextCodec;
 HSPLdev/sentinel/android/JournalEventContextCodec;->**(**)**
 Ldev/sentinel/android/PrivacyTrafficLightEvaluator;

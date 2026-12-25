@@ -70,7 +70,8 @@ class SettingsAndResetIntegrationTest {
                     maxVolumePercent = 50
                 )
             ),
-            monitorBarkTrigger = true
+            monitorBarkTrigger = true,
+            micCaptureSource = AudioCaptureSourcePreference.MIC_BOOSTED
         )
         store.saveMonitor(customMonitor)
         assertEquals(customMonitor, MonitorConfigStore(context).loadMonitor())

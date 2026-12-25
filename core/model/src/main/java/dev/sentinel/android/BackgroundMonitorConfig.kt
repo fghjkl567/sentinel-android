@@ -265,6 +265,18 @@ enum class AlertPopupMode {
     }
 }
 
+enum class AudioCaptureSourcePreference {
+    AUTO_UNPROCESSED,
+    MIC_BOOSTED,
+    VOICE_RECOGNITION;
+
+    fun label(isRussian: Boolean): String = when (this) {
+        AUTO_UNPROCESSED -> if (isRussian) "Авто: сырой UNPROCESSED (честный ВЧ, без АРУ)" else "Auto: raw UNPROCESSED (flat HF, no AGC)"
+        MIC_BOOSTED -> if (isRussian) "MIC с предусилением (высокая чувств. к слабым ВЧ)" else "MIC preamp boosted (high sensitivity to weak HF)"
+        VOICE_RECOGNITION -> if (isRussian) "VOICE_RECOGNITION (чистый, мин. АРУ)" else "VOICE_RECOGNITION (clean, minimal AGC)"
+    }
+}
+
 /** Independent trigger #1: Ultrasonic / HF surveillance beacon (>= 17.5 kHz). */
 data class UltrasonicTriggerConfig(
     val enabled: Boolean = true,
@@ -498,6 +510,7 @@ data class BackgroundMonitorConfig(
     val spectrumPeakTrigger: SpectrumPeakTriggerConfig = SpectrumPeakTriggerConfig.Defaults,
     val monitorBarkTrigger: Boolean = false,
     val selfAudioFilter: SelfAudioFilterConfig = SelfAudioFilterConfig.Defaults,
+    val micCaptureSource: AudioCaptureSourcePreference = AudioCaptureSourcePreference.AUTO_UNPROCESSED,
     val spectrumJournalTiming: FlexibleTimingSpec = FlexibleTimingSpec.fromSeconds(spectrumJournalIntervalSeconds)
 ) {
     val monitorSpectrumAlerts: Boolean get() = spectrumPeakTrigger.enabled

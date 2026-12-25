@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
                         AudioDiagnostics.capture(
                             context = app,
                             windowProvider = { modelRef?.uiState?.value?.fftWindow ?: FftWindowFunction.HANN },
+                            sourcePreferenceProvider = { fgMonitorStore.loadMonitor().micCaptureSource },
                             onSample = onSample
                         )
                     }
@@ -3501,6 +3502,7 @@ private fun SentinelApp(
                                     monitorConfig = monitorConfig,
                                     serviceState = monitorServiceState,
                                     onUpdateConfig = { next ->
+                                        val sourceChanged = monitorConfig.micCaptureSource != next.micCaptureSource
                                         if (monitorConfig.backgroundMonitoringEnabled && !next.backgroundMonitoringEnabled && monitorServiceState.isRunning) {
                                             SentinelMonitorService.stop(context)
                                         }
@@ -3509,6 +3511,9 @@ private fun SentinelApp(
                                         }
                                         monitorConfig = next
                                         monitorConfigStore.saveMonitor(next)
+                                        if (sourceChanged && next.backgroundMonitoringEnabled && monitorServiceState.isRunning) {
+                                            SentinelMonitorService.start(context)
+                                        }
                                     },
                                     onRequestAllPermissions = requestAllAppPermissions,
                                     onToggleServiceRunning = toggleBackgroundMonitor,
@@ -3529,10 +3534,14 @@ private fun SentinelApp(
                                             alertAirplaneShortcut = true,
                                             alertMusicShortcut = true,
                                             onlineMapTilesEnabled = true,
+                                            micCaptureSource = AudioCaptureSourcePreference.AUTO_UNPROCESSED,
                                             startupPermissions = StartupPermissionConfig.Defaults
                                         )
                                         monitorConfig = next
                                         monitorConfigStore.saveMonitor(next)
+                                        if (monitorServiceState.isRunning) {
+                                            SentinelMonitorService.start(context)
+                                        }
                                     }
                                 )
                                             "trigger_us" -> ReactionTriggerCard(
