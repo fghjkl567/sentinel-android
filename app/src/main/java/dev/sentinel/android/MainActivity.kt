@@ -471,6 +471,7 @@ private fun SentinelApp(
     val discreetModeStore = remember(context) { DiscreetModeStore(context) }
     val offlineStorageStore = remember(context) { OfflineStorageConfigStore(context) }
     val offlineTileStore = remember(context) { OfflineMapTileStore(context) }
+    val appProfileStore = remember(context) { AppProfileStore(context) }
     val scope = rememberCoroutineScope()
     var moduleConfig by remember(moduleStore) { mutableStateOf(moduleStore.load()) }
     var storageLimits by remember(storageLimitsStore) { mutableStateOf(storageLimitsStore.load()) }
@@ -479,6 +480,9 @@ private fun SentinelApp(
     var cardOrder by remember(cardOrderStore) { mutableStateOf(cardOrderStore.load()) }
     var discreetConfig by remember(discreetModeStore) { mutableStateOf(discreetModeStore.load()) }
     var offlineStorageConfig by remember(offlineStorageStore) { mutableStateOf(offlineStorageStore.load()) }
+    var activeProfileId by remember(appProfileStore) { mutableStateOf(appProfileStore.loadActiveProfileId()) }
+    var customProfiles by remember(appProfileStore) { mutableStateOf(appProfileStore.loadCustomProfiles()) }
+    var profileApplyStatus by remember { mutableStateOf<String?>(null) }
     var offlineCacheStats by remember { mutableStateOf(OfflineCacheStats()) }
     var offlineStorageStatus by remember { mutableStateOf<String?>(null) }
     var useCategorizedSettings by remember { mutableStateOf(true) }
@@ -2747,6 +2751,65 @@ private fun SentinelApp(
                                         modifier = Modifier.onGloballyPositioned { sectionOffsets[cardId] = it.positionInParent().y.roundToInt() }
                                     ) {
                                         when (cardId) {
+                                            "app_profiles" -> AppProfilesCard(
+                                                activeProfileId = activeProfileId,
+                                                customProfiles = customProfiles,
+                                                statusMessage = profileApplyStatus,
+                                                onApplyProfile = { prof ->
+                                                    val isRu = UiText.isRussian(context)
+                                                    val nextMon = prof.applyToMonitor(monitorConfig)
+                                                    monitorConfig = nextMon
+                                                    monitorConfigStore.saveMonitor(nextMon)
+                                                    val nextOff = prof.applyToOfflineStorage(offlineStorageConfig)
+                                                    offlineStorageConfig = nextOff
+                                                    offlineStorageStore.save(nextOff)
+                                                    val nextDis = prof.applyToDiscreet(discreetConfig)
+                                                    discreetConfig = nextDis
+                                                    discreetModeStore.save(nextDis)
+                                                    cellularHandle.ifInitialized { c ->
+                                                        c.updateAutoVerifyConfig(prof.applyToAutoVerify(c.uiState.value.autoVerifyConfig))
+                                                        c.updateBlacklistRules(prof.applyToBlacklist(c.uiState.value.blacklistRules))
+                                                    }
+                                                    activeProfileId = prof.id
+                                                    appProfileStore.saveActiveProfileId(prof.id)
+                                                    profileApplyStatus = UiText.get(
+                                                        isRu,
+                                                        "Применён профиль «${prof.displayName(true)}».",
+                                                        "Applied profile “${prof.displayName(false)}”."
+                                                    )
+                                                    recordEvent(
+                                                        "PROFILE",
+                                                        UiText.get(isRu, "Активирован профиль среды: ${prof.displayName(true)}", "Environment profile activated: ${prof.displayName(false)}")
+                                                    )
+                                                },
+                                                onSaveCustomProfile = { customName ->
+                                                    val isRu = UiText.isRussian(context)
+                                                    val cellAuto = cellularState?.autoVerifyConfig
+                                                        ?: CellVerificationPolicyStore(context).loadAutoVerify()
+                                                    val cellBl = cellularState?.blacklistRules
+                                                        ?: CellVerificationPolicyStore(context).loadBlacklistRules()
+                                                    val saved = AppEnvironmentProfileCatalog.captureCustom(
+                                                        id = "custom_${System.currentTimeMillis()}",
+                                                        name = customName,
+                                                        monitor = monitorConfig,
+                                                        autoVerify = cellAuto,
+                                                        blacklist = cellBl,
+                                                        offlineStorage = offlineStorageConfig,
+                                                        discreet = discreetConfig
+                                                    )
+                                                    customProfiles = appProfileStore.saveCustomProfile(saved)
+                                                    activeProfileId = saved.id
+                                                    profileApplyStatus = UiText.get(
+                                                        isRu,
+                                                        "Сохранён пользовательский профиль «$customName».",
+                                                        "Saved custom profile “$customName”."
+                                                    )
+                                                },
+                                                onDeleteCustomProfile = { id ->
+                                                    customProfiles = appProfileStore.deleteCustomProfile(id)
+                                                    activeProfileId = appProfileStore.loadActiveProfileId()
+                                                }
+                                            )
                                             "appearance" -> AppearanceAndBehaviorCard(
                                     themeMode = themeMode,
                                     palette = colorPalette,
@@ -3354,6 +3417,8 @@ private fun SentinelApp(
                                                     cardOrder = cardOrderStore.resetDefaults()
                                                     discreetConfig = discreetModeStore.resetDefaults()
                                                     offlineStorageConfig = offlineStorageStore.resetDefaults()
+                                                    appProfileStore.resetDefaults()
+                                                    activeProfileId = null
                                                     selectedSettingsCategory = null
                                                     journalCategory = JournalCategoryFilter.ALL
                                                     journalWindow = JournalRetentionWindow.ALL

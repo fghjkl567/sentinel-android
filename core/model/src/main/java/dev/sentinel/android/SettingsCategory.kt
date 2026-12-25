@@ -5,7 +5,7 @@ package dev.sentinel.android
  * Settings clean and scannable while preserving card order customization and optional flat mode.
  */
 enum class SettingsCategory(val cardIds: List<String>) {
-    APPEARANCE_AND_DISCREET(listOf("appearance", "discreet_mode", "card_order")),
+    APPEARANCE_AND_DISCREET(listOf("app_profiles", "appearance", "discreet_mode", "card_order")),
     MONITORING_AND_TRIGGERS(listOf("monitoring", "trigger_us", "trigger_peak")),
     CELL_MAPS_AND_OFFLINE(listOf("cell_blacklist", "offline_storage", "api_keys")),
     MODULES_AND_DEVICE(listOf("modules", "profile", "hygiene", "app_audit")),

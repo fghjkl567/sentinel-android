@@ -18,6 +18,7 @@ enum class ReorderableTab(val prefKey: String) {
         AUDIO -> listOf("acoustic", "masking", "trigger", "room_check")
         NETWORK -> listOf("map", "cellular", "network", "wireless", "radio")
         SETTINGS -> listOf(
+            "app_profiles",
             "appearance",
             "discreet_mode",
             "monitoring",
@@ -108,6 +109,7 @@ data class CardOrderConfig(
             ReorderableTab.NETWORK to "wireless" -> if (isRussian) "Аудит Wi-Fi / Bluetooth" else "Wi-Fi / Bluetooth audit"
             ReorderableTab.NETWORK to "radio" -> if (isRussian) "Радио-периметр (встреча)" else "Radio perimeter (meeting)"
 
+            ReorderableTab.SETTINGS to "app_profiles" -> if (isRussian) "Профили среды (Улица / Дом / Офис)" else "Environment profiles (Outdoor / Home / Office)"
             ReorderableTab.SETTINGS to "appearance" -> if (isRussian) "Оформление и темы" else "Appearance & themes"
             ReorderableTab.SETTINGS to "discreet_mode" -> if (isRussian) "Маскировка уведомлений и ярлыка" else "Discreet notifications & app alias"
             ReorderableTab.SETTINGS to "monitoring" -> if (isRussian) "Фоновый мониторинг и уведомления" else "Background monitoring & alerts"

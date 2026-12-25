@@ -1031,6 +1031,117 @@ internal fun CellVerificationAndBlacklistCard(
 }
 
 @Composable
+internal fun AppProfilesCard(
+    activeProfileId: String?,
+    customProfiles: List<AppEnvironmentProfile>,
+    statusMessage: String? = null,
+    onApplyProfile: (AppEnvironmentProfile) -> Unit,
+    onSaveCustomProfile: (String) -> Unit,
+    onDeleteCustomProfile: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    var newProfileName by remember { mutableStateOf("") }
+    val allProfiles = remember(customProfiles) {
+        AppEnvironmentProfileCatalog.builtIns + customProfiles
+    }
+    val activeProfile = allProfiles.firstOrNull { it.id == activeProfileId }
+
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardHeadingRow(
+                title = UiText.get(context, "Профили среды по всему приложению", "Whole-app environment profiles"),
+                helpTopicId = "app_profiles",
+                trailing = {
+                    StatusPill(
+                        text = activeProfile?.displayName(isRussian) ?: UiText.get(context, "Свой", "Custom"),
+                        tone = if (activeProfile != null) StatusTone.OK else StatusTone.NEUTRAL
+                    )
+                }
+            )
+            Text(
+                UiText.get(
+                    context,
+                    "Переключайте все режимы Sentinel в один тап: мониторинг, пороги шума, триггер лая, проверку БС, ЧС, триангуляцию без GPS и скрытный режим.",
+                    "Switch coordinated Sentinel modes in one tap: monitoring, noise thresholds, bark trigger, per-BS checks, blacklist strictness, GPS-free triangulation and discreet mode."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            for (profile in allProfiles) {
+                val selected = profile.id == activeProfileId
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable { onApplyProfile(profile) },
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        if (selected) 1.5.dp else 1.dp,
+                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    )
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = profile.displayName(isRussian),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (selected) {
+                                StatusPill(text = UiText.get(context, "Активен", "Active"), tone = StatusTone.OK)
+                            }
+                        }
+                        Text(
+                            text = profile.displayDescription(isRussian),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!profile.builtIn) {
+                            OutlinedButton(
+                                onClick = { onDeleteCustomProfile(profile.id) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                            ) {
+                                Text(UiText.get(context, "Удалить профиль", "Delete profile"))
+                            }
+                        }
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = newProfileName,
+                onValueChange = { newProfileName = it.take(48) },
+                label = { Text(UiText.get(context, "Название нового профиля (например: Дача / Кафе)", "New profile name (e.g. Cafe / Meeting)")) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = {
+                    val trimmed = newProfileName.trim()
+                    if (trimmed.isNotEmpty()) {
+                        onSaveCustomProfile(trimmed)
+                        newProfileName = ""
+                    }
+                },
+                enabled = newProfileName.trim().isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(UiText.get(context, "Сохранить текущие настройки как профиль", "Save current settings as profile"))
+            }
+            statusMessage?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun DiscreetModeCard(
     config: DiscreetModeConfig,
     onUpdate: (DiscreetModeConfig) -> Unit,

@@ -40,6 +40,7 @@ object SentinelHelpCatalog {
         "privacy",
         "journal",
         "appearance",
+        "app_profiles",
         "monitoring",
         "trigger_us",
         "trigger_peak",
@@ -597,6 +598,31 @@ object SentinelHelpCatalog {
                 isRussian,
                 "Кнопка «Очистить» удаляет только записи журнала, не трогая ключи шифрования и PIN. Экспорт и копирование обезличены и помечаются EXTRA_IS_SENSITIVE.",
                 "Clear removes entries only without touching encryption keys or PIN. Exports and clipboard copies are redacted and flagged EXTRA_IS_SENSITIVE."
+            )
+        )
+
+        "app_profiles" -> HelpTopic(
+            id = topicId,
+            title = t(isRussian, "Профили среды по всему приложению", "Whole-app environment profiles"),
+            whatItIs = t(
+                isRussian,
+                "Готовые и пользовательские профили («На улице», «В помещении / Дома», «В офисе / На встрече», «В дороге», «Скрытный» + ваши сохранённые профили), которые в один тап переключают настройки всего Sentinel.",
+                "Built-in and custom saved profiles (Outdoors, Indoors/Home, Office/Meeting, Travel, Stealth, plus your own saved presets) that switch coordinated Sentinel settings in one tap."
+            ),
+            whyNeeded = t(
+                isRussian,
+                "На улице нужен триггер лая, GPS и повышенный порог шума; в офисе — незаметный режим, тихая шторка, триангуляция без GPS и строгий ЧС БС; дома — чувствительный спектр без лишних баннеров.",
+                "Outdoors calls for bark trigger, GPS and higher noise threshold; office/meetings call for discreet mode, silent notifications, GPS-free triangulation and strict cell blacklist."
+            ),
+            howToUse = t(
+                isRussian,
+                "Нажмите на любой готовый профиль, чтобы применить его сразу, или настройте всё под себя и нажмите «Сохранить текущий профиль» под своим названием.",
+                "Tap any preset to apply it immediately, or customize Sentinel and save your current setup under a custom name."
+            ),
+            importantNote = t(
+                isRussian,
+                "Переключение профиля не удаляет журнал, PIN, API-ключи и чёрный список БС — меняются только режимы работы и пороги.",
+                "Switching profiles never erases your journal, PIN, API keys, or cell blacklist — only active modes and thresholds."
             )
         )
 
