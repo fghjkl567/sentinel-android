@@ -31,15 +31,28 @@ Use this workflow whenever verifying Sentinel Android on a real USB-connected An
 Many OEM Android 14+ builds block `adb shell pm clear` and `adb shell pm grant` with `SecurityException` unless "Disable permission monitoring" is enabled.
 
 - **Do not rely on `pm clear` or `pm grant`.**
-- For a clean state, uninstall and reinstall the debug APK:
-  ```bash
-  ./gradlew --offline assembleDebug assembleDebugAndroidTest
-  adb uninstall dev.sentinel.android || true
-  adb install -r app/build/outputs/apk/debug/app-debug.apk
-  ```
+- **Preserve user API keys & settings on a daily-driver phone**:
+  1. First inspect whether the installed app is a release build (not debuggable):
+     ```bash
+     adb shell dumpsys package dev.sentinel.android | grep -E 'versionName|flags=\['
+     ```
+     If `DEBUGGABLE` is **absent**, the phone runs a **signed Release APK**.
+  2. **NEVER run `adb uninstall dev.sentinel.android`** unless the user explicitly authorized a wipe (and exported a `.skeys` backup first).
+  3. For Release-installed devices, build and update **in-place** using the signed Release APK (see `sentinel-release` skill):
+     ```bash
+     adb install -r app/build/outputs/apk/release/app-release.apk
+     ```
+  4. Only on a dedicated debug/test device (or after explicit user consent), uninstall and reinstall the debug APK:
+     ```bash
+     ./gradlew --offline assembleDebug assembleDebugAndroidTest
+     adb uninstall dev.sentinel.android || true
+     adb install -r app/build/outputs/apk/debug/app-debug.apk
+     ```
 - Grant runtime permissions (microphone, notifications, phone/location) via the in-app permission dialogs or ask the user to confirm on screen.
 
 ## 2. Full Instrumentation Suite (Hardware TEE + Mic)
+
+**Warning:** Running `AndroidKeyStoreIntegrationTest` requires a debug-signed app and **deletes Keystore keys and app preferences**. Never run this on a user's release-installed phone without explicit confirmation and an exported `.skeys` backup.
 
 Run all instrumentation + `deviceTest` tests directly on the device:
 
@@ -52,7 +65,7 @@ Expected: `OK (6 tests)` covering `AndroidKeyStoreIntegrationTest` (4), `AudioDi
 
 ## 3. Focus-Guarded Live UI E2E Walkthrough
 
-Live Compose Canvas screens (audio spectrum) and background alerts can cause `uiautomator` dumps to fail (exit `137`) or hijack focus into system dialogs/settings.
+Live Compose Canvas screens (audio spectrum), animations, and background alerts can cause `uiautomator` dumps to fail (exit `137` or `255`), transiently return an empty `mCurrentFocus=`, or hijack focus into system dialogs/settings.
 
 1. Clear `logcat` before starting and launch the main activity:
    ```bash
@@ -63,10 +76,11 @@ Live Compose Canvas screens (audio spectrum) and background alerts can cause `ui
    ```bash
    adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'
    ```
+   - If `mCurrentFocus=` is transiently empty during a Compose/window animation, retry 2–3 times (0.5 s apart) before deciding it drifted.
    - Abort or recover via `KEYCODE_BACK` / relaunch if `mCurrentFocus` does **not** contain `dev.sentinel.android` (never scroll inside Android system settings or the notification shade).
    - If the app itself triggered a focus jump (e.g., into Airplane/Wireless settings while in foreground), treat it as an **app bug**, fix the app logic, and retest.
 3. **Reliable UI hierarchy dump on animated Canvas screens**:
-   - Always pass `--compressed` and retry up to 3–5 times with short pauses:
+   - Always pass `--compressed` and retry up to 5–6 times with short pauses (handles both exit `137` and exit `255`):
      ```bash
      adb shell uiautomator dump --compressed /sdcard/ui.xml
      ```
@@ -76,6 +90,7 @@ Live Compose Canvas screens (audio spectrum) and background alerts can cause `ui
      adb shell dumpsys window windows | grep -A 6 'dev.sentinel.android'
      ```
      Confirm `SECURE` is present in window flags.
+   - Dual-SIM cellular visibility on Wi-Fi (when SIM is inserted and Location is ON): verify the Network tab reports serving/neighbor cells rather than an empty list.
    - Zero crashes or ANRs in `logcat`:
      ```bash
      adb logcat -d | grep -E 'FATAL EXCEPTION|ANR in dev\.sentinel\.android' || true
