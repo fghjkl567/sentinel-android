@@ -375,6 +375,161 @@ internal fun BackgroundMonitoringCard(
                 checked = monitorConfig.alertMusicShortcut,
                 onCheckedChange = { onUpdateConfig(monitorConfig.copy(alertMusicShortcut = it)) }
             )
+
+            // Self-audio & system/app notification filter section
+            val selfFilter = monitorConfig.selfAudioFilter
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(
+                    1.dp,
+                    if (selfFilter.enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                    else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Фильтр уведомлений и звуков телефона",
+                                "Phone notification & self-audio filter"
+                            ),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatusPill(
+                            text = if (serviceState.suppressedSelfAudioCount > 0) {
+                                UiText.get(context, "Отфильтровано: ${serviceState.suppressedSelfAudioCount}", "Filtered: ${serviceState.suppressedSelfAudioCount}")
+                            } else if (selfFilter.enabled) {
+                                UiText.get(context, "ВКЛ", "ON")
+                            } else {
+                                UiText.get(context, "ВЫКЛ", "OFF")
+                            },
+                            tone = if (selfFilter.enabled) StatusTone.OK else StatusTone.NEUTRAL
+                        )
+                    }
+                    Text(
+                        UiText.get(
+                            context,
+                            "Исключает системные и прочие уведомления (мессенджеры, SMS, звонки, медиа и звуки самого Sentinel) из акустических проверок, калибровки и триггеров без лишних разрешений.",
+                            "Excludes system/app notifications (messengers, SMS, calls, media, and Sentinel's own sounds) from acoustic checks, calibration, and triggers with zero extra permissions."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!serviceState.activeSelfAudioFilterReason.isNullOrBlank()) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Сейчас подавляется: ${serviceState.activeSelfAudioFilterReason}",
+                                "Currently suppressing: ${serviceState.activeSelfAudioFilterReason}"
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                    RowSwitch(
+                        label = UiText.get(
+                            context,
+                            "Исключать уведомления и звуки телефона из проверок",
+                            "Exclude phone notifications & sounds from checks"
+                        ),
+                        checked = selfFilter.enabled,
+                        onCheckedChange = {
+                            onUpdateConfig(monitorConfig.copy(selfAudioFilter = selfFilter.copy(enabled = it)))
+                        }
+                    )
+                    if (selfFilter.enabled) {
+                        RowSwitch(
+                            label = UiText.get(
+                                context,
+                                "Системные и app-уведомления (SMS, мессенджеры, UI)",
+                                "System & app notifications (SMS, messengers, UI)"
+                            ),
+                            checked = selfFilter.ignoreSystemAndAppNotifications,
+                            onCheckedChange = {
+                                onUpdateConfig(
+                                    monitorConfig.copy(
+                                        selfAudioFilter = selfFilter.copy(ignoreSystemAndAppNotifications = it)
+                                    )
+                                )
+                            }
+                        )
+                        RowSwitch(
+                            label = UiText.get(
+                                context,
+                                "Звонки, рингтоны и будильники",
+                                "Voice calls, ringtones & alarms"
+                            ),
+                            checked = selfFilter.ignoreRingtonesAlarmsAndCalls,
+                            onCheckedChange = {
+                                onUpdateConfig(
+                                    monitorConfig.copy(
+                                        selfAudioFilter = selfFilter.copy(ignoreRingtonesAlarmsAndCalls = it)
+                                    )
+                                )
+                            }
+                        )
+                        RowSwitch(
+                            label = UiText.get(
+                                context,
+                                "Медиа, музыка и видео на динамике телефона",
+                                "Media, music & video on device speaker"
+                            ),
+                            checked = selfFilter.ignoreMediaPlayback,
+                            onCheckedChange = {
+                                onUpdateConfig(
+                                    monitorConfig.copy(
+                                        selfAudioFilter = selfFilter.copy(ignoreMediaPlayback = it)
+                                    )
+                                )
+                            }
+                        )
+                        RowSwitch(
+                            label = UiText.get(
+                                context,
+                                "Собственные звуки и алерты Sentinel",
+                                "Sentinel's own alerts & masking sounds"
+                            ),
+                            checked = selfFilter.ignoreSentinelOwnAudio,
+                            onCheckedChange = {
+                                onUpdateConfig(
+                                    monitorConfig.copy(
+                                        selfAudioFilter = selfFilter.copy(ignoreSentinelOwnAudio = it)
+                                    )
+                                )
+                            }
+                        )
+                        val graceSec = selfFilter.safeGraceMs / 1000.0
+                        Text(
+                            UiText.get(
+                                context,
+                                "Защитная пауза после уведомления (хвост эха): ${String.format(Locale.US, "%.1f", graceSec)} с",
+                                "Post-notification grace tail (echo window): ${String.format(Locale.US, "%.1f", graceSec)} s"
+                            ),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Slider(
+                            value = selfFilter.safeGraceMs.toFloat(),
+                            onValueChange = { v ->
+                                val rounded = ((v / 500f).roundToInt() * 500)
+                                    .coerceIn(SelfAudioFilterConfig.MIN_GRACE_MS, SelfAudioFilterConfig.MAX_GRACE_MS)
+                                onUpdateConfig(
+                                    monitorConfig.copy(selfAudioFilter = selfFilter.copy(postSoundGraceMs = rounded))
+                                )
+                            },
+                            valueRange = SelfAudioFilterConfig.MIN_GRACE_MS.toFloat()..SelfAudioFilterConfig.MAX_GRACE_MS.toFloat()
+                        )
+                    }
+                }
+            }
             if (!offlineOnly) {
                 RowSwitch(
                     label = UiText.get(

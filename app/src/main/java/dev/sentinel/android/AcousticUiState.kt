@@ -17,6 +17,8 @@ internal data class AcousticUiState(
     val selectedSource: DiagnosticAudioSource? = null,
     val spectrum: List<Double> = emptyList(),
     val waterfallHistory: List<List<Double>> = emptyList(),
+    val waterfallModes: List<WaterfallFrameMode> = emptyList(),
+    val maskingInterventionsCount: Int = 0,
     val spectrumHistory: List<SpectrumHistoryEntry> = emptyList(),
     val thresholdDbfs: Float = -30f,
     val summary: AudioLevelSummary = AudioLevelSummary(),

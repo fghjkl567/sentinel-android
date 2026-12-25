@@ -308,13 +308,22 @@ data class SpectrumPeakTriggerConfig(
     }
 }
 
+/** Visual & forensic classification of a single spectrogram waterfall row. */
+enum class WaterfallFrameMode {
+    NORMAL,
+    THREAT_US,
+    MASKING_ACTIVE,
+    DEVICE_FILTERED
+}
+
 /** Compact in-memory and journal-ready acoustic spectrum telemetry snapshot (zero raw audio). */
 data class SpectrumHistoryEntry(
     val timestampMs: Long,
     val dbfs: Double,
     val peakFreqHz: Double? = null,
     val ultrasonicDetected: Boolean = false,
-    val background: Boolean = false
+    val background: Boolean = false,
+    val maskingActive: Boolean = false
 ) {
     fun formatFrequency(isRussian: Boolean): String {
         val hz = peakFreqHz ?: return if (isRussian) "—" else "—"
@@ -344,7 +353,10 @@ data class SpectrumHistoryEntry(
         val usPart = if (ultrasonicDetected) {
             if (isRussian) " · ВЧ/УЗ!" else " · HF/US!"
         } else ""
-        return "${formatDbfs()}$freqPart ($mode)$usPart"
+        val maskPart = if (maskingActive) {
+            if (isRussian) " · Маскировка активна" else " · Masking active"
+        } else ""
+        return "${formatDbfs()}$freqPart ($mode)$usPart$maskPart"
     }
 }
 
@@ -359,6 +371,7 @@ class SpectrumHistoryTracker(
     private var lastUiRecordMs: Long = Long.MIN_VALUE
     private var lastJournalRecordMs: Long = Long.MIN_VALUE
     private var lastJournalDbfs: Double = Double.NaN
+    private var lastMaskingActive: Boolean = false
 
     data class ObservationResult(
         val history: List<SpectrumHistoryEntry>,
@@ -373,17 +386,21 @@ class SpectrumHistoryTracker(
         ultrasonicDetected: Boolean,
         background: Boolean,
         uiIntervalMs: Long = 3_000L,
-        journalIntervalMs: Long = 15_000L
+        journalIntervalMs: Long = 15_000L,
+        maskingActive: Boolean = false
     ): ObservationResult {
+        val maskingTransition = maskingActive != lastMaskingActive
         val significantJump = !lastJournalDbfs.isNaN() && kotlin.math.abs(dbfs - lastJournalDbfs) >= 12.0
         val shouldRecordUi = lastUiRecordMs == Long.MIN_VALUE ||
             ultrasonicDetected ||
+            maskingTransition ||
             (timestampMs - lastUiRecordMs) >= uiIntervalMs.coerceAtLeast(500L)
         val shouldRecordJournal = if (journalIntervalMs <= 0L) {
-            ultrasonicDetected || significantJump
+            ultrasonicDetected || maskingTransition || significantJump
         } else {
             lastJournalRecordMs == Long.MIN_VALUE ||
                 ultrasonicDetected ||
+                maskingTransition ||
                 (significantJump && (timestampMs - lastJournalRecordMs) >= 3_000L) ||
                 (timestampMs - lastJournalRecordMs) >= journalIntervalMs
         }
@@ -391,13 +408,15 @@ class SpectrumHistoryTracker(
         if (!shouldRecordUi && !shouldRecordJournal) {
             return ObservationResult(entries.toList(), null, null)
         }
+        lastMaskingActive = maskingActive
 
         val entry = SpectrumHistoryEntry(
             timestampMs = timestampMs,
             dbfs = dbfs,
             peakFreqHz = peakFreqHz,
             ultrasonicDetected = ultrasonicDetected,
-            background = background
+            background = background,
+            maskingActive = maskingActive
         )
         var addedUi: SpectrumHistoryEntry? = null
         if (shouldRecordUi) {
@@ -424,6 +443,7 @@ class SpectrumHistoryTracker(
         lastUiRecordMs = Long.MIN_VALUE
         lastJournalRecordMs = Long.MIN_VALUE
         lastJournalDbfs = Double.NaN
+        lastMaskingActive = false
     }
 
     companion object {
@@ -459,6 +479,7 @@ data class BackgroundMonitorConfig(
     val ultrasonicTrigger: UltrasonicTriggerConfig = UltrasonicTriggerConfig.Defaults,
     val spectrumPeakTrigger: SpectrumPeakTriggerConfig = SpectrumPeakTriggerConfig.Defaults,
     val monitorBarkTrigger: Boolean = false,
+    val selfAudioFilter: SelfAudioFilterConfig = SelfAudioFilterConfig.Defaults,
     val spectrumJournalTiming: FlexibleTimingSpec = FlexibleTimingSpec.fromSeconds(spectrumJournalIntervalSeconds)
 ) {
     val monitorSpectrumAlerts: Boolean get() = spectrumPeakTrigger.enabled

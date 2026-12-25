@@ -19,6 +19,7 @@ internal class AcousticViewModel(
     private val holdMic: suspend () -> Unit = {},
     private val waterfallMaxFramesProvider: () -> Int = { MAX_WATERFALL_FRAMES },
     private val hardwareNearUltrasoundProvider: () -> Boolean? = { null },
+    private val selfAudioSuppressionProvider: () -> Boolean = { false },
     private val captureAudio: suspend (onSample: (AudioDiagnostics.Sample) -> Unit) -> Unit
 ) : ViewModel() {
     private val state = MutableStateFlow(
@@ -264,7 +265,10 @@ internal class AcousticViewModel(
         isRunning: Boolean,
         sample: AudioDiagnostics.Sample?,
         monitorHistory: List<SpectrumHistoryEntry>,
-        isRussian: Boolean
+        isRussian: Boolean,
+        latestWaterfallMode: WaterfallFrameMode = WaterfallFrameMode.NORMAL,
+        suppressedBySelfAudio: Boolean = false,
+        maskingInterventionsCount: Int = 0
     ) {
         if (capture.current != null) return
         val current = state.value
@@ -299,21 +303,34 @@ internal class AcousticViewModel(
             return
         }
         val threshold = current.thresholdDbfs.toDouble()
-        val nextNoiseFloor = if (current.noiseFloor.isCalibrating) {
+        val skipAnalysis = suppressedBySelfAudio ||
+            latestWaterfallMode == WaterfallFrameMode.MASKING_ACTIVE ||
+            latestWaterfallMode == WaterfallFrameMode.DEVICE_FILTERED
+        val nextNoiseFloor = if (current.noiseFloor.isCalibrating && !skipAnalysis) {
             calibrator.observe(sample.dbfs, clockMs())
         } else current.noiseFloor
         val hwNearUs = hardwareNearUltrasoundProvider()
-        val nextBeacon = sample.normalized?.let {
-            beaconDetector.analyze(
-                spectrum = it,
-                rules = current.beaconRules,
-                bandOverride = current.ultrasonicBand,
-                hardwareNearUltrasoundSupported = hwNearUs
-            )
-        } ?: current.beaconScan
-        val nextPeakHold = if (current.peakHoldEnabled) {
+        val nextBeacon = if (skipAnalysis) {
+            current.beaconScan
+        } else {
+            sample.normalized?.let {
+                beaconDetector.analyze(
+                    spectrum = it,
+                    rules = current.beaconRules,
+                    bandOverride = current.ultrasonicBand,
+                    hardwareNearUltrasoundSupported = hwNearUs
+                )
+            } ?: current.beaconScan
+        }
+        val nextPeakHold = if (current.peakHoldEnabled && !skipAnalysis) {
             peakHold.update(sample.spectrumDbfs)
-        } else emptyList()
+        } else current.peakHoldBands
+        val maxFrames = waterfallMaxFramesProvider().coerceIn(16, 512)
+        val effectiveMode = if (latestWaterfallMode == WaterfallFrameMode.NORMAL && nextBeacon is BeaconScanResult.Detected) {
+            WaterfallFrameMode.THREAT_US
+        } else {
+            latestWaterfallMode
+        }
         state.value = current.copy(
             status = activeBgStatus,
             isCapturing = true,
@@ -323,10 +340,11 @@ internal class AcousticViewModel(
             sampleRate = sample.sampleRate,
             selectedSource = sample.selectedSource,
             spectrum = sample.spectrumDbfs,
-            waterfallHistory = (current.waterfallHistory + listOf(sample.spectrumDbfs))
-                .takeLast(waterfallMaxFramesProvider().coerceIn(16, 512)),
+            waterfallHistory = (current.waterfallHistory + listOf(sample.spectrumDbfs)).takeLast(maxFrames),
+            waterfallModes = (current.waterfallModes + effectiveMode).takeLast(maxFrames),
+            maskingInterventionsCount = maskingInterventionsCount,
             spectrumHistory = if (monitorHistory.isNotEmpty()) monitorHistory else current.spectrumHistory,
-            summary = current.summary.observe(sample.dbfs, threshold),
+            summary = if (skipAnalysis) current.summary else current.summary.observe(sample.dbfs, threshold),
             noiseFloor = nextNoiseFloor,
             beaconScan = nextBeacon,
             peakHoldBands = nextPeakHold
@@ -371,6 +389,7 @@ internal class AcousticViewModel(
             selectedSource = null,
             spectrum = emptyList(),
             waterfallHistory = emptyList(),
+            waterfallModes = emptyList(),
             summary = AudioLevelSummary(),
             beaconScan = null
         )
@@ -381,43 +400,64 @@ internal class AcousticViewModel(
                 captureAudio { sample ->
                     if (token === sessionToken && capture.current?.isActive == true) {
                         val current = state.value
-                        val nextNoiseFloor = if (current.noiseFloor.isCalibrating) {
+                        val sentinelMaskingNow = TriggerActionExecutor.playbackState.value.isPlaying
+                        val suppressedByDeviceAudio = selfAudioSuppressionProvider()
+                        val skipAnalysis = sentinelMaskingNow || suppressedByDeviceAudio
+                        val nextNoiseFloor = if (current.noiseFloor.isCalibrating && !skipAnalysis) {
                             calibrator.observe(sample.dbfs, clockMs())
                         } else current.noiseFloor
                         val hwNearUs = hardwareNearUltrasoundProvider()
-                        val nextBeacon = sample.normalized?.let {
-                            beaconDetector.analyze(
-                                spectrum = it,
-                                rules = current.beaconRules,
-                                bandOverride = current.ultrasonicBand,
-                                hardwareNearUltrasoundSupported = hwNearUs
-                            )
-                        } ?: current.beaconScan
-                        val nextPeakHold = if (current.peakHoldEnabled) {
+                        val nextBeacon = if (skipAnalysis) {
+                            current.beaconScan
+                        } else {
+                            sample.normalized?.let {
+                                beaconDetector.analyze(
+                                    spectrum = it,
+                                    rules = current.beaconRules,
+                                    bandOverride = current.ultrasonicBand,
+                                    hardwareNearUltrasoundSupported = hwNearUs
+                                )
+                            } ?: current.beaconScan
+                        }
+                        val nextPeakHold = if (current.peakHoldEnabled && !skipAnalysis) {
                             peakHold.update(sample.spectrumDbfs)
-                        } else emptyList()
-                        val histObs = historyTracker.observe(
-                            timestampMs = clockMs(),
-                            dbfs = sample.dbfs,
-                            peakFreqHz = SpectrumHistoryTracker.dominantFrequencyHz(sample.normalized),
-                            ultrasonicDetected = nextBeacon is BeaconScanResult.Detected,
-                            background = false,
-                            uiIntervalMs = 3_000L,
-                            journalIntervalMs = 15_000L
-                        )
-                        histObs.journalEntryToLog?.let { entry ->
+                        } else current.peakHoldBands
+                        val frameMode = when {
+                            sentinelMaskingNow -> WaterfallFrameMode.MASKING_ACTIVE
+                            suppressedByDeviceAudio -> WaterfallFrameMode.DEVICE_FILTERED
+                            nextBeacon is BeaconScanResult.Detected -> WaterfallFrameMode.THREAT_US
+                            else -> WaterfallFrameMode.NORMAL
+                        }
+                        val histObs = if (suppressedByDeviceAudio && !sentinelMaskingNow) {
+                            null
+                        } else {
+                            historyTracker.observe(
+                                timestampMs = clockMs(),
+                                dbfs = sample.dbfs,
+                                peakFreqHz = SpectrumHistoryTracker.dominantFrequencyHz(sample.normalized),
+                                ultrasonicDetected = !skipAnalysis && nextBeacon is BeaconScanResult.Detected,
+                                background = false,
+                                uiIntervalMs = 3_000L,
+                                journalIntervalMs = 15_000L,
+                                maskingActive = sentinelMaskingNow
+                            )
+                        }
+                        histObs?.journalEntryToLog?.let { entry ->
                             onEvent.record("SPECTRUM", entry.toJournalMessage(isRussian))
                         }
+                        val maxFrames = waterfallMaxFramesProvider().coerceIn(16, 512)
+                        val prevWasMask = current.waterfallModes.lastOrNull() == WaterfallFrameMode.MASKING_ACTIVE
                         state.value = current.copy(
                             status = activeStatus,
                             dbfs = sample.dbfs,
                             sampleRate = sample.sampleRate,
                             selectedSource = sample.selectedSource,
                             spectrum = sample.spectrumDbfs,
-                            waterfallHistory = (current.waterfallHistory + listOf(sample.spectrumDbfs))
-                                .takeLast(waterfallMaxFramesProvider().coerceIn(16, 512)),
-                            spectrumHistory = histObs.history,
-                            summary = current.summary.observe(sample.dbfs, threshold),
+                            waterfallHistory = (current.waterfallHistory + listOf(sample.spectrumDbfs)).takeLast(maxFrames),
+                            waterfallModes = (current.waterfallModes + frameMode).takeLast(maxFrames),
+                            maskingInterventionsCount = current.maskingInterventionsCount + (if (sentinelMaskingNow && !prevWasMask) 1 else 0),
+                            spectrumHistory = histObs?.history ?: current.spectrumHistory,
+                            summary = if (skipAnalysis) current.summary else current.summary.observe(sample.dbfs, threshold),
                             noiseFloor = nextNoiseFloor,
                             beaconScan = nextBeacon,
                             peakHoldBands = nextPeakHold

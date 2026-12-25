@@ -48,7 +48,11 @@ internal data class MonitorServiceState(
     val ultrasonicAlerts: Int = 0,
     val barkTriggers: Int = 0,
     val pendingTriggerEvents: List<Triple<Long, String, String>> = emptyList(),
-    val lastAlertSummary: String? = null
+    val lastAlertSummary: String? = null,
+    val suppressedSelfAudioCount: Int = 0,
+    val activeSelfAudioFilterReason: String? = null,
+    val latestWaterfallMode: WaterfallFrameMode = WaterfallFrameMode.NORMAL,
+    val maskingInterventionsCount: Int = 0
 )
 
 /**
@@ -66,6 +70,10 @@ class SentinelMonitorService : Service() {
     private val historyTracker = SpectrumHistoryTracker(maxEntries = 32)
     private val spectrumGate = TriggerCooldownGate()
     private val ultrasonicGate = TriggerCooldownGate()
+    private val selfAudioGate = DeviceSelfAudioSuppressionGate()
+    private var playbackMonitor: DevicePlaybackObserver? = null
+    @Volatile
+    private var wasMaskingActive: Boolean = false
     @Volatile
     private var activeReactionJob: Job? = null
 
@@ -147,8 +155,23 @@ class SentinelMonitorService : Service() {
         beaconDetector.reset()
         spectrumGate.reset()
         ultrasonicGate.reset()
+        selfAudioGate.reset()
+        wasMaskingActive = false
+        playbackMonitor?.stop()
+        val devicePlayback = AndroidDevicePlaybackMonitor(applicationContext) { elapsedMs, categoryMask ->
+            selfAudioGate.markEvent(elapsedMs, categoryMask)
+        }
+        playbackMonitor = devicePlayback
+        devicePlayback.start()
         val store = MonitorConfigStore(applicationContext)
-        _state.value = _state.value.copy(isRunning = true, stoppedByUser = false)
+        _state.value = _state.value.copy(
+            isRunning = true,
+            stoppedByUser = false,
+            suppressedSelfAudioCount = 0,
+            activeSelfAudioFilterReason = null,
+            latestWaterfallMode = WaterfallFrameMode.NORMAL,
+            maskingInterventionsCount = 0
+        )
         registerCameraCallback(store)
         startBackgroundCellularCheck(store)
         monitorJob = serviceScope.launch {
@@ -162,25 +185,56 @@ class SentinelMonitorService : Service() {
                         val wallNow = System.currentTimeMillis()
                         val normalizedSpec = sample.normalized
 
-                        // Ultrasonic scan first so spectrum history tags HF/US events accurately
+                        // Filter out phone system/app notifications, ringtones, calls, media & Sentinel own sounds
+                        val sentinelMaskingNow = TriggerActionExecutor.playbackState.value.isPlaying
+                        val enteredMasking = sentinelMaskingNow && !wasMaskingActive
+                        wasMaskingActive = sentinelMaskingNow
+                        val activePlaybackMask = playbackMonitor?.currentActiveMask() ?: 0
+                        val selfSuppression = selfAudioGate.evaluate(
+                            nowMs = now,
+                            activeMask = activePlaybackMask,
+                            config = monCfg.selfAudioFilter
+                        )
+                        if (selfSuppression.enteredSuppression || enteredMasking) {
+                            barkDetector.reset()
+                        }
+                        val isRussian = UiText.isRussian(applicationContext)
+                        val suppressionReasonLabel = if (selfSuppression.suppress) {
+                            selfSuppression.reason?.label(isRussian)
+                        } else null
+
+                        // Ultrasonic scan skipped during masking or phone notification/sound playback & reverberation tail
                         val usCfg = monCfg.ultrasonicTrigger
-                        val beaconScan = if (normalizedSpec != null) {
+                        val beaconScan = if (!sentinelMaskingNow && !selfSuppression.suppress && normalizedSpec != null) {
                             beaconDetector.analyze(normalizedSpec, emptyList())
                         } else null
                         val ultrasonicDetected = beaconScan is BeaconScanResult.Detected
 
+                        val frameMode = when {
+                            sentinelMaskingNow -> WaterfallFrameMode.MASKING_ACTIVE
+                            selfSuppression.suppress -> WaterfallFrameMode.DEVICE_FILTERED
+                            ultrasonicDetected -> WaterfallFrameMode.THREAT_US
+                            else -> WaterfallFrameMode.NORMAL
+                        }
+
                         val peakFreqHz = SpectrumHistoryTracker.dominantFrequencyHz(normalizedSpec)
-                        val histObs = historyTracker.observe(
-                            timestampMs = wallNow,
-                            dbfs = sample.dbfs,
-                            peakFreqHz = peakFreqHz,
-                            ultrasonicDetected = ultrasonicDetected,
-                            background = true,
-                            uiIntervalMs = 3_000L,
-                            journalIntervalMs = monCfg.spectrumJournalTiming.resolveMillis()
-                        )
+                        // Record masking start/end transitions in spectrum history & journal, while suppressing OS notification noise
+                        val histObs = if (selfSuppression.suppress && !sentinelMaskingNow) {
+                            null
+                        } else {
+                            historyTracker.observe(
+                                timestampMs = wallNow,
+                                dbfs = sample.dbfs,
+                                peakFreqHz = peakFreqHz,
+                                ultrasonicDetected = ultrasonicDetected,
+                                background = true,
+                                uiIntervalMs = 3_000L,
+                                journalIntervalMs = monCfg.spectrumJournalTiming.resolveMillis(),
+                                maskingActive = sentinelMaskingNow
+                            )
+                        }
                         val cur = _state.value
-                        val loggedEntry = histObs.journalEntryToLog
+                        val loggedEntry = histObs?.journalEntryToLog
                         val nextPendingJournal = if (loggedEntry != null) {
                             (cur.pendingJournalEntries + loggedEntry).takeLast(64)
                         } else {
@@ -190,9 +244,17 @@ class SentinelMonitorService : Service() {
                             isRunning = true,
                             lastDbfs = sample.dbfs,
                             latestSample = sample,
-                            spectrumHistory = histObs.history,
-                            pendingJournalEntries = nextPendingJournal
+                            spectrumHistory = histObs?.history ?: cur.spectrumHistory,
+                            pendingJournalEntries = nextPendingJournal,
+                            suppressedSelfAudioCount = selfSuppression.suppressedEpisodes,
+                            activeSelfAudioFilterReason = suppressionReasonLabel,
+                            latestWaterfallMode = frameMode,
+                            maskingInterventionsCount = cur.maskingInterventionsCount + (if (enteredMasking) 1 else 0)
                         )
+
+                        if (sentinelMaskingNow || selfSuppression.suppress) {
+                            return@capture
+                        }
 
                         val reactionBusy = activeReactionJob?.isActive == true
                         val musicAlreadyPlaying = TriggerActionExecutor.isMusicPlaying(applicationContext)
@@ -515,8 +577,14 @@ class SentinelMonitorService : Service() {
         monitorJob = null
         cellMonitorJob?.cancel()
         cellMonitorJob = null
+        playbackMonitor?.stop()
+        playbackMonitor = null
         unregisterCameraCallback()
-        _state.value = _state.value.copy(isRunning = false, activeCameraIds = emptySet())
+        _state.value = _state.value.copy(
+            isRunning = false,
+            activeCameraIds = emptySet(),
+            activeSelfAudioFilterReason = null
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -613,6 +681,8 @@ class SentinelMonitorService : Service() {
         ) {
             return
         }
+        // Prevent Sentinel's own notification chime from re-triggering acoustic detectors
+        selfAudioGate.markEvent(SystemClock.elapsedRealtime(), DevicePlaybackCategory.SENTINEL_OWN_AUDIO.mask)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val appInForeground = runCatching {
             ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)

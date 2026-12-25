@@ -548,13 +548,21 @@ internal fun DashboardScreen(
                             } else {
                                 for (item in recentHistory) {
                                     val ts = timeFmt.format(Date(item.timestampMs))
-                                    val tag = if (item.ultrasonicDetected) {
-                                        if (isRussian) " · ВЧ/УЗ!" else " · HF/US!"
-                                    } else ""
+                                    val tag = when {
+                                        item.maskingActive -> if (isRussian) " · Маскировка" else " · Masking"
+                                        item.ultrasonicDetected -> if (isRussian) " · ВЧ/УЗ!" else " · HF/US!"
+                                        else -> ""
+                                    }
                                     Text(
                                         "$ts · ${item.formatDbfs()} · ${item.formatFrequency(isRussian)}$tag",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (item.ultrasonicDetected) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontWeight = if (item.maskingActive) FontWeight.SemiBold else FontWeight.Normal
+                                        ),
+                                        color = when {
+                                            item.maskingActive -> MaterialTheme.colorScheme.primary
+                                            item.ultrasonicDetected -> MaterialTheme.colorScheme.error
+                                            else -> MaterialTheme.colorScheme.onSurface
+                                        }
                                     )
                                 }
                             }

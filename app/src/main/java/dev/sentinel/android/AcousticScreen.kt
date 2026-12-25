@@ -3,10 +3,12 @@ package dev.sentinel.android
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +24,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -578,11 +581,41 @@ internal fun AcousticScreen(
                         }
                     }
                 }
-                Text(
-                    UiText.get(context, "История спектра · последние измерения", "Spectrum history · recent samples"),
-                    style = MaterialTheme.typography.labelLarge
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        UiText.get(context, "История спектра · водопад", "Spectrum history · waterfall"),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    if (state.maskingInterventionsCount > 0) {
+                        StatusPill(
+                            text = UiText.get(
+                                context,
+                                "Маскировок: ${state.maskingInterventionsCount}",
+                                "Masked: ${state.maskingInterventionsCount}"
+                            ),
+                            tone = StatusTone.OK
+                        )
+                    }
+                }
+                SpectrumWaterfall(
+                    history = state.waterfallHistory,
+                    maxFrames = waterfallMaxFrames,
+                    modes = state.waterfallModes
                 )
-                SpectrumWaterfall(state.waterfallHistory, waterfallMaxFrames)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    WaterfallLegendDot(color = MaterialTheme.colorScheme.primary, label = UiText.get(context, "Фон", "Ambient"))
+                    WaterfallLegendDot(color = androidx.compose.ui.graphics.Color(0xFFEF4444), label = UiText.get(context, "ВЧ/УЗ", "HF/US"))
+                    WaterfallLegendDot(color = androidx.compose.ui.graphics.Color(0xFFF8FAFC), label = UiText.get(context, "Маскировка", "Masking"))
+                    WaterfallLegendDot(color = androidx.compose.ui.graphics.Color(0xFFF59E0B), label = UiText.get(context, "Фильтр ОС", "OS filter"))
+                }
                 if (detailedView) {
                     Text(
                         UiText.get(context, "Верхняя граница зависит от микрофона и аудиотракта; 48 кГц не гарантируют чувствительность к ультразвуку."),
@@ -607,12 +640,33 @@ internal fun AcousticScreen(
 }
 
 @Composable
+private fun WaterfallLegendDot(color: androidx.compose.ui.graphics.Color, label: String) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Canvas(modifier = Modifier.height(8.dp).width(8.dp)) {
+            drawCircle(color = color)
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 internal fun SpectrumWaterfall(
     history: List<List<Double>>,
-    maxFrames: Int = StorageBudgetCatalog.SPECTRUM_WATERFALL_MAX_FRAMES
+    maxFrames: Int = StorageBudgetCatalog.SPECTRUM_WATERFALL_MAX_FRAMES,
+    modes: List<WaterfallFrameMode> = emptyList()
 ) {
     val context = LocalContext.current
     val signalColor = MaterialTheme.colorScheme.primary
+    val threatColor = androidx.compose.ui.graphics.Color(0xFFEF4444)
+    val maskingColor = androidx.compose.ui.graphics.Color(0xFFF8FAFC)
+    val filteredColor = androidx.compose.ui.graphics.Color(0xFFF59E0B)
     val backgroundColor = MaterialTheme.colorScheme.surfaceVariant
     val bound = maxFrames.coerceAtLeast(1)
     val description = UiText.get(
@@ -624,14 +678,29 @@ internal fun SpectrumWaterfall(
         drawRect(color = backgroundColor, size = size)
         if (history.isEmpty()) return@Canvas
         val rowHeight = size.height / bound.toFloat()
+        val modeOffset = history.size - modes.size
         history.forEachIndexed { rowIndex, values ->
             if (values.isNotEmpty()) {
+                val modeIdx = rowIndex - modeOffset
+                val mode = if (modeIdx in modes.indices) modes[modeIdx] else WaterfallFrameMode.NORMAL
+                val rowColor = when (mode) {
+                    WaterfallFrameMode.NORMAL -> signalColor
+                    WaterfallFrameMode.THREAT_US -> threatColor
+                    WaterfallFrameMode.MASKING_ACTIVE -> maskingColor
+                    WaterfallFrameMode.DEVICE_FILTERED -> filteredColor
+                }
                 val cellWidth = size.width / values.size
                 val y = size.height - (history.size - rowIndex) * rowHeight
                 values.forEachIndexed { columnIndex, dbfs ->
                     val intensity = ((dbfs + 100.0) / 100.0).coerceIn(0.0, 1.0).toFloat()
+                    val alpha = when (mode) {
+                        WaterfallFrameMode.MASKING_ACTIVE -> 0.45f + intensity * 0.55f
+                        WaterfallFrameMode.THREAT_US -> 0.25f + intensity * 0.75f
+                        WaterfallFrameMode.DEVICE_FILTERED -> 0.14f + intensity * 0.46f
+                        WaterfallFrameMode.NORMAL -> 0.08f + intensity * 0.92f
+                    }
                     drawRect(
-                        color = signalColor.copy(alpha = 0.08f + intensity * 0.92f),
+                        color = rowColor.copy(alpha = alpha),
                         topLeft = Offset(columnIndex * cellWidth, y),
                         size = Size(cellWidth + 0.5f, rowHeight + 0.5f)
                     )

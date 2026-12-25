@@ -92,6 +92,15 @@ internal class MonitorConfigStore(context: Context) {
             ultrasonicTrigger = usTrigger,
             spectrumPeakTrigger = peakTrigger,
             monitorBarkTrigger = prefs.getBoolean(KEY_MONITOR_BARK, false),
+            selfAudioFilter = SelfAudioFilterConfig(
+                enabled = prefs.getBoolean(KEY_SELF_FILTER_ENABLED, true),
+                ignoreSystemAndAppNotifications = prefs.getBoolean(KEY_SELF_FILTER_NOTIF, true),
+                ignoreRingtonesAlarmsAndCalls = prefs.getBoolean(KEY_SELF_FILTER_CALLS, true),
+                ignoreMediaPlayback = prefs.getBoolean(KEY_SELF_FILTER_MEDIA, true),
+                ignoreSentinelOwnAudio = prefs.getBoolean(KEY_SELF_FILTER_OWN, true),
+                postSoundGraceMs = prefs.getInt(KEY_SELF_FILTER_GRACE_MS, SelfAudioFilterConfig.DEFAULT_GRACE_MS)
+                    .coerceIn(SelfAudioFilterConfig.MIN_GRACE_MS, SelfAudioFilterConfig.MAX_GRACE_MS)
+            ),
             spectrumJournalTiming = FlexibleTimingSpec.deserialize(prefs.getString(KEY_SPECTRUM_JOURNAL_TIMING, null), journalSec)
         )
     }
@@ -126,6 +135,12 @@ internal class MonitorConfigStore(context: Context) {
             putString(KEY_PEAK_COOLDOWN_TIMING, config.spectrumPeakTrigger.cooldownTiming.serialize())
             putReaction("peak", config.spectrumPeakTrigger.reaction)
             putBoolean(KEY_MONITOR_BARK, config.monitorBarkTrigger)
+            putBoolean(KEY_SELF_FILTER_ENABLED, config.selfAudioFilter.enabled)
+            putBoolean(KEY_SELF_FILTER_NOTIF, config.selfAudioFilter.ignoreSystemAndAppNotifications)
+            putBoolean(KEY_SELF_FILTER_CALLS, config.selfAudioFilter.ignoreRingtonesAlarmsAndCalls)
+            putBoolean(KEY_SELF_FILTER_MEDIA, config.selfAudioFilter.ignoreMediaPlayback)
+            putBoolean(KEY_SELF_FILTER_OWN, config.selfAudioFilter.ignoreSentinelOwnAudio)
+            putInt(KEY_SELF_FILTER_GRACE_MS, config.selfAudioFilter.safeGraceMs.toInt())
             apply()
         }
         SentinelMonitorService.refreshNotification(appContext)
@@ -216,6 +231,12 @@ internal class MonitorConfigStore(context: Context) {
         private const val KEY_PEAK_COOLDOWN = "peak_trigger_cooldown"
         private const val KEY_PEAK_COOLDOWN_TIMING = "peak_trigger_cooldown_timing"
         private const val KEY_MONITOR_BARK = "monitor_bark_trigger"
+        private const val KEY_SELF_FILTER_ENABLED = "self_audio_filter_enabled"
+        private const val KEY_SELF_FILTER_NOTIF = "self_audio_filter_notif"
+        private const val KEY_SELF_FILTER_CALLS = "self_audio_filter_calls"
+        private const val KEY_SELF_FILTER_MEDIA = "self_audio_filter_media"
+        private const val KEY_SELF_FILTER_OWN = "self_audio_filter_own"
+        private const val KEY_SELF_FILTER_GRACE_MS = "self_audio_filter_grace_ms"
         private const val KEY_TRIG_DBFS = "trig_dbfs"
         private const val KEY_TRIG_BURSTS = "trig_bursts"
         private const val KEY_TRIG_COOLDOWN = "trig_cooldown_sec"

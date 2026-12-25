@@ -95,6 +95,8 @@ class MainActivity : ComponentActivity() {
         viewModelFactory {
             initializer {
                 var modelRef: AcousticViewModel? = null
+                val fgMonitorStore = MonitorConfigStore(app)
+                val fgPlaybackProbe = AndroidDevicePlaybackMonitor(app) { _, _ -> }
                 AcousticViewModel(
                     loadRules = { BeaconRuleEngine.deserialize(rulesPrefs.getString("beacon_rules", null)) },
                     saveRules = { rules -> rulesPrefs.edit().putString("beacon_rules", BeaconRuleEngine.serialize(rules)).apply() },
@@ -105,6 +107,15 @@ class MainActivity : ComponentActivity() {
                             HardwareSupport.REPORTED_SUPPORTED -> true
                             HardwareSupport.REPORTED_UNSUPPORTED -> false
                             HardwareSupport.UNKNOWN -> null
+                        }
+                    },
+                    selfAudioSuppressionProvider = {
+                        val monState = SentinelMonitorService.state.value
+                        if (monState.activeSelfAudioFilterReason != null) {
+                            true
+                        } else {
+                            val filterCfg = fgMonitorStore.loadMonitor().selfAudioFilter
+                            filterCfg.enabled && (fgPlaybackProbe.currentActiveMask() and filterCfg.enabledMask()) != 0
                         }
                     },
                     captureAudio = { onSample ->
@@ -1544,7 +1555,10 @@ private fun SentinelApp(
                             isRunning = monitorServiceState.isRunning,
                             sample = monitorServiceState.latestSample,
                             monitorHistory = monitorServiceState.spectrumHistory,
-                            isRussian = UiText.isRussian(context)
+                            isRussian = UiText.isRussian(context),
+                            latestWaterfallMode = monitorServiceState.latestWaterfallMode,
+                            suppressedBySelfAudio = monitorServiceState.activeSelfAudioFilterReason != null,
+                            maskingInterventionsCount = monitorServiceState.maskingInterventionsCount
                         )
                     }
                     LaunchedEffect(
