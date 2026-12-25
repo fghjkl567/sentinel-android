@@ -35,6 +35,7 @@ object SentinelHelpCatalog {
         "hygiene",
         "radio",
         "wireless",
+        "nearby_devices",
         "app_audit",
         "profile",
         "privacy",
@@ -323,6 +324,31 @@ object SentinelHelpCatalog {
                 isRussian,
                 "Sentinel не обходит системные переключатели приватности Android. Магнитометр реагирует на любые магниты, динамики, арматуру и блоки питания.",
                 "Sentinel never bypasses Android privacy toggles. Magnetometer readings also spike near ordinary magnets, speakers, rebar, and power bricks."
+            )
+        )
+
+        "nearby_devices" -> HelpTopic(
+            id = topicId,
+            title = t(isRussian, "Устройства и телефоны рядом (пассивный аудит)", "Nearby phones & devices (passive audit)"),
+            whatItIs = t(
+                isRussian,
+                "Пассивный обзор видимых в кэше ОС Wi-Fi точек/хотспотов, сопряжённых Bluetooth-устройств и внешних аудиовходов с классификацией (смартфоны, умные колонки, IP-камеры, BLE-трекеры) и оценкой рисков.",
+                "Passive overview of OS-cached Wi-Fi APs/hotspots, paired Bluetooth devices and external audio peripherals with class detection (smartphones, smart speakers, IP cameras, BLE trackers) and exposure scoring."
+            ),
+            whyNeeded = t(
+                isRussian,
+                "Помогает оценить акустическую и радиообстановку в комнате: сколько рядом телефонов/устройств с микрофонами, есть ли слабые Wi-Fi сети, скрытые SSID, BLE-трекеры и совпадает ли это с живым УЗ-пиком или 2G-аномалией.",
+                "Clarifies your room's acoustic & radio exposure: nearby mic-bearing phones/speakers/cameras, weak Wi-Fi, hidden SSIDs, BLE trackers, cross-referenced with live ultrasonic peaks or 2G anomalies."
+            ),
+            howToUse = t(
+                isRussian,
+                "Нажмите «Обновить пассивный срез устройств рядом» и при необходимости отфильтруйте только смартфоны, трекеры или камеры.",
+                "Tap Refresh passive nearby snapshot and optionally filter to smartphones, trackers, or cameras."
+            ),
+            importantNote = t(
+                isRussian,
+                "Sentinel работает строго пассивно (без сканирования портов и атак) и не может знать, запущена ли запись на чужом телефоне.",
+                "Sentinel is strictly passive (no port scans or attacks) and cannot inspect whether recording is active on someone else's phone."
             )
         )
 

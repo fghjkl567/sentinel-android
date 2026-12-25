@@ -16,7 +16,7 @@ enum class ReorderableTab(val prefKey: String) {
     fun defaultCardIds(): List<String> = when (this) {
         OVERVIEW -> listOf("traffic_light", "spectrum", "map", "tiles")
         AUDIO -> listOf("acoustic", "masking", "trigger", "room_check")
-        NETWORK -> listOf("map", "cellular", "network", "wireless", "radio")
+        NETWORK -> listOf("map", "cellular", "nearby_devices", "network", "wireless", "radio")
         SETTINGS -> listOf(
             "app_profiles",
             "appearance",
@@ -105,6 +105,7 @@ data class CardOrderConfig(
 
             ReorderableTab.NETWORK to "map" -> if (isRussian) "Карта и базовые станции" else "Map & base stations"
             ReorderableTab.NETWORK to "cellular" -> if (isRussian) "Безопасность сотовой сети" else "Cellular security"
+            ReorderableTab.NETWORK to "nearby_devices" -> if (isRussian) "Устройства и телефоны рядом" else "Nearby phones & devices"
             ReorderableTab.NETWORK to "network" -> if (isRussian) "Сеть, DNS и VPN-инспектор" else "Network, DNS & VPN inspector"
             ReorderableTab.NETWORK to "wireless" -> if (isRussian) "Аудит Wi-Fi / Bluetooth" else "Wi-Fi / Bluetooth audit"
             ReorderableTab.NETWORK to "radio" -> if (isRussian) "Радио-периметр (встреча)" else "Radio perimeter (meeting)"

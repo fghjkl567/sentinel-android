@@ -532,6 +532,7 @@ private fun SentinelApp(
     var lastPersistedTriggerTs by remember { mutableStateOf(0L) }
     var includeSystemAppsInAudit by remember { mutableStateOf(false) }
     var appAuditReport by remember { mutableStateOf(AppPermissionAuditReport()) }
+    var nearbyDeviceReport by remember { mutableStateOf<NearbyEnvironmentReport?>(null) }
     var trustedAppCount by remember(context) { mutableStateOf(AppPermissionAuditInspector.loadTrusted(context).size) }
     var auditRefreshNonce by remember { mutableStateOf(0) }
     var isActivityResumed by remember { mutableStateOf(activityLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
@@ -2567,6 +2568,25 @@ private fun SentinelApp(
                                             onOpenApiKeySettings = { navigateTo(SentinelTab.SETTINGS, "api_keys") }
                                         )
                                             }
+                                            "nearby_devices" -> NearbyDeviceAuditCard(
+                                                report = nearbyDeviceReport,
+                                                onScanPassive = {
+                                                    val liveUs = acousticState?.beaconScan is BeaconScanResult.Detected ||
+                                                        monitorServiceState.ultrasonicAlerts > 0
+                                                    val has2gRisk = cellularState?.findings?.any {
+                                                        it.code == "RAT_DOWNGRADE_TO_2G" || it.code == "LEGACY_2G" || it.code == "BLACKLISTED_SERVING_CELL"
+                                                    } == true
+                                                    scope.launch {
+                                                        nearbyDeviceReport = withContext(Dispatchers.IO) {
+                                                            NearbyDeviceAuditInspector.inspectPassive(
+                                                                context = context,
+                                                                liveUltrasonicDetected = liveUs,
+                                                                room2gAnomalyActive = has2gRisk
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            )
                                             "network" -> if (moduleConfig.networkMetadataEnabled && netState != null) {
                                                 val netVm = networkHandle.get()
                                                 NetworkDiagnosticsScreen(

@@ -34,7 +34,7 @@ class CardOrderConfigTest {
             ReorderableTab.NETWORK,
             listOf("radio", "unknown_card", "radio", "map")
         )
-        assertEquals(listOf("radio", "map", "cellular", "network", "wireless"), normalized)
+        assertEquals(listOf("radio", "map", "cellular", "nearby_devices", "network", "wireless"), normalized)
     }
 
     @Test
