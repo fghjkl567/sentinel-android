@@ -125,7 +125,9 @@ class MainActivity : ComponentActivity() {
         val encryptedCellCache = EncryptedCellCacheStore(app)
         val cellPolicyStore = CellVerificationPolicyStore(app)
         val encryptedBlacklistStore = EncryptedCellBlacklistStore(app)
+        val offlineStorageStore = OfflineStorageConfigStore(app)
         val moduleCfgStore = ModuleConfigStore(app)
+        MapTileLoader.configure(app) { offlineStorageStore.load() }
         val hybridRepo = HybridCellRepository(
             cellTowerDao = cellDb.cellTowerDao(),
             beaconDbApi = CellRemoteClientFactory.createBeaconDbApi(),
@@ -171,7 +173,18 @@ class MainActivity : ComponentActivity() {
                     loadBlacklistRules = { cellPolicyStore.loadBlacklistRules() },
                     saveBlacklistRules = { rules -> cellPolicyStore.saveBlacklistRules(rules) },
                     loadBlacklistRegistry = { encryptedBlacklistStore.load() },
-                    saveBlacklistRegistry = { reg -> encryptedBlacklistStore.save(reg) }
+                    saveBlacklistRegistry = { reg -> encryptedBlacklistStore.save(reg) },
+                    shouldPersistOpenCellIdOffline = { offlineStorageStore.load().persistOpenCellIdToRoom },
+                    findRoomTowerCoords = { key ->
+                        withContext(Dispatchers.IO) {
+                            val mcc = key.mcc.toIntOrNull() ?: return@withContext null
+                            val mnc = key.mnc.toIntOrNull() ?: return@withContext null
+                            val lac = key.areaCode.toInt()
+                            val entity = cellDb.cellTowerDao().findTower(mcc, mnc, lac, key.cellId)
+                                ?: return@withContext null
+                            Triple(entity.latitude, entity.longitude, entity.accuracyMeters)
+                        }
+                    }
                 )
             }
         }
@@ -222,35 +235,71 @@ class MainActivity : ComponentActivity() {
         val app = applicationContext
         val cellDb = CellTowerDatabase.create(app)
         val apiKeyStore = EncryptedApiKeyStore(app)
+        val offlineStorageStore = OfflineStorageConfigStore(app)
+        MapTileLoader.configure(app) { offlineStorageStore.load() }
         viewModelFactory {
             initializer {
                 MapLayerViewModel(
                     fetchSingleFix = {
                         withContext(Dispatchers.IO) {
+                            val posCfg = offlineStorageStore.load().positioningFallback
                             val fine = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             val coarse = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                            if (!fine && !coarse) return@withContext null
-                            val lm = app.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return@withContext null
-                            val providers = listOf(
-                                android.location.LocationManager.GPS_PROVIDER,
-                                android.location.LocationManager.NETWORK_PROVIDER
-                            )
-                            val best = providers.mapNotNull { p ->
-                                try {
-                                    lm.getLastKnownLocation(p)
-                                } catch (_: SecurityException) {
-                                    null
+                            val lm = app.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+                            val candidates = mutableListOf<android.location.Location>()
+                            if ((fine || coarse) && lm != null) {
+                                if (posCfg.preferGps && runCatching { lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
+                                    try {
+                                        lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+                                    } catch (_: SecurityException) {
+                                        null
+                                    }?.let { candidates += it }
                                 }
-                            }.maxByOrNull { it.time } ?: return@withContext null
-                            MapPin(
-                                id = "fix_${best.time}",
-                                latitude = best.latitude,
-                                longitude = best.longitude,
-                                accuracyMeters = best.accuracy.toInt().coerceAtLeast(1),
-                                kind = MapPinKind.CURRENT_LOCATION,
-                                label = "Current fix (${best.provider})",
-                                timestampMs = best.time
-                            )
+                                if (candidates.isEmpty() && posCfg.allowOsNetworkFallback) {
+                                    listOf(
+                                        android.location.LocationManager.NETWORK_PROVIDER,
+                                        android.location.LocationManager.PASSIVE_PROVIDER
+                                    ).forEach { p ->
+                                        try {
+                                            lm.getLastKnownLocation(p)
+                                        } catch (_: SecurityException) {
+                                            null
+                                        }?.let { candidates += it }
+                                    }
+                                }
+                            }
+                            val bestOs = candidates.maxByOrNull { it.time }
+                            if (bestOs != null) {
+                                return@withContext MapPin(
+                                    id = "fix_${bestOs.time}",
+                                    latitude = bestOs.latitude,
+                                    longitude = bestOs.longitude,
+                                    accuracyMeters = bestOs.accuracy.toInt().coerceAtLeast(1),
+                                    kind = MapPinKind.CURRENT_LOCATION,
+                                    label = "Fix (${bestOs.provider})",
+                                    timestampMs = bestOs.time
+                                )
+                            }
+                            // GPS off or unavailable -> fallback to offline cell-tower trilateration!
+                            if (posCfg.allowOfflineCellTriangulation) {
+                                val triangulated = runCatching {
+                                    cellularViewModel.estimateTriangulatedPositionOffline()
+                                }.getOrNull()
+                                if (triangulated != null) {
+                                    val isRu = UiText.isRussian(app)
+                                    val now = System.currentTimeMillis()
+                                    return@withContext MapPin(
+                                        id = "tri_$now",
+                                        latitude = triangulated.latitude,
+                                        longitude = triangulated.longitude,
+                                        accuracyMeters = triangulated.accuracyMeters,
+                                        kind = MapPinKind.CURRENT_LOCATION,
+                                        label = triangulated.summary(isRu),
+                                        timestampMs = now
+                                    )
+                                }
+                            }
+                            null
                         }
                     },
                     loadRoomTowers = { limit ->
@@ -412,12 +461,49 @@ private fun SentinelApp(
     val monitorConfigStore = remember(context) { MonitorConfigStore(context) }
     val cardOrderStore = remember(context) { CardOrderStore(context) }
     val apiKeyStore = remember(context) { EncryptedApiKeyStore(context) }
+    val discreetModeStore = remember(context) { DiscreetModeStore(context) }
+    val offlineStorageStore = remember(context) { OfflineStorageConfigStore(context) }
+    val offlineTileStore = remember(context) { OfflineMapTileStore(context) }
     val scope = rememberCoroutineScope()
     var moduleConfig by remember(moduleStore) { mutableStateOf(moduleStore.load()) }
     var storageLimits by remember(storageLimitsStore) { mutableStateOf(storageLimitsStore.load()) }
     var monitorConfig by remember(monitorConfigStore) { mutableStateOf(monitorConfigStore.loadMonitor()) }
     var triggerConfig by remember(monitorConfigStore) { mutableStateOf(monitorConfigStore.loadTrigger()) }
     var cardOrder by remember(cardOrderStore) { mutableStateOf(cardOrderStore.load()) }
+    var discreetConfig by remember(discreetModeStore) { mutableStateOf(discreetModeStore.load()) }
+    var offlineStorageConfig by remember(offlineStorageStore) { mutableStateOf(offlineStorageStore.load()) }
+    var offlineCacheStats by remember { mutableStateOf(OfflineCacheStats()) }
+    var offlineStorageStatus by remember { mutableStateOf<String?>(null) }
+    var useCategorizedSettings by remember { mutableStateOf(true) }
+    var selectedSettingsCategory by remember { mutableStateOf<SettingsCategory?>(null) }
+    val mbtilesImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val imported = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        offlineTileStore.importMbtiles(stream, uri.lastPathSegment ?: "offline.mbtiles")
+                    }
+                }.getOrNull()
+                val updatedStats = offlineTileStore.computeStats(0)
+                withContext(Dispatchers.Main) {
+                    offlineCacheStats = updatedStats
+                    offlineStorageStatus = if (imported != null) {
+                        UiText.get(context, "Импортирована офлайн-карта: ${imported.name}", "Imported offline map: ${imported.name}")
+                    } else {
+                        UiText.get(context, "Файл не является корректным архивом .mbtiles.", "File is not a valid .mbtiles SQLite archive.")
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(discreetConfig) {
+        val label = discreetConfig.resolveHeaderTitle(UiText.isRussian(context))
+        runCatching {
+            val activity = context as? ComponentActivity
+            @Suppress("DEPRECATION")
+            activity?.setTaskDescription(android.app.ActivityManager.TaskDescription(label))
+        }
+    }
     val monitorServiceState by SentinelMonitorService.state.collectAsStateWithLifecycle()
     val playbackState by TriggerActionExecutor.playbackState.collectAsStateWithLifecycle()
     LaunchedEffect(storageLimits) {
@@ -1183,6 +1269,11 @@ private fun SentinelApp(
                 val sectionOffsets = remember { mutableStateMapOf<String, Int>() }
 
                 fun navigateTo(tab: SentinelTab, section: String? = null) {
+                    if (tab == SentinelTab.SETTINGS && section != null) {
+                        SettingsCategory.forCardId(section)?.let { cat ->
+                            selectedSettingsCategory = cat
+                        }
+                    }
                     if (activeTab != tab) {
                         sectionOffsets.clear()
                         activeTab = tab
@@ -2607,14 +2698,35 @@ private fun SentinelApp(
                             }
 
                             SentinelTab.SETTINGS -> {
-                                val settingsOrder = cardOrder.forTab(ReorderableTab.SETTINGS).filter { id ->
+                                LaunchedEffect(selectedSettingsCategory, cellularState?.cachedTowerCount) {
+                                    offlineCacheStats = withContext(Dispatchers.IO) {
+                                        offlineTileStore.computeStats(cellularState?.cachedTowerCount ?: 0)
+                                    }
+                                }
+                                SettingsCategoryDirectory(
+                                    useCategorizedMode = useCategorizedSettings,
+                                    selectedCategory = selectedSettingsCategory,
+                                    onToggleCategorizedMode = { catMode ->
+                                        useCategorizedSettings = catMode
+                                        if (!catMode) selectedSettingsCategory = null
+                                    },
+                                    onSelectCategory = { selectedSettingsCategory = it }
+                                )
+                                val allVisibleSettings = cardOrder.forTab(ReorderableTab.SETTINGS).filter { id ->
                                     when (id) {
                                         "api_keys" -> !BuildConfig.OFFLINE_ONLY && moduleConfig.cellularEnabled && cellularState != null
+                                        "cell_blacklist" -> moduleConfig.cellularEnabled && cellularState != null
                                         "profile" -> moduleConfig.profileEnabled && profileState != null
                                         "hygiene" -> moduleConfig.hygieneEnabled && hygieneState != null
                                         "app_audit" -> moduleConfig.appAuditEnabled
                                         else -> true
                                     }
+                                }
+                                val settingsOrder = if (useCategorizedSettings) {
+                                    val cat = selectedSettingsCategory
+                                    if (cat == null) emptyList() else allVisibleSettings.filter { it in cat.cardIds }
+                                } else {
+                                    allVisibleSettings
                                 }
                                 settingsOrder.forEachIndexed { idx, cardId ->
                                     ReorderableCardSlot(
@@ -2651,6 +2763,76 @@ private fun SentinelApp(
                                         storageLimits = next
                                     }
                                 )
+                                            "discreet_mode" -> DiscreetModeCard(
+                                                config = discreetConfig,
+                                                onUpdate = { next ->
+                                                    discreetConfig = next
+                                                    discreetModeStore.save(next)
+                                                },
+                                                onReset = {
+                                                    discreetConfig = discreetModeStore.resetDefaults()
+                                                }
+                                            )
+                                            "offline_storage" -> OfflineStorageAndPositioningCard(
+                                                config = offlineStorageConfig,
+                                                stats = offlineCacheStats,
+                                                statusMessage = offlineStorageStatus,
+                                                offlineOnly = BuildConfig.OFFLINE_ONLY,
+                                                onUpdate = { next ->
+                                                    offlineStorageConfig = next
+                                                    offlineStorageStore.save(next)
+                                                },
+                                                onPreloadCurrentArea = {
+                                                    val fix = mapState?.currentLocationPin
+                                                        ?: mapState?.pins?.lastOrNull()
+                                                    if (fix == null) {
+                                                        offlineStorageStatus = UiText.get(
+                                                            context,
+                                                            "Сначала получите точку на карте (GPS или триангуляция БС).",
+                                                            "Get a map position first (GPS or cell triangulation)."
+                                                        )
+                                                    } else {
+                                                        offlineStorageStatus = UiText.get(context, "Сохранение тайлов района офлайн…", "Caching map area offline…")
+                                                        scope.launch {
+                                                            val saved = MapTileLoader.preloadArea(
+                                                                lat = fix.latitude,
+                                                                lon = fix.longitude,
+                                                                minZoom = offlineStorageConfig.safePreloadMinZoom,
+                                                                maxZoom = offlineStorageConfig.safePreloadMaxZoom,
+                                                                darkTheme = darkTheme,
+                                                                provider = mapState?.provider ?: MapProvider.OPEN_STREET_MAP,
+                                                                onlineAllowed = monitorConfig.effectiveOnlineTiles(BuildConfig.OFFLINE_ONLY)
+                                                            )
+                                                            offlineCacheStats = withContext(Dispatchers.IO) {
+                                                                offlineTileStore.computeStats(cellularState?.cachedTowerCount ?: 0)
+                                                            }
+                                                            offlineStorageStatus = UiText.get(
+                                                                context,
+                                                                "Сохранено тайлов района: $saved",
+                                                                "Cached area tiles: $saved"
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                onImportMbtiles = {
+                                                    mbtilesImporter.launch(arrayOf("application/octet-stream", "application/x-sqlite3", "*/*"))
+                                                },
+                                                onClearMapCache = {
+                                                    scope.launch(Dispatchers.IO) {
+                                                        offlineTileStore.clearAll()
+                                                        MapTileLoader.clearCache()
+                                                        val updated = offlineTileStore.computeStats(cellularState?.cachedTowerCount ?: 0)
+                                                        withContext(Dispatchers.Main) {
+                                                            offlineCacheStats = updated
+                                                            offlineStorageStatus = UiText.get(context, "Дисковый кэш карт очищен.", "Offline map cache cleared.")
+                                                        }
+                                                    }
+                                                },
+                                                onReset = {
+                                                    offlineStorageConfig = offlineStorageStore.resetDefaults()
+                                                    offlineStorageStatus = UiText.get(context, "Настройки офлайн-кэша сброшены.", "Offline storage settings reset.")
+                                                }
+                                            )
                                             "monitoring" -> BackgroundMonitoringCard(
                                     monitorConfig = monitorConfig,
                                     serviceState = monitorServiceState,
@@ -3145,6 +3327,9 @@ private fun SentinelApp(
                                                     monitorConfig = monitorConfigStore.resetMonitor()
                                                     triggerConfig = monitorConfigStore.resetTrigger()
                                                     cardOrder = cardOrderStore.resetDefaults()
+                                                    discreetConfig = discreetModeStore.resetDefaults()
+                                                    offlineStorageConfig = offlineStorageStore.resetDefaults()
+                                                    selectedSettingsCategory = null
                                                     journalCategory = JournalCategoryFilter.ALL
                                                     journalWindow = JournalRetentionWindow.ALL
                                                     selectedNetKey = null

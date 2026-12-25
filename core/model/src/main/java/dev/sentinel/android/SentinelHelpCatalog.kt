@@ -25,6 +25,9 @@ object SentinelHelpCatalog {
         "cellular_cipher",
         "open_cell_id",
         "cell_blacklist",
+        "offline_storage",
+        "discreet_mode",
+        "sensor_fallback",
         "network",
         "masking",
         "trigger",
@@ -244,6 +247,81 @@ object SentinelHelpCatalog {
                 isRussian,
                 "Обычное Android-приложение не может запретить модему подключаться к базовой станции на уровне радиомодуля. ЧС — это система раннего предупреждения, пометки на карте и журнала.",
                 "A standard Android app cannot block modem RF attachment to a tower. The Blacklist provides early warning alerts, red map highlights, and journal logging."
+            )
+        )
+
+        "offline_storage" -> HelpTopic(
+            id = topicId,
+            title = t(isRussian, "Офлайн-карты, базы БС и триангуляция без GPS", "Offline maps, cell DB & GPS-free triangulation"),
+            whatItIs = t(
+                isRussian,
+                "Локальное хранение тайлов карт (OSM/Google/Яндекс/Carto + импорт .mbtiles), персистентное сохранение всех подтверждённых вышек OpenCellID/BeaconDB/Unwired в Room и расчёт координат без GPS по триангуляции БС.",
+                "On-device map tile cache (OSM/Google/Yandex/Carto + .mbtiles import), persistent Room storage of confirmed OpenCellID/BeaconDB/Unwired towers, and GPS-free cell-tower trilateration."
+            ),
+            whyNeeded = t(
+                isRussian,
+                "Чтобы карты и определение местоположения продолжали работать даже в авиарежиме, при выключенном GPS или в зоне глушения GNSS, а повторные проверки БС не тратили квоту API.",
+                "Keeps maps and positioning working even with GPS off, indoors, or under GNSS jamming, while preventing repeated API lookups for known towers."
+            ),
+            howToUse = t(
+                isRussian,
+                "Настройте лимит дискового кэша карт (МБ / Без лимита) и срок хранения, нажмите «Сохранить район офлайн» на карте или импортируйте свой .mbtiles / CSV-дамп OpenCelliD. Включите триангуляцию по БС как резерв при отсутствии GPS.",
+                "Tune disk cache size/TTL here, tap Cache area offline on the map or import .mbtiles / OpenCelliD CSV dumps, and enable offline cell trilateration as your GPS fallback."
+            ),
+            importantNote = t(
+                isRussian,
+                "Точность триангуляции по БС зависит от плотности вышек (обычно 150–800 м в городе) и всегда честно показывается на карте.",
+                "Cell trilateration accuracy depends on tower density (typically 150–800 m in cities) and is always displayed honestly on the map."
+            )
+        )
+
+        "discreet_mode" -> HelpTopic(
+            id = topicId,
+            title = t(isRussian, "Незаметный режим (маскировка уведомлений и ярлыка)", "Discreet mode (neutral notifications & app alias)"),
+            whatItIs = t(
+                isRussian,
+                "Режим нейтральной маскировки: заменяет тексты уведомлений, заголовок шапки и (по желанию) название ярлыка в меню приложений на нейтральные («Эквалайзер», «Заметки», «Калькулятор» или ваш текст).",
+                "Replaces surveillance/detector wording in notifications, the top bar, and optionally the launcher shortcut with neutral labels (Equalizer, Notes, Calculator, or custom text)."
+            ),
+            whyNeeded = t(
+                isRussian,
+                "Чтобы случайный взгляд на экран блокировки, шторку уведомлений или рабочий стол не раскрывал, что на телефоне запущен детектор УЗ/прослушки или проверка базовых станций.",
+                "Prevents shoulder-surfing on the lockscreen, notification shade, or home screen from revealing an ultrasonic/cell security detector."
+            ),
+            howToUse = t(
+                isRussian,
+                "Включите «Незаметный режим», выберите пресет уведомлений (или задайте свой текст), уровень скрытия на экране блокировки (PRIVATE/SECRET) и при желании переключите ярлык в лаунчере.",
+                "Enable Discreet mode, choose a notification preset or custom text, select lockscreen visibility (PRIVATE/SECRET), and optionally switch the launcher alias."
+            ),
+            importantNote = t(
+                isRussian,
+                "Обязательное уведомление фоновой службы Android остаётся видимым по правилам ОС (меняется только текст). В системных «Настройках → Приложения» пакет dev.sentinel.android всё равно виден.",
+                "Android's required foreground-service notification stays visible per OS rules (only wording changes), and Android Settings → Apps still displays the underlying package."
+            )
+        )
+
+        "sensor_fallback" -> HelpTopic(
+            id = topicId,
+            title = t(isRussian, "Методы при выключенном микрофоне или камере", "Fallback methods when mic or camera is disabled"),
+            whatItIs = t(
+                isRussian,
+                "Альтернативный набор проверок, которые продолжают работать, даже если микрофон или камера отключены системным рубильником Android 12+ или без выдачи прав.",
+                "Alternative diagnostics that keep working even when Android 12+ system privacy toggles disable the microphone or camera."
+            ),
+            whyNeeded = t(
+                isRussian,
+                "Когда ОС подаёт на микрофон тишину из нулей, спектр не видит звук в комнате — но вы всё ещё можете видеть сторонние сессии записи ОС, проверять скрытую электронику магнитометром (мкТл), включать маскировку динамиком и мониторить БС/BLE/Wi-Fi/DNS.",
+                "When the OS mutes the mic to digital zeros, spectrum analysis cannot hear the room — yet you can still watch OS recording sessions, sweep nearby electronics with the magnetometer (µT), run speaker-only masking, and monitor cell/BLE/Wi-Fi/DNS."
+            ),
+            howToUse = t(
+                isRussian,
+                "Нажмите «Замер магнитометра» и откалибруйте фон вдали от металла/динамиков, затем поднесите телефон к проверяемым предметам. Для защиты речи используйте маскировку через динамик.",
+                "Calibrate the magnetometer baseline away from metal/speakers, then sweep nearby objects; use speaker-only masking to protect conversations."
+            ),
+            importantNote = t(
+                isRussian,
+                "Sentinel не обходит системные переключатели приватности Android. Магнитометр реагирует на любые магниты, динамики, арматуру и блоки питания.",
+                "Sentinel never bypasses Android privacy toggles. Magnetometer readings also spike near ordinary magnets, speakers, rebar, and power bricks."
             )
         )
 

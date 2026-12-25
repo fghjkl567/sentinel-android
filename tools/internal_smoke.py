@@ -111,9 +111,19 @@ def tap_nav(node):
     adb("shell", "input", "tap", str(x), str(y))
     time.sleep(1)
 
+def open_settings_category(*titles):
+    tap_nav(seek("Settings", "Настройки", exact=True))
+    nodes = dump()
+    back = find(nodes, "← All settings categories", "← Все категории настроек")
+    if back:
+        tap(back)
+    cat = find(dump(), *titles)
+    if cat:
+        tap(cat)
+
 launch()
 tap(seek("Overview", "Основной вид", toward_top=True, exact=True))
-tap_nav(seek("Settings", "Настройки", exact=True))
+open_settings_category("Modules, sensors & device hygiene", "Модули, датчики и гигиена устройства")
 seek("Device capability profile", "Профиль возможностей устройства")
 seek("API " + api)
 seek("Android Keystore:")
@@ -127,7 +137,7 @@ print("PASS: acoustic section and threshold control reachable", flush=True)
 tap_nav(seek("Network", "Сеть", exact=True))
 seek("Cellular security", "Безопасность сотовой сети")
 seek("Grant access to cell information", "Разрешить доступ к параметрам соты")
-tap_nav(seek("Settings", "Настройки", exact=True))
+open_settings_category("Privacy, PIN, Duress & reset", "Приватность, PIN, Duress и сброс")
 seek("Privacy inspector", "Проверка приватности")
 seek("Microphone: Not granted", "Микрофон: Не разрешено")
 print("PASS: fresh installation reports microphone permission not granted", flush=True)
@@ -136,7 +146,7 @@ adb("shell", "am", "force-stop", pkg)
 for permission in ("RECORD_AUDIO", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"):
     adb("shell", "pm", "grant", pkg, "android.permission." + permission)
 launch()
-tap_nav(seek("Settings", "Настройки", exact=True))
+open_settings_category("Privacy, PIN, Duress & reset", "Приватность, PIN, Duress и сброс")
 seek("Privacy inspector", "Проверка приватности")
 seek("Microphone: Granted", "Микрофон: Разрешено")
 print("PASS: permission inspector reflects granted microphone permission", flush=True)

@@ -55,7 +55,9 @@ internal class CellularViewModel(
     private val saveBlacklistRules: (CellBlacklistRulesConfig) -> Unit = {},
     private val loadBlacklistRegistry: () -> CellBlacklistRegistry = { CellBlacklistRegistry() },
     private val saveBlacklistRegistry: (CellBlacklistRegistry) -> Unit = {},
-    private val onBlacklistAlert: (String) -> Unit = {}
+    private val onBlacklistAlert: (String) -> Unit = {},
+    private val shouldPersistOpenCellIdOffline: () -> Boolean = { true },
+    private val findRoomTowerCoords: suspend (CellTowerKey) -> Triple<Double, Double, Int?>? = { null }
 ) : ViewModel() {
     private val baselineTracker = CellBaselineTracker(
         initialRecords = loadBaseline(),
@@ -705,6 +707,7 @@ internal class CellularViewModel(
                         }
                         cellOcidResult = ocid
                         if (ocid != null && ocid.latitude != null && ocid.longitude != null) {
+                            persistOpenCellIdHitToRoom(tower, ocid, now)
                             resolvedStatus = CellTowerCheckStatus(
                                 key = key,
                                 state = if (downgrade2GForCell) CellTowerCheckState.DOWNGRADE_2G else CellTowerCheckState.VERIFIED,
@@ -1041,6 +1044,9 @@ internal class CellularViewModel(
                 val updatedStatuses = state.value.cellCheckStatuses.toMutableMap()
                 if (key != null && updatedSnapshot.result === result) {
                     if (result.latitude != null && result.longitude != null) {
+                        toCellTower(cell)?.let { tower ->
+                            persistOpenCellIdHitToRoom(tower, result, clockMs())
+                        }
                         updatedStatuses[key] = CellTowerCheckStatus(
                             key = key,
                             state = CellTowerCheckState.VERIFIED,
@@ -1430,6 +1436,71 @@ internal class CellularViewModel(
             areaCode = area,
             cellId = cid
         )
+    }
+
+    suspend fun estimateTriangulatedPositionOffline(): TriangulatedFix? {
+        val current = state.value
+        val anchors = mutableListOf<ObservedTowerAnchor>()
+        for (cell in current.snapshot.cells) {
+            val key = toTowerKey(cell) ?: continue
+            val status = current.cellCheckStatuses[key]
+            val statusLat = status?.latitude
+            val statusLon = status?.longitude
+            val ocidRes = current.snapshot.result
+            val ocidLat = ocidRes?.latitude
+            val ocidLon = ocidRes?.longitude
+            val coords: Triple<Double, Double, Int?>? = when {
+                statusLat != null && statusLon != null ->
+                    Triple(statusLat, statusLon, status.accuracyMeters)
+                cell.registered && current.hybridResult is CellVerificationResult.Verified -> {
+                    val v = current.hybridResult
+                    Triple(v.latitude, v.longitude, v.accuracyMeters)
+                }
+                cell.registered && ocidLat != null && ocidLon != null ->
+                    Triple(ocidLat, ocidLon, ocidRes.rangeMeters)
+                else -> runCatching { findRoomTowerCoords(key) }.getOrNull()
+            }
+            if (coords != null) {
+                anchors += ObservedTowerAnchor(
+                    key = key,
+                    latitude = coords.first,
+                    longitude = coords.second,
+                    signalDbm = cell.signalDbm,
+                    accuracyMeters = coords.third,
+                    isServing = cell.registered
+                )
+            }
+        }
+        return CellTriangulationEngine.estimatePosition(anchors)
+    }
+
+    private suspend fun persistOpenCellIdHitToRoom(
+        tower: CellTower,
+        result: OpenCellIdLookup.Result,
+        nowMs: Long
+    ) {
+        val repo = hybridRepository ?: return
+        if (!shouldPersistOpenCellIdOffline()) return
+        val lat = result.latitude ?: return
+        val lon = result.longitude ?: return
+        runCatching {
+            repo.importArchiveDump(
+                listOf(
+                    dev.sentinel.android.cell.CachedCellTowerRecord(
+                        mcc = tower.mcc,
+                        mnc = tower.mnc,
+                        lac = tower.lac,
+                        cid = tower.cid,
+                        radioType = tower.radioType,
+                        latitude = lat,
+                        longitude = lon,
+                        accuracyMeters = result.rangeMeters,
+                        source = "OPEN_CELL_ID",
+                        updatedAtMs = nowMs
+                    )
+                )
+            )
+        }
     }
 
     private fun toCellTower(cell: CellularDiagnostics.CellObservation): CellTower? {

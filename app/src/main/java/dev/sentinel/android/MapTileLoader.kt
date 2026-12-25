@@ -1,5 +1,6 @@
 package dev.sentinel.android
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -22,16 +23,61 @@ internal data class MapTileGridResult(
 )
 
 /**
- * RAM-only slippy-map tile fetcher bound to the selected MapProvider (OSM/Carto, Google, Yandex)
- * with automatic bitmap health verification and fallback to Esri / Carto / Offline Tactical Canvas.
- * Never persists tiles to disk; cleared immediately on lock.
+ * Hybrid RAM + persistent offline disk / MBTiles slippy-map tile loader bound to the selected MapProvider
+ * (OSM/Carto, Google, Yandex) with automatic bitmap health verification and fallback to Offline Canvas.
+ * Offline disk caching & TTL are user-configurable via OfflineStorageConfig.
  */
 internal object MapTileLoader {
     private const val MAX_TILE_BYTES = 512 * 1024
-    private val cache = object : LruCache<String, ImageBitmap>(48) {}
+    private val cache = object : LruCache<String, ImageBitmap>(64) {}
+
+    @Volatile
+    private var diskStore: OfflineMapTileStore? = null
+
+    @Volatile
+    private var configProvider: () -> OfflineStorageConfig = { OfflineStorageConfig.Defaults }
+
+    fun configure(context: Context, config: () -> OfflineStorageConfig) {
+        diskStore = OfflineMapTileStore(context.applicationContext)
+        configProvider = config
+    }
 
     fun clearCache() {
         cache.evictAll()
+    }
+
+    suspend fun preloadArea(
+        lat: Double,
+        lon: Double,
+        minZoom: Int,
+        maxZoom: Int,
+        darkTheme: Boolean,
+        provider: MapProvider,
+        onlineAllowed: Boolean,
+        radiusTiles: Int = 1
+    ): Int = withContext(Dispatchers.IO) {
+        if (BuildConfig.OFFLINE_ONLY || !onlineAllowed) return@withContext 0
+        val cfg = configProvider()
+        if (!cfg.mapDiskCacheEnabled) return@withContext 0
+        val chain = MapTileMath.fallbackChain(darkTheme = darkTheme, offlineOnly = false, provider = provider)
+        val source = chain.firstOrNull { it != MapTileSource.OFFLINE_CANVAS } ?: return@withContext 0
+        val zMin = minZoom.coerceIn(10, 16)
+        val zMax = maxZoom.coerceIn(zMin, 17)
+        val r = radiusTiles.coerceIn(1, 2)
+        var saved = 0
+        for (z in zMin..zMax) {
+            val center = MapTileMath.latLonToTile(lat, lon, z, source.usesEllipsoidalMercator)
+            val maxIdx = (1 shl z) - 1
+            for (dy in -r..r) {
+                for (dx in -r..r) {
+                    val tx = (center.x + dx).coerceIn(0, maxIdx)
+                    val ty = (center.y + dy).coerceIn(0, maxIdx)
+                    val (bmp, _) = fetchVerifiedTile(source, z, tx, ty, allowOnline = true, cfg = cfg)
+                    if (bmp != null) saved++
+                }
+            }
+        }
+        saved
     }
 
     suspend fun loadGrid(
@@ -43,10 +89,25 @@ internal object MapTileLoader {
         provider: MapProvider = MapProvider.OPEN_STREET_MAP,
         preferredSourceIndex: Int = 0
     ): MapTileGridResult = withContext(Dispatchers.IO) {
+        val cfg = configProvider()
         val defaultCenter = MapTileMath.latLonToTile(lat, lon, zoom)
         val offlineOnly = BuildConfig.OFFLINE_ONLY || !onlineAllowed
         val chain = MapTileMath.fallbackChain(darkTheme = darkTheme, offlineOnly = offlineOnly, provider = provider)
+
+        // When offline, try local MBTiles or persistent disk cache first before falling back to tactical grid
         if (offlineOnly || chain.first() == MapTileSource.OFFLINE_CANVAS) {
+            val offlineTiles = loadOfflineGrid(defaultCenter, cfg)
+            if (offlineTiles.isNotEmpty()) {
+                return@withContext MapTileGridResult(
+                    centerTile = defaultCenter,
+                    centerLat = lat,
+                    centerLon = lon,
+                    tiles = offlineTiles,
+                    activeSource = MapTileSource.OFFLINE_CANVAS,
+                    health = MapTileHealth.FALLBACK_ALTERNATIVE,
+                    diagnosticNote = "offline-disk-cache"
+                )
+            }
             return@withContext MapTileGridResult(
                 centerTile = defaultCenter,
                 centerLat = lat,
@@ -65,7 +126,7 @@ internal object MapTileLoader {
         for ((attemptIdx, source) in ordered.withIndex()) {
             val center = MapTileMath.latLonToTile(lat, lon, zoom, source.usesEllipsoidalMercator)
             val maxIdx = (1 shl center.zoom) - 1
-            val (centerBmp, reason) = fetchVerifiedTile(source, center.zoom, center.x, center.y)
+            val (centerBmp, reason) = fetchVerifiedTile(source, center.zoom, center.x, center.y, allowOnline = true, cfg = cfg)
             if (centerBmp == null) {
                 failures += "${source.id}: ${reason ?: "err"}"
                 continue
@@ -77,7 +138,7 @@ internal object MapTileLoader {
                     if (dx == 0 && dy == 0) continue
                     val tx = (center.x + dx).coerceIn(0, maxIdx)
                     val ty = (center.y + dy).coerceIn(0, maxIdx)
-                    val (bmp, _) = fetchVerifiedTile(source, center.zoom, tx, ty)
+                    val (bmp, _) = fetchVerifiedTile(source, center.zoom, tx, ty, allowOnline = true, cfg = cfg)
                     if (bmp != null) map[dx to dy] = bmp
                 }
             }
@@ -97,6 +158,20 @@ internal object MapTileLoader {
             )
         }
 
+        // All online providers failed -> fallback to local offline disk/MBTiles cache if available
+        val offlineFallback = loadOfflineGrid(defaultCenter, cfg)
+        if (offlineFallback.isNotEmpty()) {
+            return@withContext MapTileGridResult(
+                centerTile = defaultCenter,
+                centerLat = lat,
+                centerLon = lon,
+                tiles = offlineFallback,
+                activeSource = MapTileSource.OFFLINE_CANVAS,
+                health = MapTileHealth.FALLBACK_ALTERNATIVE,
+                diagnosticNote = (failures + "offline-disk-cache").joinToString("; ")
+            )
+        }
+
         MapTileGridResult(
             centerTile = defaultCenter,
             centerLat = lat,
@@ -108,21 +183,72 @@ internal object MapTileLoader {
         )
     }
 
-    private fun fetchVerifiedTile(source: MapTileSource, zoom: Int, x: Int, y: Int): Pair<ImageBitmap?, String?> {
+    private fun loadOfflineGrid(center: SlippyTileCoord, cfg: OfflineStorageConfig): Map<Pair<Int, Int>, ImageBitmap> {
+        val store = diskStore ?: return emptyMap()
+        val maxIdx = (1 shl center.zoom) - 1
+        val out = LinkedHashMap<Pair<Int, Int>, ImageBitmap>(9)
+        for (dy in -1..1) {
+            for (dx in -1..1) {
+                val tx = (center.x + dx).coerceIn(0, maxIdx)
+                val ty = (center.y + dy).coerceIn(0, maxIdx)
+                val raw = store.readAnyCachedTile(center.zoom, tx, ty, cfg.mapCacheTtlMs) ?: continue
+                val bmp = decodeHealthyBitmap(raw) ?: continue
+                out[dx to dy] = bmp
+            }
+        }
+        return out
+    }
+
+    private fun fetchVerifiedTile(
+        source: MapTileSource,
+        zoom: Int,
+        x: Int,
+        y: Int,
+        allowOnline: Boolean,
+        cfg: OfflineStorageConfig
+    ): Pair<ImageBitmap?, String?> {
         val key = "${source.id}/$zoom/$x/$y"
         cache.get(key)?.let { return it to null }
+
+        val store = diskStore
+        if (store != null) {
+            // 1. Check imported offline MBTiles first (instant & 100% offline)
+            store.readMbtilesTile(zoom, x, y)?.let { mbBytes ->
+                decodeHealthyBitmap(mbBytes)?.let { image ->
+                    cache.put(key, image)
+                    return image to null
+                }
+            }
+            // 2. Check persistent disk tile cache
+            if (cfg.mapDiskCacheEnabled) {
+                store.readDiskTile(source.id, zoom, x, y, cfg.mapCacheTtlMs)?.let { diskBytes ->
+                    decodeHealthyBitmap(diskBytes)?.let { image ->
+                        cache.put(key, image)
+                        return image to null
+                    }
+                }
+            }
+        }
+
+        if (!allowOnline) return null to "offline"
         val urlStr = source.tileUrl(zoom, x, y) ?: return null to "no-url"
         val (bytes, err) = downloadBounded(urlStr, source)
         if (bytes == null) return null to err
-        val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
-            ?: return null to "decode-fail"
+        val image = decodeHealthyBitmap(bytes) ?: return null to "decode-or-blank"
+        cache.put(key, image)
+        if (store != null && cfg.mapDiskCacheEnabled) {
+            store.writeDiskTile(source.id, zoom, x, y, bytes, cfg.mapCacheMaxBytes)
+        }
+        return image to null
+    }
+
+    private fun decodeHealthyBitmap(bytes: ByteArray): ImageBitmap? {
+        val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull() ?: return null
         if (!isBitmapHealthy(bitmap)) {
             bitmap.recycle()
-            return null to "blank-tile"
+            return null
         }
-        val image = bitmap.asImageBitmap()
-        cache.put(key, image)
-        return image to null
+        return bitmap.asImageBitmap()
     }
 
     private fun isBitmapHealthy(bitmap: Bitmap): Boolean {
@@ -147,8 +273,8 @@ internal object MapTileLoader {
                 connectTimeout = 5_000
                 readTimeout = 5_000
                 val ua = when (source) {
-                    MapTileSource.OSM_STANDARD -> "SentinelAndroid/0.3.5 (+https://github.com/fghjkl567/sentinel-android)"
-                    else -> "Mozilla/5.0 (Linux; Android 14) SentinelAndroid/0.3.5"
+                    MapTileSource.OSM_STANDARD -> "SentinelAndroid/0.1.0 (+https://github.com/fghjkl567/sentinel-android)"
+                    else -> "Mozilla/5.0 (Linux; Android 14) SentinelAndroid/0.1.0"
                 }
                 setRequestProperty("User-Agent", ua)
                 if (source == MapTileSource.OSM_STANDARD) {

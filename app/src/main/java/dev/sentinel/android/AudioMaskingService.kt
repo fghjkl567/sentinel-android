@@ -99,10 +99,18 @@ class AudioMaskingService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
+        val isRu = UiText.isRussian(this)
+        val discreet = DiscreetModeStore(this).load()
+        val title = discreet.resolveOngoingTitle(
+            UiText.get(this, "Sentinel · Маскирование звука", "Sentinel · Sound masking"),
+            isRu
+        )
+        val text = discreet.resolveOngoingText(detail, isRu)
         return builder
             .setSmallIcon(R.drawable.ic_sentinel)
-            .setContentTitle(UiText.get(this, "Sentinel · Маскирование звука", "Sentinel · Sound masking"))
-            .setContentText(detail)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setVisibility(DiscreetModeStore.androidNotificationVisibility(discreet.lockscreenVisibility))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)

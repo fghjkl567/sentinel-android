@@ -19,11 +19,13 @@ enum class ReorderableTab(val prefKey: String) {
         NETWORK -> listOf("map", "cellular", "network", "wireless", "radio")
         SETTINGS -> listOf(
             "appearance",
+            "discreet_mode",
             "monitoring",
             "trigger_us",
             "trigger_peak",
             "api_keys",
             "cell_blacklist",
+            "offline_storage",
             "modules",
             "card_order",
             "profile",
@@ -107,11 +109,13 @@ data class CardOrderConfig(
             ReorderableTab.NETWORK to "radio" -> if (isRussian) "Радио-периметр (встреча)" else "Radio perimeter (meeting)"
 
             ReorderableTab.SETTINGS to "appearance" -> if (isRussian) "Оформление и темы" else "Appearance & themes"
+            ReorderableTab.SETTINGS to "discreet_mode" -> if (isRussian) "Маскировка уведомлений и ярлыка" else "Discreet notifications & app alias"
             ReorderableTab.SETTINGS to "monitoring" -> if (isRussian) "Фоновый мониторинг и уведомления" else "Background monitoring & alerts"
             ReorderableTab.SETTINGS to "trigger_us" -> if (isRussian) "Триггер: прослушка / УЗ-маяк" else "Trigger: surveillance / US beacon"
             ReorderableTab.SETTINGS to "trigger_peak" -> if (isRussian) "Триггер: пик шума / голоса" else "Trigger: noise / voice peak"
             ReorderableTab.SETTINGS to "api_keys" -> if (isRussian) "API-ключи (AES-256-GCM)" else "API keys (AES-256-GCM)"
             ReorderableTab.SETTINGS to "cell_blacklist" -> if (isRussian) "Проверка БС и Чёрный список (ЧС)" else "Cell verification & Blacklist"
+            ReorderableTab.SETTINGS to "offline_storage" -> if (isRussian) "Офлайн-карты, базы БС и триангуляция" else "Offline maps, cell DB & triangulation"
             ReorderableTab.SETTINGS to "modules" -> if (isRussian) "Модули и регион радиочастот" else "Modules & radio region"
             ReorderableTab.SETTINGS to "card_order" -> if (isRussian) "Порядок карточек в меню" else "Card order in menus"
             ReorderableTab.SETTINGS to "profile" -> if (isRussian) "Профиль устройства" else "Device profile"

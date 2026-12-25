@@ -584,17 +584,24 @@ class SentinelMonitorService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
+        val isRu = UiText.isRussian(this)
+        val discreet = DiscreetModeStore(this).load()
+        val rawTitle = UiText.get(this, "Sentinel · мониторинг активен", "Sentinel · monitoring active")
+        val rawText = detail ?: UiText.get(this, "Микрофон работает в памяти (0 файлов). Нажмите «Стоп» для выключения.", "In-memory mic monitor (0 files). Tap Stop to disable.")
+        val title = discreet.resolveOngoingTitle(rawTitle, isRu)
+        val text = discreet.resolveOngoingText(rawText, isRu)
         builder
             .setSmallIcon(R.drawable.sentinel_shield)
-            .setContentTitle(UiText.get(this, "Sentinel · мониторинг активен", "Sentinel · monitoring active"))
-            .setContentText(detail ?: UiText.get(this, "Микрофон работает в памяти (0 файлов). Нажмите «Стоп» для выключения.", "In-memory mic monitor (0 files). Tap Stop to disable."))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setVisibility(DiscreetModeStore.androidNotificationVisibility(discreet.lockscreenVisibility))
             .setOngoing(true)
             .setContentIntent(openApp)
             .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, UiText.get(this, "Стоп", "Stop"), stopIntent).build())
-        if (config.alertAirplaneShortcut) {
+        if (config.alertAirplaneShortcut && !(discreet.enabled && discreet.hideActionLabels)) {
             builder.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, UiText.get(this, "Авиарежим", "Airplane"), airplaneIntent).build())
         }
-        if (config.alertMusicShortcut) {
+        if (config.alertMusicShortcut && !(discreet.enabled && discreet.hideActionLabels)) {
             builder.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, UiText.get(this, "Музыка", "Music"), musicIntent).build())
         }
         return builder.build()
@@ -640,11 +647,19 @@ class SentinelMonitorService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
+        val isRu = UiText.isRussian(this)
+        val discreet = DiscreetModeStore(this).load()
+        val alertTitle = discreet.resolveAlertTitle(
+            UiText.get(this, "Sentinel · обнаружено событие", "Sentinel · event detected"),
+            isRu
+        )
+        val alertText = discreet.resolveAlertText(message, isRu)
         builder
             .setSmallIcon(R.drawable.sentinel_shield)
-            .setContentTitle(UiText.get(this, "Sentinel · обнаружено событие", "Sentinel · event detected"))
-            .setContentText(message)
-            .setStyle(Notification.BigTextStyle().bigText(message))
+            .setContentTitle(alertTitle)
+            .setContentText(alertText)
+            .setStyle(Notification.BigTextStyle().bigText(alertText))
+            .setVisibility(DiscreetModeStore.androidNotificationVisibility(discreet.lockscreenVisibility))
             .setAutoCancel(true)
             .setContentIntent(openApp)
             .addAction(
@@ -654,7 +669,7 @@ class SentinelMonitorService : Service() {
                     stopIntent
                 ).build()
             )
-        if (config.alertAirplaneShortcut) {
+        if (config.alertAirplaneShortcut && !(discreet.enabled && discreet.hideActionLabels)) {
             val airplaneIntent = PendingIntent.getActivity(
                 this,
                 21,
@@ -669,7 +684,7 @@ class SentinelMonitorService : Service() {
                 ).build()
             )
         }
-        if (config.alertMusicShortcut) {
+        if (config.alertMusicShortcut && !(discreet.enabled && discreet.hideActionLabels)) {
             val musicIntent = PendingIntent.getService(
                 this,
                 23,

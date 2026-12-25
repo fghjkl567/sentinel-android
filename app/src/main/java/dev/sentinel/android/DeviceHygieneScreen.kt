@@ -15,6 +15,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -200,6 +206,105 @@ internal fun DeviceHygieneScreen(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Text(UiText.get(context, "Privacy Dashboard Android (микрофон / камера)", "Android Privacy Dashboard (mic / camera)"))
+                    }
+                }
+            }
+
+            // Alternative detection methods when Android mutes/disables microphone or camera
+            val scope = rememberCoroutineScope()
+            var magReading by remember { mutableStateOf<Float?>(null) }
+            var magBaseline by remember { mutableStateOf<Float?>(null) }
+            var samplingMag by remember { mutableStateOf(false) }
+            val fallbackSnapshot = remember(state.snapshot, activeCameraIds, magReading, magBaseline) {
+                SensorFallbackMonitor.readSnapshot(
+                    context = context,
+                    cameraBusyByOtherApp = activeCameraIds.isNotEmpty(),
+                    magneticFieldMicroTesla = magReading,
+                    magneticBaselineMicroTesla = magBaseline
+                )
+            }
+            val fallbackReport = remember(fallbackSnapshot) {
+                SensorFallbackEvaluator.evaluate(fallbackSnapshot)
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(
+                    1.dp,
+                    if (fallbackReport.emfAnomalyDetected) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                )
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            UiText.get(context, "Методы без микрофона / камеры (Fallback)", "Mic/camera-off fallback methods"),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.weight(1f)
+                        )
+                        HelpIconButton(topicId = "sensor_fallback", compact = true)
+                    }
+                    Text(
+                        if (isRussian) fallbackReport.headlineRu else fallbackReport.headlineEn,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (fallbackReport.fallbackRecommended || fallbackReport.emfAnomalyDetected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                    for (method in fallbackReport.methods) {
+                        Text(
+                            "• ${if (isRussian) method.titleRu else method.titleEn}: ${if (isRussian) method.statusRu else method.statusEn}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (method.alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (fallbackSnapshot.magnetometerAvailable) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (!samplingMag) {
+                                        samplingMag = true
+                                        scope.launch {
+                                            magReading = SensorFallbackMonitor.sampleMagnetometerMicroTesla(context)
+                                            samplingMag = false
+                                        }
+                                    }
+                                },
+                                enabled = !samplingMag,
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                            ) {
+                                Text(
+                                    if (samplingMag) UiText.get(context, "Замер…", "Sampling…")
+                                    else UiText.get(context, "Замер магнитометра", "Sample EMF (µT)")
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (!samplingMag) {
+                                        samplingMag = true
+                                        scope.launch {
+                                            val sample = SensorFallbackMonitor.sampleMagnetometerMicroTesla(context)
+                                            if (sample != null) {
+                                                magBaseline = sample
+                                                magReading = sample
+                                            }
+                                            samplingMag = false
+                                        }
+                                    }
+                                },
+                                enabled = !samplingMag,
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                            ) {
+                                Text(UiText.get(context, "Калибровать фон", "Calibrate baseline"))
+                            }
+                        }
                     }
                 }
             }

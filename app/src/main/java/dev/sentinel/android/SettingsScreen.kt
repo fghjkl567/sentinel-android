@@ -1031,6 +1031,323 @@ internal fun CellVerificationAndBlacklistCard(
 }
 
 @Composable
+internal fun DiscreetModeCard(
+    config: DiscreetModeConfig,
+    onUpdate: (DiscreetModeConfig) -> Unit,
+    onReset: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardHeadingRow(
+                title = UiText.get(context, "Маскировка уведомлений и ярлыка", "Discreet notifications & app alias"),
+                helpTopicId = "discreet_mode",
+                trailing = {
+                    StatusPill(
+                        text = if (config.enabled) UiText.get(context, "Скрытный", "Discreet") else UiText.get(context, "Обычный", "Standard"),
+                        tone = if (config.enabled) StatusTone.OK else StatusTone.NEUTRAL
+                    )
+                }
+            )
+            Text(
+                UiText.get(
+                    context,
+                    "Заменяет слова про УЗ/прослушку/ЧС БС в уведомлениях, шапке и ярлыке на нейтральные. Уведомление фоновой службы Android остаётся видимым по правилам ОС.",
+                    "Replaces surveillance/ultrasonic/blacklist wording in notifications, top header and launcher shortcut with neutral text. Required Android foreground notifications stay visible per OS rules."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            RowSwitch(
+                label = UiText.get(context, "Включить незаметный режим (нейтральная маскировка)", "Enable discreet mode (neutral wording)"),
+                checked = config.enabled,
+                onCheckedChange = { onUpdate(config.copy(enabled = it)) }
+            )
+            if (config.enabled) {
+                SentinelDropdownButton(
+                    label = UiText.get(context, "Пресет текста уведомлений", "Notification wording preset"),
+                    options = DiscreetNotificationPreset.entries.map { it to it.label(isRussian) },
+                    selected = config.notificationPreset,
+                    onSelect = { onUpdate(config.copy(notificationPreset = it)) }
+                )
+                if (config.notificationPreset == DiscreetNotificationPreset.CUSTOM) {
+                    OutlinedTextField(
+                        value = config.customOngoingTitle,
+                        onValueChange = { onUpdate(config.copy(customOngoingTitle = it.take(80))) },
+                        label = { Text(UiText.get(context, "Свой заголовок фонового уведомления", "Custom ongoing title")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = config.customOngoingText,
+                        onValueChange = { onUpdate(config.copy(customOngoingText = it.take(140))) },
+                        label = { Text(UiText.get(context, "Свой текст фонового уведомления", "Custom ongoing body")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = config.customAlertTitle,
+                        onValueChange = { onUpdate(config.copy(customAlertTitle = it.take(80))) },
+                        label = { Text(UiText.get(context, "Свой заголовок тревоги", "Custom alert title")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = config.customAlertText,
+                        onValueChange = { onUpdate(config.copy(customAlertText = it.take(140))) },
+                        label = { Text(UiText.get(context, "Свой текст тревоги", "Custom alert body")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                SentinelDropdownButton(
+                    label = UiText.get(context, "Видимость на экране блокировки", "Lockscreen visibility"),
+                    options = LockscreenNotificationVisibility.entries.map { it to it.label(isRussian) },
+                    selected = config.lockscreenVisibility,
+                    onSelect = { onUpdate(config.copy(lockscreenVisibility = it)) }
+                )
+                RowSwitch(
+                    label = UiText.get(context, "Скрывать кнопки «Авиарежим / Музыка» в шторке", "Hide Airplane / Music buttons in shade"),
+                    checked = config.hideActionLabels,
+                    onCheckedChange = { onUpdate(config.copy(hideActionLabels = it)) }
+                )
+                SentinelDropdownButton(
+                    label = UiText.get(context, "Название ярлыка в меню приложений", "Launcher shortcut name"),
+                    options = DiscreetLauncherAlias.entries.map { it to it.label(isRussian) },
+                    selected = config.launcherAlias,
+                    onSelect = { onUpdate(config.copy(launcherAlias = it)) }
+                )
+                RowSwitch(
+                    label = UiText.get(context, "Скрывать слово Sentinel в заголовке приложения", "Use neutral title inside app header"),
+                    checked = config.disguiseAppHeader,
+                    onCheckedChange = { onUpdate(config.copy(disguiseAppHeader = it)) }
+                )
+                Text(
+                    UiText.get(
+                        context,
+                        "Примечание: смена ярлыка может занять 2–5 сек в лаунчере. В системных «Настройках → Приложения» пакет dev.sentinel.android остаётся видимым.",
+                        "Note: launcher alias refresh can take 2–5 s. Android Settings → Apps still lists package dev.sentinel.android."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            OutlinedButton(
+                onClick = onReset,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(UiText.get(context, "Сбросить маскировку", "Reset discreet mode"))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun OfflineStorageAndPositioningCard(
+    config: OfflineStorageConfig,
+    stats: OfflineCacheStats,
+    statusMessage: String? = null,
+    offlineOnly: Boolean = BuildConfig.OFFLINE_ONLY,
+    onUpdate: (OfflineStorageConfig) -> Unit,
+    onPreloadCurrentArea: () -> Unit = {},
+    onImportMbtiles: () -> Unit = {},
+    onClearMapCache: () -> Unit = {},
+    onReset: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardHeadingRow(
+                title = UiText.get(context, "Офлайн-карты, базы БС и триангуляция", "Offline maps, cell DB & triangulation"),
+                helpTopicId = "offline_storage",
+                trailing = {
+                    StatusPill(
+                        text = stats.formatSize(stats.mapCacheBytes + stats.mbtilesBytes),
+                        tone = StatusTone.OK
+                    )
+                }
+            )
+            Text(
+                UiText.get(
+                    context,
+                    "Тайлов на диске: ${stats.mapTileCount} (${stats.formatSize(stats.mapCacheBytes)}) · MBTiles: ${stats.mbtilesCount} (${stats.formatSize(stats.mbtilesBytes)}) · БС в Room: ${stats.roomTowerCount}",
+                    "Cached tiles: ${stats.mapTileCount} (${stats.formatSize(stats.mapCacheBytes)}) · MBTiles: ${stats.mbtilesCount} (${stats.formatSize(stats.mbtilesBytes)}) · Room towers: ${stats.roomTowerCount}"
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            RowSwitch(
+                label = UiText.get(context, "Хранить тайлы карт офлайн на диске (OSM/Google/Яндекс)", "Persist map tiles offline on disk (OSM/Google/Yandex)"),
+                checked = config.mapDiskCacheEnabled,
+                onCheckedChange = { onUpdate(config.copy(mapDiskCacheEnabled = it)) }
+            )
+            if (config.mapDiskCacheEnabled) {
+                SentinelDropdownButton(
+                    label = UiText.get(context, "Лимит кэша карт на диске", "Offline map cache size limit"),
+                    options = OfflineStorageConfig.MAP_CACHE_MB_OPTIONS.map { mb ->
+                        mb to (mb?.let { "$it MB" } ?: if (isRussian) "Без лимита" else "Unlimited")
+                    },
+                    selected = config.mapCacheMaxMb,
+                    onSelect = { onUpdate(config.copy(mapCacheMaxMb = it)) }
+                )
+                SentinelDropdownButton(
+                    label = UiText.get(context, "Срок хранения тайлов (TTL)", "Offline tile retention (TTL)"),
+                    options = OfflineStorageConfig.MAP_CACHE_TTL_DAY_OPTIONS.map { days ->
+                        days to (days?.let { if (isRussian) "$it дн." else "$it days" } ?: if (isRussian) "Без срока" else "No expiry")
+                    },
+                    selected = config.mapCacheTtlDays,
+                    onSelect = { onUpdate(config.copy(mapCacheTtlDays = it)) }
+                )
+            }
+            RowSwitch(
+                label = UiText.get(context, "Сохранять ответы OpenCellID и провайдеров офлайн в Room", "Persist OpenCellID & provider hits offline in Room"),
+                checked = config.persistOpenCellIdToRoom,
+                onCheckedChange = { onUpdate(config.copy(persistOpenCellIdToRoom = it, persistAllProvidersOffline = it)) }
+            )
+            if (!offlineOnly && config.mapDiskCacheEnabled) {
+                Button(
+                    onClick = onPreloadCurrentArea,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(UiText.get(context, "Сохранить текущий район карты офлайн (z${config.safePreloadMinZoom}–${config.safePreloadMaxZoom})", "Cache current map area offline (z${config.safePreloadMinZoom}–${config.safePreloadMaxZoom})"))
+                }
+            }
+            OutlinedButton(
+                onClick = onImportMbtiles,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(UiText.get(context, "Импорт офлайн-карты .mbtiles (SAF)", "Import offline .mbtiles map (SAF)"))
+            }
+            if (stats.mapTileCount > 0 || stats.mbtilesCount > 0) {
+                OutlinedButton(
+                    onClick = onClearMapCache,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(UiText.get(context, "Очистить дисковый кэш карт", "Clear offline map cache"))
+                }
+            }
+            statusMessage?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+
+            Text(
+                UiText.get(context, "Позиционирование без GPS (резервные методы)", "Positioning fallback when GPS is off/unavailable"),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            val pos = config.positioningFallback
+            RowSwitch(
+                label = UiText.get(context, "1. GPS / GNSS (если включён)", "1. GPS / GNSS (when enabled)"),
+                checked = pos.preferGps,
+                onCheckedChange = { onUpdate(config.copy(positioningFallback = pos.copy(preferGps = it))) }
+            )
+            RowSwitch(
+                label = UiText.get(context, "2. Сетевой провайдер ОС (Wi-Fi / БС)", "2. OS Network provider (Wi-Fi / Cell)"),
+                checked = pos.allowOsNetworkFallback,
+                onCheckedChange = { onUpdate(config.copy(positioningFallback = pos.copy(allowOsNetworkFallback = it))) }
+            )
+            RowSwitch(
+                label = UiText.get(context, "3. Офлайн-триангуляция по БС (Room / OpenCellID / BeaconDB)", "3. Offline cell-tower trilateration (Room / OpenCellID / BeaconDB)"),
+                checked = pos.allowOfflineCellTriangulation,
+                onCheckedChange = { onUpdate(config.copy(positioningFallback = pos.copy(allowOfflineCellTriangulation = it))) }
+            )
+            OutlinedButton(
+                onClick = onReset,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(UiText.get(context, "Сбросить офлайн-кэш и позиционирование", "Reset offline storage & positioning"))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsCategoryDirectory(
+    useCategorizedMode: Boolean,
+    selectedCategory: SettingsCategory?,
+    onToggleCategorizedMode: (Boolean) -> Unit,
+    onSelectCategory: (SettingsCategory?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = MaterialTheme.shapes.medium,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                RowSwitch(
+                    label = UiText.get(
+                        context,
+                        "2-уровневые категории настроек (без длинной ленты)",
+                        "2-level settings categories (compact view)"
+                    ),
+                    checked = useCategorizedMode,
+                    onCheckedChange = onToggleCategorizedMode
+                )
+                if (useCategorizedMode && selectedCategory != null) {
+                    OutlinedButton(
+                        onClick = { onSelectCategory(null) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                    ) {
+                        Text(UiText.get(context, "← Все категории настроек", "← All settings categories"))
+                    }
+                    Text(
+                        text = selectedCategory.title(isRussian),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+        if (useCategorizedMode && selectedCategory == null) {
+            for (cat in SettingsCategory.entries) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable { onSelectCategory(cat) },
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = cat.title(isRussian),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = cat.subtitle(isRussian),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "›",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun CardOrderEditorCard(
     config: CardOrderConfig,
     onToggleInlineButtons: (Boolean) -> Unit,
