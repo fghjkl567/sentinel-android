@@ -41,6 +41,7 @@ Many OEM Android 14+ builds block `adb shell pm clear` and `adb shell pm grant` 
   3. For Release-installed devices, build and update **in-place** using the signed Release APK (see `sentinel-release` skill):
      ```bash
      adb install -r app/build/outputs/apk/release/app-release.apk
+     adb shell dumpsys package dev.sentinel.android | grep -E 'versionCode|versionName'
      ```
   4. Only on a dedicated debug/test device (or after explicit user consent), uninstall and reinstall the debug APK:
      ```bash
@@ -52,7 +53,7 @@ Many OEM Android 14+ builds block `adb shell pm clear` and `adb shell pm grant` 
 
 ## 2. Full Instrumentation Suite (Hardware TEE + Mic)
 
-**Warning:** Running `AndroidKeyStoreIntegrationTest` requires a debug-signed app and **deletes Keystore keys and app preferences**. Never run this on a user's release-installed phone without explicit confirmation and an exported `.skeys` backup.
+**Warning:** Running `AndroidKeyStoreIntegrationTest` requires a debug-signed app and **deletes Keystore keys and app preferences**. Never run this on a user's release-installed phone without explicit confirmation and an exported `.skeys` backup. To run `AndroidKeyStoreIntegrationTest` while the user's phone stays attached, launch headless AVDs on port `5584` and target strictly `adb -s emulator-5584` (see `sentinel-release` skill).
 
 Run all instrumentation + `deviceTest` tests directly on the device:
 

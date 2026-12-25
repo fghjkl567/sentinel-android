@@ -26,60 +26,87 @@ Load the local QA environment (if present) and verify tests, coverage, Lint, and
 [[ -f "$HOME/.local/share/sentinel-qa/env.sh" ]] && source "$HOME/.local/share/sentinel-qa/env.sh"
 ./gradlew --offline fastCheck
 python3 -m unittest discover -s tools
+shellcheck scripts/run-local-ci.sh
 ```
 
 Confirm:
 - JaCoCo line >= 80% and branch >= 80% (tasks not skipped).
-- Android Lint reports 0 errors.
+- Android Lint reports 0 errors and Kotlin compilation reports 0 warnings.
+- Run `fastCheck` and `assembleRelease` as **separate sequential** `./gradlew` commands (never combined in one invocation) to stay within the 3 GB Gradle / 2-worker cap.
+- Before cutting a release, verify `app/src/main/baseline-prof.txt` has no stale class names and update `fastlane/metadata/android/{ru-RU,en-US}/changelogs/<versionCode>.txt`.
+
+### Optional Pre-Release API 23 / 34 / 35 Emulator Matrix (Phone-Safe)
+
+`scripts/run-local-ci.sh` expects no other ADB devices. When the user's phone is still attached via USB, run the Keystore instrumentation matrix strictly against `emulator-5584`:
+
+1. Build once: `./gradlew --offline assembleDebug assembleDebugAndroidTest`
+2. For each API (`23`, `34`, `35`), start `emulator -avd headless_api<API> -port 5584 -no-window -no-audio -no-boot-anim -memory 2048 -cores 2`, and wait for `adb -s emulator-5584 shell getprop sys.boot_completed` == `1`.
+3. Target **only** `-s emulator-5584`:
+   ```bash
+   adb -s emulator-5584 install -r app/build/outputs/apk/debug/app-debug.apk
+   adb -s emulator-5584 install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+   adb -s emulator-5584 shell am instrument -w \
+     -e class dev.sentinel.android.security.AndroidKeyStoreIntegrationTest \
+     dev.sentinel.android.test/androidx.test.runner.AndroidJUnitRunner
+   ```
+4. Expect `OK (4 tests)`, then run `adb -s emulator-5584 emu kill` before starting the next API. Never run this against the physical phone serial.
 
 ## 2. Build Signed Release APK(s)
 
-Source the local signing config (stored outside the repository) and assemble Release:
+Source the local signing config (stored outside the repository). Note that Offline mode is controlled by `-Psentinel.offline=true` and **overwrites** `app/build/outputs/apk/release/app-release.apk`, so always build **Offline first**, stage it, then build **Full**:
 
 ```bash
 source "$HOME/.local/share/sentinel-release/signing.env"
+mkdir -p /tmp/sentinel-release-stage
+
+# 1) Offline flavor (zero INTERNET permission)
+./gradlew --offline -Psentinel.offline=true assembleRelease
+cp app/build/outputs/apk/release/app-release.apk /tmp/sentinel-release-stage/app-offline-release.apk
+
+# 2) Full flavor (must remain named app-release.apk for docs/obtainium.json)
 ./gradlew --offline assembleRelease
+cp app/build/outputs/apk/release/app-release.apk /tmp/sentinel-release-stage/app-release.apk
 ```
 
-Optional zero-`INTERNET` flavor (when producing paired release artifacts):
-
-```bash
-./gradlew --offline assembleOfflineRelease
-```
-
-Verify the resulting artifact:
-- `compileReleaseArtProfile` succeeded (in `app/src/main/baseline-prof.txt`, class rules use `L...;` without `HSP` prefix; method rules use `HSPL...;->**(**)**`).
-- Check APK size and signature integrity:
+Verify both resulting artifacts:
+- `compileReleaseArtProfile` and `lintVitalRelease` succeeded (in `app/src/main/baseline-prof.txt`, class rules use `L...;` without `HSP` prefix; method rules use `HSPL...;->**(**)**`).
+- Offline APK has **zero** `INTERNET` permission:
   ```bash
-  ls -lh app/build/outputs/apk/release/app-release.apk
-  apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+  "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump permissions /tmp/sentinel-release-stage/app-offline-release.apk | grep -i INTERNET
+  ```
+  (Must return empty.)
+- Check APK sizes, signature integrity, and generate `SHA256SUMS.txt`:
+  ```bash
+  ls -lh /tmp/sentinel-release-stage/app-release.apk /tmp/sentinel-release-stage/app-offline-release.apk
+  apksigner verify --print-certs /tmp/sentinel-release-stage/app-release.apk
+  apksigner verify --print-certs /tmp/sentinel-release-stage/app-offline-release.apk
+  (cd /tmp/sentinel-release-stage && sha256sum app-release.apk app-offline-release.apk > SHA256SUMS.txt)
   ```
 
 ## 3. Safe In-Place Deploy to User's Phone (Preserves Keys)
 
-Always install in-place with `-r` so Keystore-encrypted API keys, profiles, and settings survive intact:
+Always install in-place with `-r` (use `-s <phone-serial>` if an emulator is also running) so Keystore-encrypted API keys, profiles, and settings survive intact:
 
 ```bash
-adb install -r app/build/outputs/apk/release/app-release.apk
+adb install -r /tmp/sentinel-release-stage/app-release.apk
 ```
 
 - **Do NOT run `adb uninstall dev.sentinel.android`.**
 - If `INSTALL_FAILED_UPDATE_INCOMPATIBLE` occurs, stop and check which signing key is installed on the phone rather than uninstalling blindly.
-- After install, launch `dev.sentinel.android/.MainActivity` and verify clean startup (`adb logcat -d | grep -E 'FATAL EXCEPTION|ANR in dev\.sentinel\.android' || true`).
+- After install, verify the updated `versionCode`/`versionName` (`adb shell dumpsys package dev.sentinel.android | grep -E 'versionCode|versionName'`), launch `dev.sentinel.android/.MainActivity`, and verify clean startup (`adb logcat -d | grep -E 'FATAL EXCEPTION|ANR in dev\.sentinel\.android' || true`).
 
 ## 4. Local GitHub Release (Bypassing CI/CD Quotas)
 
 Only when explicitly requested by the user:
 
-1. Ensure working tree is clean and `HEAD` is pushed to `origin/main` using the repository's GitHub noreply identity.
-2. Release naming convention:
-   - Git tag: `v<version>` (e.g., `v0.1.0`)
+1. Ensure working tree is clean, tag `v<version>` is created on `HEAD`, and both `main` and `v<version>` are pushed to `origin` using the repository's GitHub noreply identity.
+2. Release naming & formatting convention:
+   - Git tag: `v<version>` (e.g., `v0.2.2`)
    - Release title: `Sentinel <version>` (clean branding — no `Android` and no `v` prefix in the title).
-3. Publish or update via `gh release`:
-   ```bash
-   gh release create "v<version>" app/build/outputs/apk/release/app-release.apk \
-     --title "Sentinel <version>" \
-     --notes-file /tmp/release-notes.md
-   ```
-   (Add `app/build/outputs/apk/offlineRelease/app-offline-release.apk` as a second asset when shipping paired builds.)
-4. Delete any temporary release-notes file in `/tmp` after publishing.
+   - Release body: proper Markdown (real newlines, never literal `\n`), zero PII, listing `app-release.apk`, `app-offline-release.apk`, and `SHA256SUMS.txt`.
+3. Publish via GitHub REST API (when `gh` CLI is unavailable):
+   - Obtain the GitHub token in-memory via `git credential fill` (host `github.com`, protocol `https`) — **never print or log the token**.
+   - Check `GET /repos/<owner>/<repo>/releases/tags/v<version>` first for idempotency; create via `POST /repos/<owner>/<repo>/releases` only if absent.
+   - Upload `app-release.apk` (must keep this exact name for `docs/obtainium.json`), `app-offline-release.apk`, and `SHA256SUMS.txt` via `uploads.github.com`, with 3–4 retry attempts and backoff to handle transient `SSLEOFError` / network drops.
+   - Read back the published release via `GET` to confirm all 3 assets and clean Markdown formatting.
+4. Delete `/tmp/sentinel-release-stage` and any temporary release-notes files after publishing.
