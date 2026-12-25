@@ -102,6 +102,10 @@ internal fun DashboardScreen(
     showInlineReorderButtons: Boolean = false,
     onMoveCardUp: (String) -> Unit = {},
     onMoveCardDown: (String) -> Unit = {},
+    movableTargetsForCard: (String) -> List<ReorderableTab> = { emptyList() },
+    onMoveCardToTab: (String, ReorderableTab) -> Unit = { _, _ -> },
+    extraCardVisible: (String) -> Boolean = { false },
+    extraCardContent: @Composable (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -160,8 +164,8 @@ internal fun DashboardScreen(
                 Text(
                     UiText.get(
                         context,
-                        "v${BuildConfig.VERSION_NAME} · Локальная диагностика · FLAG_SECURE",
-                        "v${BuildConfig.VERSION_NAME} · Local privacy · FLAG_SECURE"
+                        "v${BuildConfig.VERSION_NAME} · Локальная защита приватности",
+                        "v${BuildConfig.VERSION_NAME} · Local privacy shield"
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -432,7 +436,7 @@ internal fun DashboardScreen(
                 "spectrum" -> moduleConfig.acousticEnabled && acousticState != null
                 "map" -> moduleConfig.mapLayerEnabled && mapState != null
                 "tiles" -> tiles.isNotEmpty()
-                else -> false
+                else -> extraCardVisible(id)
             }
         }
         visibleCardIds.forEachIndexed { idx, cardId ->
@@ -442,7 +446,9 @@ internal fun DashboardScreen(
                 canMoveUp = idx > 0,
                 canMoveDown = idx < visibleCardIds.lastIndex,
                 onMoveUp = { onMoveCardUp(cardId) },
-                onMoveDown = { onMoveCardDown(cardId) }
+                onMoveDown = { onMoveCardDown(cardId) },
+                movableTargets = movableTargetsForCard(cardId),
+                onMoveToTab = { dest -> onMoveCardToTab(cardId, dest) }
             ) {
                 when (cardId) {
                     "traffic_light" -> if (trafficLight != null) {
@@ -778,6 +784,7 @@ internal fun DashboardScreen(
                             }
                         }
                     }
+                    else -> extraCardContent(cardId)
                 }
             }
         }

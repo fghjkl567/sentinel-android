@@ -103,5 +103,13 @@ class OfflineTriangulationFallbackDiscreetTest {
         assertNotNull(SettingsCategory.forCardId("cell_blacklist"))
         assertNotNull(SettingsCategory.forCardId("discreet_mode"))
         assertNotNull(SettingsCategory.forCardId("offline_storage"))
+        assertNotNull(SettingsCategory.forCardId("journal_prefs"))
+        assertEquals(defaultCards, SettingsSearchCatalog.entries.map { it.cardId }.toSet())
+
+        assertTrue(SettingsSearchCatalog.search("pin", isRussian = true).any { it.cardId == "privacy" })
+        assertTrue(SettingsSearchCatalog.search("журнал фильтр", isRussian = true).any { it.cardId == "journal_prefs" })
+        assertTrue(SettingsSearchCatalog.search("фокус карта", isRussian = true).any { it.cardId == "offline_storage" })
+        assertTrue(SettingsSearchCatalog.search("фон калибровка", isRussian = true).any { it.cardId == "app_profiles" })
+        assertTrue(SettingsSearchCatalog.search("уведомл фильтр", isRussian = true).any { it.cardId == "monitoring" })
     }
 }

@@ -492,6 +492,7 @@ private fun SentinelApp(
     val offlineStorageStore = remember(context) { OfflineStorageConfigStore(context) }
     val offlineTileStore = remember(context) { OfflineMapTileStore(context) }
     val appProfileStore = remember(context) { AppProfileStore(context) }
+    val journalPrefsStore = remember(context) { JournalPreferencesStore(context) }
     val scope = rememberCoroutineScope()
     var moduleConfig by remember(moduleStore) { mutableStateOf(moduleStore.load()) }
     var storageLimits by remember(storageLimitsStore) { mutableStateOf(storageLimitsStore.load()) }
@@ -638,8 +639,11 @@ private fun SentinelApp(
         cellularHandle.ifInitialized { it.applyStorageLimits(storageLimits) }
     }
     var exportStatus by remember { mutableStateOf<String?>(null) }
-    var journalWindow by remember { mutableStateOf(JournalRetentionWindow.ALL) }
-    var journalCategory by remember { mutableStateOf(JournalCategoryFilter.ALL) }
+    var journalPrefs by remember(journalPrefsStore) { mutableStateOf(journalPrefsStore.load()) }
+    fun updateJournalPrefs(next: JournalPreferencesConfig) {
+        journalPrefs = next
+        journalPrefsStore.save(next)
+    }
     var pendingStartMonitor by remember { mutableStateOf(false) }
     var userPausedAudioInSession by remember { mutableStateOf(false) }
     var lastPersistedSpectrumTs by remember { mutableStateOf(0L) }
@@ -1446,8 +1450,20 @@ private fun SentinelApp(
                 val sectionOffsets = remember { mutableStateMapOf<String, Int>() }
 
                 fun navigateTo(tab: SentinelTab, section: String? = null) {
+                    var resolvedTab = tab
+                    if (section != null && section in CardOrderConfig.CROSS_TAB_MOVABLE_IDS && tab != SentinelTab.SETTINGS) {
+                        val hostTab = CardOrderConfig.CROSS_TAB_POOL.firstOrNull { section in cardOrder.forTab(it) }
+                        if (hostTab != null) {
+                            resolvedTab = when (hostTab) {
+                                ReorderableTab.OVERVIEW -> SentinelTab.OVERVIEW
+                                ReorderableTab.AUDIO -> SentinelTab.AUDIO
+                                ReorderableTab.NETWORK -> SentinelTab.NETWORK
+                                ReorderableTab.SETTINGS -> tab
+                            }
+                        }
+                    }
                     var categoryChanged = false
-                    if (tab == SentinelTab.SETTINGS) {
+                    if (resolvedTab == SentinelTab.SETTINGS) {
                         if (section != null) {
                             val targetCat = SettingsCategory.forCardId(section)
                             if (targetCat != null && targetCat != selectedSettingsCategory) {
@@ -1459,9 +1475,9 @@ private fun SentinelApp(
                             categoryChanged = true
                         }
                     }
-                    if (activeTab != tab || categoryChanged) {
+                    if (activeTab != resolvedTab || categoryChanged) {
                         sectionOffsets.clear()
-                        activeTab = tab
+                        activeTab = resolvedTab
                         pendingSection = section
                         if (section == null) {
                             scope.launch { scrollState.scrollTo(0) }
@@ -2022,6 +2038,11 @@ private fun SentinelApp(
                         cardOrder = next
                         cardOrderStore.save(next)
                     }
+                    val moveCardToTab: (ReorderableTab, ReorderableTab, String) -> Unit = { from, to, id ->
+                        val next = cardOrder.moveToTab(from, to, id)
+                        cardOrder = next
+                        cardOrderStore.save(next)
+                    }
                     val netChips = cardOrder.forTab(ReorderableTab.NETWORK).mapNotNull { id ->
                         when (id) {
                             "map" -> if (moduleConfig.mapLayerEnabled) "map" to UiText.get(context, "Карта", "Map") else null
@@ -2151,7 +2172,15 @@ private fun SentinelApp(
                                 val cap = ap.capabilities.uppercase(Locale.US)
                                 cap.isNotBlank() && !cap.contains("WPA") && !cap.contains("RSN") && !cap.contains("SAE") && !cap.contains("WEP")
                             } == true
-                            val ambientDbfs = acousticState?.dbfs ?: monitorServiceState.lastDbfs
+                            val calmHistorySamples = (acousticState?.spectrumHistory ?: monitorServiceState.spectrumHistory)
+                                .takeLast(12)
+                                .filter { !it.maskingActive && !it.ultrasonicDetected }
+                                .map { it.dbfs }
+                            val instantDbfs = acousticState?.dbfs ?: monitorServiceState.lastDbfs
+                            val ambientDbfs = AmbientNoiseEstimator.estimateFloorDbfs(
+                                recentCalmSamples = calmHistorySamples,
+                                fallbackDbfs = instantDbfs
+                            )
                             val cellChanges = cellularState?.timeline?.size ?: 0
                             val hour24 = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
                             val liveUs = (acousticState?.beaconScan is BeaconScanResult.Detected) ||
@@ -2190,7 +2219,10 @@ private fun SentinelApp(
                             if (forceApply || overrideConfig.applyMode == AutoProfileApplyMode.AUTO_APPLY) {
                                 val updatedAuto = overrideConfig.copy(
                                     lastAutoSwitchEpochMs = nowMs,
-                                    lastDetectedProfileId = rec.baseProfile.id
+                                    lastDetectedProfileId = rec.baseProfile.id,
+                                    lastAmbientDbfs = rec.observedAmbientDbfs ?: overrideConfig.lastAmbientDbfs,
+                                    lastCalibratedThresholdDbfs = rec.calibratedThresholdDbfs,
+                                    lastAmbientCalibrationEpochMs = if (rec.observedAmbientDbfs != null) nowMs else overrideConfig.lastAmbientCalibrationEpochMs
                                 )
                                 autoProfileConfig = updatedAuto
                                 appProfileStore.saveAutoConfig(updatedAuto)
@@ -2215,6 +2247,7 @@ private fun SentinelApp(
                             autoProfileConfig.applyMode,
                             autoProfileConfig.autoAdaptTriggers,
                             autoProfileConfig.defenseLevel,
+                            autoProfileConfig.ambientRecalibrateIntervalMinutes,
                             cellularState?.timeline?.size,
                             cellularState?.findings?.size,
                             wirelessState?.snapshot?.wifiNetworks?.size,
@@ -2222,10 +2255,514 @@ private fun SentinelApp(
                         ) {
                             if (unlocked && deferredModulesReady && autoProfileConfig.enabled) {
                                 runAutoProfileCalibration(forceApply = false)
-                                while (true) {
-                                    kotlinx.coroutines.delay(60_000L)
-                                    runAutoProfileCalibration(forceApply = false)
+                                val periodMs = autoProfileConfig.safeAmbientRecalibrateIntervalMs
+                                if (periodMs > 0L) {
+                                    while (true) {
+                                        kotlinx.coroutines.delay(periodMs)
+                                        runAutoProfileCalibration(forceApply = false)
+                                    }
                                 }
+                            }
+                        }
+
+                        fun isCrossTabCardVisible(id: String): Boolean = when (id) {
+                            "acoustic" -> moduleConfig.acousticEnabled && acousticState != null
+                            "masking" -> moduleConfig.audioMaskingEnabled && maskingState != null
+                            "trigger" -> moduleConfig.acousticTriggerEnabled
+                            "room_check" -> true
+                            "map" -> moduleConfig.mapLayerEnabled && mapState != null
+                            "cellular" -> moduleConfig.cellularEnabled && cellularState != null
+                            "nearby_devices" -> moduleConfig.wirelessAuditEnabled
+                            "network" -> moduleConfig.networkMetadataEnabled && netState != null
+                            "wireless" -> moduleConfig.wirelessAuditEnabled && wirelessState != null
+                            "radio" -> moduleConfig.radioPerimeterEnabled && radioState != null
+                            else -> false
+                        }
+
+                        @Composable
+                        fun RenderCrossTabCard(cardId: String) {
+                            when (cardId) {
+                                            "acoustic" -> if (moduleConfig.acousticEnabled && acousticState != null) {
+                                                val acoustic = acousticHandle.get()
+                                                AcousticScreen(
+                                            state = acousticState,
+                                            detailedView = detailedView,
+                                            mainsHzHint = moduleConfig.resolveRegion(null)?.mainsHz,
+                                            waterfallMaxFrames = storageLimits.waterfallMaxFrames,
+                                            ambientMonitorDbfs = monitorServiceState.lastDbfs,
+                                            onThresholdChanged = acoustic::onThresholdChanged,
+                                            onApplyCalibratedTriggerThreshold = { calibratedDbfs ->
+                                                val nextTrigger = triggerConfig.copy(thresholdDbfs = calibratedDbfs)
+                                                triggerConfig = nextTrigger
+                                                monitorConfigStore.saveTrigger(nextTrigger)
+                                                val nextMonitor = monitorConfig.copy(
+                                                    spectrumPeakTrigger = monitorConfig.spectrumPeakTrigger.copy(
+                                                        thresholdDbfs = calibratedDbfs
+                                                    )
+                                                )
+                                                monitorConfig = nextMonitor
+                                                monitorConfigStore.saveMonitor(nextMonitor)
+                                            },
+                                            onPrimaryAction = triggerAcousticPrimary,
+                                            onCycleCalibrationDuration = acoustic::cycleCalibrationDuration,
+                                            onToggleNoiseCalibration = acoustic::toggleNoiseCalibration,
+                                            onClearNoiseCalibration = acoustic::clearNoiseCalibration,
+                                            onLogBeacon = { detection ->
+                                                acoustic.logDetectedBeacon(
+                                                    detection = detection,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onIgnoreBeacon = acoustic::ignoreDetectedBeacon,
+                                            onClearBeaconRules = acoustic::clearBeaconRules,
+                                            onTogglePeakHold = acoustic::togglePeakHold,
+                                            onResetPeakHold = acoustic::resetPeakHold,
+                                            onCycleFftWindow = acoustic::cycleFftWindow,
+                                            onCycleUltrasonicBand = acoustic::cycleUltrasonicBand,
+                                            onCycleCalibrationTone = acoustic::cycleCalibrationTone,
+                                            onPlayCalibrationTone = {
+                                                val isRussian = UiText.isRussian(context)
+                                                val toneHz = acousticState.selectedTone.frequencyHz
+                                                acoustic.stopIfRunning(isRussian)
+                                                maskingHandle.ifInitialized { it.stopIfRunning(isRussian) }
+                                                scope.launch(Dispatchers.Default) {
+                                                    runCatching {
+                                                        val sr = AndroidAudioTrackSink.SAMPLE_RATE_HZ
+                                                        val toneBuf = ShortArray((sr * 0.8).toInt())
+                                                        CalibrationToneGenerator.fillPcm16(toneBuf, sr, toneHz)
+                                                        val sink = AndroidAudioTrackSink(sr)
+                                                        try {
+                                                            sink.write(toneBuf, toneBuf.size)
+                                                        } finally {
+                                                            sink.stop()
+                                                            sink.release()
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onSaveSpectrogramSnapshot = {
+                                                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                                                spectrogramExporter.launch("sentinel-spectrum-$stamp.md")
+                                            },
+                                            onCopySpectrogramSnapshot = {
+                                                val isRussian = UiText.isRussian(context)
+                                                val md = buildSpectrogramSnapshotMarkdown(isRussian)
+                                                if (md != null) {
+                                                    val ok = SensitiveClipboard.copySensitive(context, "Sentinel Spectrogram Snapshot", md)
+                                                    acoustic.onSnapshotStatus(
+                                                        if (ok) UiText.get(isRussian, "Снимок скопирован с EXTRA_IS_SENSITIVE.", "Snapshot copied with EXTRA_IS_SENSITIVE.")
+                                                        else UiText.get(isRussian, "Не удалось скопировать снимок.", "Could not copy snapshot.")
+                                                    )
+                                                }
+                                            },
+                                            onToggleMicHold = {
+                                                if (!acousticState.isMicHoldActive && !micGranted) {
+                                                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                                                } else {
+                                                    if (!acousticState.isMicHoldActive) {
+                                                        maskingHandle.ifInitialized { it.stopIfRunning(UiText.isRussian(context)) }
+                                                    }
+                                                    acoustic.toggleMicHold(
+                                                        unlocked = unlocked,
+                                                        setupMode = setupMode,
+                                                        isRussian = UiText.isRussian(context),
+                                                        onEvent = EventSink(::recordEvent)
+                                                    )
+                                                }
+                                            },
+                                            onPreviewBeaconPitchDown = { detection ->
+                                                scope.launch(Dispatchers.Default) {
+                                                    runCatching {
+                                                        val sr = AndroidAudioTrackSink.SAMPLE_RATE_HZ
+                                                        val preview = ShortArray(sr / 2)
+                                                        PitchDownPreviewGenerator.fillPreviewPcm16(
+                                                            out = preview,
+                                                            sampleRateHz = sr,
+                                                            ultrasonicFrequencyHz = detection.frequencyHz,
+                                                            modulated = detection.kind == BeaconSignalKind.MODULATED_BEACON
+                                                        )
+                                                        val sink = AndroidAudioTrackSink(sr)
+                                                        try {
+                                                            sink.write(preview, preview.size)
+                                                        } finally {
+                                                            sink.stop()
+                                                            sink.release()
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onResetAcoustic = {
+                                                acoustic.resetSettings(UiText.isRussian(context))
+                                            }
+                                        )
+                                            }
+                                            "masking" -> if (moduleConfig.audioMaskingEnabled && maskingState != null) {
+                                                val masking = maskingHandle.get()
+                                                AudioMaskingScreen(
+                                            state = maskingState,
+                                            onSelectProfile = masking::selectProfile,
+                                            onCyclePreset = masking::cyclePreset,
+                                            onSelectPreset = masking::selectPreset,
+                                            onLevelChanged = masking::onLevelChanged,
+                                            onToggleAdaptiveVolume = masking::setAdaptiveVolumeEnabled,
+                                            onAdaptiveMaxGainChanged = masking::onAdaptiveMaxGainChanged,
+                                            onNoiseMixChanged = masking::onNoiseMixChanged,
+                                            onAddTracks = { maskingTrackPicker.launch(arrayOf("audio/*")) },
+                                            onClearTracks = masking::clearTracks,
+                                            onCyclePlaybackOrder = masking::cyclePlaybackOrder,
+                                            onTogglePlayback = {
+                                                masking.togglePlayback(
+                                                    unlocked = unlocked,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onStopMicrophoneFirst = {
+                                                        acousticHandle.ifInitialized { it.stopIfRunning(UiText.isRussian(context)) }
+                                                    },
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onResetMasking = {
+                                                masking.resetDefaults(UiText.isRussian(context))
+                                            }
+                                        )
+                                            }
+                                            "trigger" -> if (moduleConfig.acousticTriggerEnabled) {
+                                                AcousticTriggerScreen(
+                                            config = triggerConfig,
+                                            monitorConfig = monitorConfig,
+                                            serviceState = monitorServiceState,
+                                            playbackState = playbackState,
+                                            onUpdateConfig = { next ->
+                                                triggerConfig = next
+                                                monitorConfigStore.saveTrigger(next)
+                                            },
+                                            onToggleMonitorBarkInBackground = { enabled ->
+                                                val next = monitorConfig.copy(monitorBarkTrigger = enabled)
+                                                monitorConfig = next
+                                                monitorConfigStore.saveMonitor(next)
+                                            },
+                                            onToggleServiceRunning = toggleBackgroundMonitor,
+                                            onTestResponseTone = {
+                                                if (playbackState.isPlaying) {
+                                                    TriggerActionExecutor.stopActivePlayback()
+                                                } else {
+                                                    val cfg = triggerConfig
+                                                    val durMs = cfg.resolveDurationMs()
+                                                    val lbl = cfg.responseMode.label(UiText.isRussian(context))
+                                                    when (cfg.responseMode) {
+                                                        TriggerResponseMode.NOTIFY_ONLY -> Unit
+                                                        TriggerResponseMode.EXTERNAL_MEDIA_APP -> {
+                                                            scope.launch(Dispatchers.Default) {
+                                                                TriggerActionExecutor.launchMediaTarget(context, cfg.mediaTarget, focusApp = cfg.focusMediaApp)
+                                                            }
+                                                        }
+                                                        TriggerResponseMode.MASKING_PINK_NOISE -> {
+                                                            TriggerActionExecutor.launchManagedPlayback(isInfinite = durMs <= 0, label = lbl) {
+                                                                TriggerActionExecutor.playMaskingBurstBlocking(
+                                                                    MaskingNoiseProfile.PINK,
+                                                                    durMs,
+                                                                    cfg.safeVolumeFraction
+                                                                )
+                                                            }
+                                                        }
+                                                        else -> {
+                                                            TriggerActionExecutor.launchManagedPlayback(isInfinite = durMs <= 0, label = lbl) {
+                                                                TriggerActionExecutor.playToneBlocking(
+                                                                    mode = cfg.responseMode,
+                                                                    highFreqHz = cfg.safeHighFreqHz,
+                                                                    waveform = cfg.hfWaveform,
+                                                                    durationMs = durMs,
+                                                                    volumeFraction = cfg.safeVolumeFraction
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onToggleContinuousPlayback = {
+                                                val cfg = triggerConfig
+                                                val lbl = cfg.responseMode.label(UiText.isRussian(context))
+                                                when (cfg.responseMode) {
+                                                    TriggerResponseMode.MASKING_PINK_NOISE ->
+                                                        TriggerActionExecutor.startOrToggleContinuousNoise(MaskingNoiseProfile.PINK, cfg.safeVolumeFraction, lbl)
+                                                    TriggerResponseMode.AUDIBLE_DETERRENT,
+                                                    TriggerResponseMode.HIGH_FREQ_TONE ->
+                                                        TriggerActionExecutor.startOrToggleContinuousTone(
+                                                            mode = cfg.responseMode,
+                                                            highFreqHz = cfg.safeHighFreqHz,
+                                                            waveform = cfg.hfWaveform,
+                                                            volumeFraction = cfg.safeVolumeFraction,
+                                                            label = lbl
+                                                        )
+                                                    else -> Unit
+                                                }
+                                            },
+                                            onResetTrigger = {
+                                                TriggerActionExecutor.stopActivePlayback()
+                                                triggerConfig = monitorConfigStore.resetTrigger()
+                                            }
+                                        )
+                                            }
+                                            "room_check" -> {
+                                                val hygieneEvalForRoom = hygieneState?.snapshot?.let { DeviceHygieneEvaluator.evaluate(it, isRussianNow) }
+                                                val radioEvalForRoom = radioState?.snapshot?.let { RadioPerimeterEvaluator.evaluate(it, isRussianNow) }
+                                                val roomReport = RoomCheckEvaluator.evaluate(
+                                                    RoomCheckInput(
+                                                        noiseBaselineDbfs = acousticState?.noiseFloor?.baselineDbfs,
+                                                        beaconScan = acousticState?.beaconScan,
+                                                        hygieneWarningCount = hygieneEvalForRoom?.warningCount,
+                                                        activeRecordingCount = hygieneState?.snapshot?.activeRecordingCount,
+                                                        activeRadioCount = radioEvalForRoom?.activeRadioCount,
+                                                        radioReady = radioEvalForRoom?.readyForPrivateMeeting
+                                                    ),
+                                                    isRussian = isRussianNow
+                                                )
+                                                RoomCheckCard(
+                                                    report = roomReport,
+                                                    onJumpToStep = { key ->
+                                                        when (key) {
+                                                            "hygiene" -> navigateTo(SentinelTab.SETTINGS, "hygiene")
+                                                            "radio" -> navigateTo(SentinelTab.NETWORK, "radio")
+                                                            else -> navigateTo(SentinelTab.AUDIO, "acoustic")
+                                                        }
+                                                    },
+                                                    onMagneticAnomalyDetected = { magUt, deltaUt ->
+                                                        recordEvent(
+                                                            "HYGIENE",
+                                                            UiText.get(
+                                                                context,
+                                                                String.format(Locale.US, "µT-радар: сильная магнитная аномалия %.1f µT (Δ%.1f µT)", magUt, deltaUt),
+                                                                String.format(Locale.US, "µT radar: strong magnetic anomaly %.1f µT (Δ%.1f µT)", magUt, deltaUt)
+                                                            )
+                                                        )
+                                                    }
+                                                )
+                                            }
+
+                                            "map" -> if (moduleConfig.mapLayerEnabled && mapState != null) {
+                                                val mapVm = mapHandle.get()
+                                                MapLayerScreen(
+                                            state = mapState,
+                                            detailedView = detailedView,
+                                            onlineTilesEnabled = monitorConfig.effectiveOnlineTiles(BuildConfig.OFFLINE_ONLY),
+                                            initialFocusMode = offlineStorageConfig.mapInitialFocusMode,
+                                            onOpenMapFocusSettings = { navigateTo(SentinelTab.SETTINGS, "offline_storage") },
+                                            onCycleProvider = mapVm::cycleProvider,
+                                            onSelectProvider = mapVm::selectProvider,
+                                            onUserApiKeyChanged = mapVm::onUserProviderApiKeyChanged,
+                                            onCycleMaxAnnotations = mapVm::cycleMaxAnnotations,
+                                            onToggleSafeTowers = mapVm::setShowSafeTowers,
+                                            onToggleDangerousTowers = mapVm::setShowDangerousTowers,
+                                            onToggleUserAnnotations = mapVm::setShowUserAnnotations,
+                                            onLoadRoomTowers = { mapVm.loadCachedTowersFromRoom(unlocked, UiText.isRussian(context)) },
+                                            onRequestSingleFix = triggerMapFix,
+                                            onAddAnnotation = {
+                                                mapVm.addAnnotationAtCurrentFix(
+                                                    label = UiText.get(context, "Метка Sentinel", "Sentinel pin"),
+                                                    isRussian = UiText.isRussian(context)
+                                                )
+                                            },
+                                            onImportGeoJson = {
+                                                mapGeoJsonImporter.launch(arrayOf("application/json", "application/geo+json", "text/*"))
+                                            },
+                                            onExportGeoJson = {
+                                                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                                                mapGeoJsonExporter.launch("sentinel-map-$stamp.geojson")
+                                            },
+                                            onOpenExternalMap = { url ->
+                                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                            },
+                                            onClearPins = {
+                                                mapVm.clearPins(UiText.isRussian(context))
+                                            },
+                                            onResetMap = {
+                                                mapVm.resetDefaults(UiText.isRussian(context))
+                                            }
+                                        )
+                                            }
+                                            "cellular" -> if (moduleConfig.cellularEnabled && cellularState != null) {
+                                                val cellular = cellularHandle.get()
+                                                CellularScreen(
+                                            state = cellularState,
+                                            detailedView = detailedView,
+                                            openCellIdEnabled = moduleConfig.isEffectivelyEnabled(SentinelModule.OPEN_CELL_ID),
+                                            neighborSpoilerThreshold = storageLimits.neighborCellSpoilerThreshold,
+                                            onRequestPermissionOrRefresh = {
+                                                if (!cellGranted) {
+                                                    cellPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+                                                } else {
+                                                    cellular.refreshCells(
+                                                        unlocked = unlocked,
+                                                        isRussian = UiText.isRussian(context),
+                                                        regionPreference = moduleConfig.regionPreference,
+                                                        onEvent = EventSink(::recordEvent)
+                                                    )
+                                                }
+                                            },
+                                            onOpenCellIdKeyChanged = cellular::onOpenCellIdKeyChanged,
+                                            onLookupOpenCellId = {
+                                                cellular.lookupOpenCellId(
+                                                    unlocked = unlocked,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onUnwiredLabsTokenChanged = cellular::onUnwiredLabsTokenChanged,
+                                            onVerifyHybrid = { allowNetwork ->
+                                                cellular.verifyServingTowerHybrid(
+                                                    unlocked = unlocked,
+                                                    isRussian = UiText.isRussian(context),
+                                                    allowNetwork = allowNetwork,
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onVerifyAllCellsNow = {
+                                                cellular.verifyAllObservedCellsNow(
+                                                    unlocked = unlocked,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onAddCellToBlacklist = { key ->
+                                                cellular.addCellToBlacklist(
+                                                    key = key,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onRemoveCellFromBlacklist = { key ->
+                                                cellular.removeCellFromBlacklist(
+                                                    key = key,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onTrustCell = { key ->
+                                                cellular.trustCell(
+                                                    key = key,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onUntrustCell = { key ->
+                                                cellular.untrustCell(
+                                                    key = key,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onClearBlacklist = {
+                                                cellular.clearBlacklist(
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onOpenCellPolicySettings = { navigateTo(SentinelTab.SETTINGS, "cell_blacklist") },
+                                            onImportCellDump = {
+                                                cellDumpImporter.launch(arrayOf("text/*", "application/octet-stream"))
+                                            },
+                                            onClearLocalCellCaches = {
+                                                cellular.clearLocalCellCaches(
+                                                    unlocked = unlocked,
+                                                    isRussian = UiText.isRussian(context),
+                                                    onEvent = EventSink(::recordEvent)
+                                                )
+                                            },
+                                            onOpenNetworkModeSettings = {
+                                                runCatching {
+                                                    context.startActivity(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS))
+                                                }.onFailure {
+                                                    runCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+                                                }
+                                            },
+                                            onOpenApiKeySettings = { navigateTo(SentinelTab.SETTINGS, "api_keys") }
+                                        )
+                                            }
+                                            "nearby_devices" -> NearbyDeviceAuditCard(
+                                                report = nearbyDeviceReport,
+                                                onScanPassive = {
+                                                    val liveUs = acousticState?.beaconScan is BeaconScanResult.Detected ||
+                                                        monitorServiceState.ultrasonicAlerts > 0
+                                                    val has2gRisk = cellularState?.findings?.any {
+                                                        it.code == "RAT_DOWNGRADE_TO_2G" || it.code == "LEGACY_2G" || it.code == "BLACKLISTED_SERVING_CELL"
+                                                    } == true
+                                                    scope.launch {
+                                                        nearbyDeviceReport = withContext(Dispatchers.IO) {
+                                                            NearbyDeviceAuditInspector.inspectPassive(
+                                                                context = context,
+                                                                liveUltrasonicDetected = liveUs,
+                                                                room2gAnomalyActive = has2gRisk
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                            "network" -> if (moduleConfig.networkMetadataEnabled && netState != null) {
+                                                val netVm = networkHandle.get()
+                                                NetworkDiagnosticsScreen(
+                                            state = netState,
+                                            detailedView = detailedView,
+                                            onRefreshLink = netVm::refreshLink,
+                                            onToggleDnsVpn = {
+                                                if (netState.isVpnInspectorActive) {
+                                                    runCatching {
+                                                        context.startService(
+                                                            Intent(context, LocalDnsVpnService::class.java).setAction(LocalDnsVpnService.ACTION_STOP)
+                                                        )
+                                                    }
+                                                } else {
+                                                    val prep = android.net.VpnService.prepare(context)
+                                                    if (prep != null) {
+                                                        vpnConsentLauncher.launch(prep)
+                                                    } else {
+                                                        startLocalDnsVpnService()
+                                                        recordEvent("NETWORK", UiText.get(UiText.isRussian(context), "Пользователь включил локальный DNS-инспектор (VPN)", "User started local DNS inspector (VPN)"))
+                                                    }
+                                                }
+                                            },
+                                            onExportJson = {
+                                                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                                                networkJsonExporter.launch("sentinel-dns-$stamp.json")
+                                            },
+                                            onExportPcap = {
+                                                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                                                networkPcapExporter.launch("sentinel-dns-$stamp.pcap")
+                                            },
+                                            onCycleMaxEntries = netVm::cycleMaxEntries,
+                                            onClearLog = { netVm.clearMetadataLog(UiText.isRussian(context)) }
+                                        )
+                                            }
+                                            "wireless" -> if (moduleConfig.wirelessAuditEnabled && wirelessState != null) {
+                                                val wireless = wirelessHandle.get()
+                                                WirelessAuditScreen(
+                                                    state = wirelessState,
+                                                    detailedView = detailedView,
+                                                    onRefresh = wireless::refresh
+                                                )
+                                            }
+                                            "radio" -> if (moduleConfig.radioPerimeterEnabled && radioState != null) {
+                                                val radio = radioHandle.get()
+                                                RadioPerimeterScreen(
+                                            state = radioState,
+                                            detailedView = detailedView,
+                                            onRefresh = radio::refresh,
+                                            onOpenAirplaneSettings = {
+                                                runCatching { context.startActivity(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) }
+                                            },
+                                            onOpenWifiSettings = {
+                                                runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+                                            },
+                                            onOpenBluetoothSettings = {
+                                                runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                                            },
+                                            onOpenNfcSettings = {
+                                                runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
+                                            },
+                                            onOpenLocationSettings = {
+                                                runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                                            }
+                                        )
+                                            }
                             }
                         }
 
@@ -2520,7 +3057,11 @@ private fun SentinelApp(
                                     onAcousticPrimaryAction = triggerAcousticPrimary,
                                     onOpenAcousticTab = { navigateTo(SentinelTab.AUDIO, "acoustic") },
                                     onOpenSpectrumJournal = {
-                                        journalCategory = JournalCategoryFilter.SPECTRUM
+                                        updateJournalPrefs(
+                                            journalPrefs
+                                                .toggleCategoryHidden(JournalCategoryFilter.SPECTRUM, hide = false)
+                                                .copy(selectedCategory = JournalCategoryFilter.SPECTRUM)
+                                        )
                                         navigateTo(SentinelTab.JOURNAL)
                                     },
                                     onMapRequestFix = triggerMapFix,
@@ -2534,7 +3075,11 @@ private fun SentinelApp(
                                     cardOrder = cardOrder.forTab(ReorderableTab.OVERVIEW),
                                     showInlineReorderButtons = cardOrder.showInlineReorderButtons,
                                     onMoveCardUp = { id -> moveCardUp(ReorderableTab.OVERVIEW, id) },
-                                    onMoveCardDown = { id -> moveCardDown(ReorderableTab.OVERVIEW, id) }
+                                    onMoveCardDown = { id -> moveCardDown(ReorderableTab.OVERVIEW, id) },
+                                    movableTargetsForCard = { id -> cardOrder.movableTargetsFor(ReorderableTab.OVERVIEW, id) },
+                                    onMoveCardToTab = { id, dest -> moveCardToTab(ReorderableTab.OVERVIEW, dest, id) },
+                                    extraCardVisible = ::isCrossTabCardVisible,
+                                    extraCardContent = { id -> RenderCrossTabCard(id) }
                                 )
                             }
 
@@ -2555,15 +3100,7 @@ private fun SentinelApp(
                                         }
                                     }
                                 }
-                                val audioOrder = cardOrder.forTab(ReorderableTab.AUDIO).filter { id ->
-                                    when (id) {
-                                        "acoustic" -> moduleConfig.acousticEnabled && acousticState != null
-                                        "masking" -> moduleConfig.audioMaskingEnabled && maskingState != null
-                                        "trigger" -> moduleConfig.acousticTriggerEnabled
-                                        "room_check" -> true
-                                        else -> false
-                                    }
-                                }
+                                val audioOrder = cardOrder.forTab(ReorderableTab.AUDIO).filter(::isCrossTabCardVisible)
                                 audioOrder.forEachIndexed { idx, cardId ->
                                     ReorderableCardSlot(
                                         showControls = cardOrder.showInlineReorderButtons,
@@ -2572,266 +3109,11 @@ private fun SentinelApp(
                                         canMoveDown = idx < audioOrder.lastIndex,
                                         onMoveUp = { moveCardUp(ReorderableTab.AUDIO, cardId) },
                                         onMoveDown = { moveCardDown(ReorderableTab.AUDIO, cardId) },
+                                        movableTargets = cardOrder.movableTargetsFor(ReorderableTab.AUDIO, cardId),
+                                        onMoveToTab = { dest -> moveCardToTab(ReorderableTab.AUDIO, dest, cardId) },
                                         modifier = Modifier.onGloballyPositioned { sectionOffsets[cardId] = it.positionInParent().y.roundToInt() }
                                     ) {
-                                        when (cardId) {
-                                            "acoustic" -> if (moduleConfig.acousticEnabled && acousticState != null) {
-                                                val acoustic = acousticHandle.get()
-                                                AcousticScreen(
-                                            state = acousticState,
-                                            detailedView = detailedView,
-                                            mainsHzHint = moduleConfig.resolveRegion(null)?.mainsHz,
-                                            waterfallMaxFrames = storageLimits.waterfallMaxFrames,
-                                            ambientMonitorDbfs = monitorServiceState.lastDbfs,
-                                            onThresholdChanged = acoustic::onThresholdChanged,
-                                            onApplyCalibratedTriggerThreshold = { calibratedDbfs ->
-                                                val nextTrigger = triggerConfig.copy(thresholdDbfs = calibratedDbfs)
-                                                triggerConfig = nextTrigger
-                                                monitorConfigStore.saveTrigger(nextTrigger)
-                                                val nextMonitor = monitorConfig.copy(
-                                                    spectrumPeakTrigger = monitorConfig.spectrumPeakTrigger.copy(
-                                                        thresholdDbfs = calibratedDbfs
-                                                    )
-                                                )
-                                                monitorConfig = nextMonitor
-                                                monitorConfigStore.saveMonitor(nextMonitor)
-                                            },
-                                            onPrimaryAction = triggerAcousticPrimary,
-                                            onCycleCalibrationDuration = acoustic::cycleCalibrationDuration,
-                                            onToggleNoiseCalibration = acoustic::toggleNoiseCalibration,
-                                            onClearNoiseCalibration = acoustic::clearNoiseCalibration,
-                                            onLogBeacon = { detection ->
-                                                acoustic.logDetectedBeacon(
-                                                    detection = detection,
-                                                    isRussian = UiText.isRussian(context),
-                                                    onEvent = EventSink(::recordEvent)
-                                                )
-                                            },
-                                            onIgnoreBeacon = acoustic::ignoreDetectedBeacon,
-                                            onClearBeaconRules = acoustic::clearBeaconRules,
-                                            onTogglePeakHold = acoustic::togglePeakHold,
-                                            onResetPeakHold = acoustic::resetPeakHold,
-                                            onCycleFftWindow = acoustic::cycleFftWindow,
-                                            onCycleUltrasonicBand = acoustic::cycleUltrasonicBand,
-                                            onCycleCalibrationTone = acoustic::cycleCalibrationTone,
-                                            onPlayCalibrationTone = {
-                                                val isRussian = UiText.isRussian(context)
-                                                val toneHz = acousticState.selectedTone.frequencyHz
-                                                acoustic.stopIfRunning(isRussian)
-                                                maskingHandle.ifInitialized { it.stopIfRunning(isRussian) }
-                                                scope.launch(Dispatchers.Default) {
-                                                    runCatching {
-                                                        val sr = AndroidAudioTrackSink.SAMPLE_RATE_HZ
-                                                        val toneBuf = ShortArray((sr * 0.8).toInt())
-                                                        CalibrationToneGenerator.fillPcm16(toneBuf, sr, toneHz)
-                                                        val sink = AndroidAudioTrackSink(sr)
-                                                        try {
-                                                            sink.write(toneBuf, toneBuf.size)
-                                                        } finally {
-                                                            sink.stop()
-                                                            sink.release()
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            onSaveSpectrogramSnapshot = {
-                                                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-                                                spectrogramExporter.launch("sentinel-spectrum-$stamp.md")
-                                            },
-                                            onCopySpectrogramSnapshot = {
-                                                val isRussian = UiText.isRussian(context)
-                                                val md = buildSpectrogramSnapshotMarkdown(isRussian)
-                                                if (md != null) {
-                                                    val ok = SensitiveClipboard.copySensitive(context, "Sentinel Spectrogram Snapshot", md)
-                                                    acoustic.onSnapshotStatus(
-                                                        if (ok) UiText.get(isRussian, "Снимок скопирован с EXTRA_IS_SENSITIVE.", "Snapshot copied with EXTRA_IS_SENSITIVE.")
-                                                        else UiText.get(isRussian, "Не удалось скопировать снимок.", "Could not copy snapshot.")
-                                                    )
-                                                }
-                                            },
-                                            onToggleMicHold = {
-                                                if (!acousticState.isMicHoldActive && !micGranted) {
-                                                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                                                } else {
-                                                    if (!acousticState.isMicHoldActive) {
-                                                        maskingHandle.ifInitialized { it.stopIfRunning(UiText.isRussian(context)) }
-                                                    }
-                                                    acoustic.toggleMicHold(
-                                                        unlocked = unlocked,
-                                                        setupMode = setupMode,
-                                                        isRussian = UiText.isRussian(context),
-                                                        onEvent = EventSink(::recordEvent)
-                                                    )
-                                                }
-                                            },
-                                            onPreviewBeaconPitchDown = { detection ->
-                                                scope.launch(Dispatchers.Default) {
-                                                    runCatching {
-                                                        val sr = AndroidAudioTrackSink.SAMPLE_RATE_HZ
-                                                        val preview = ShortArray(sr / 2)
-                                                        PitchDownPreviewGenerator.fillPreviewPcm16(
-                                                            out = preview,
-                                                            sampleRateHz = sr,
-                                                            ultrasonicFrequencyHz = detection.frequencyHz,
-                                                            modulated = detection.kind == BeaconSignalKind.MODULATED_BEACON
-                                                        )
-                                                        val sink = AndroidAudioTrackSink(sr)
-                                                        try {
-                                                            sink.write(preview, preview.size)
-                                                        } finally {
-                                                            sink.stop()
-                                                            sink.release()
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            onResetAcoustic = {
-                                                acoustic.resetSettings(UiText.isRussian(context))
-                                            }
-                                        )
-                                            }
-                                            "masking" -> if (moduleConfig.audioMaskingEnabled && maskingState != null) {
-                                                val masking = maskingHandle.get()
-                                                AudioMaskingScreen(
-                                            state = maskingState,
-                                            onSelectProfile = masking::selectProfile,
-                                            onCyclePreset = masking::cyclePreset,
-                                            onSelectPreset = masking::selectPreset,
-                                            onLevelChanged = masking::onLevelChanged,
-                                            onToggleAdaptiveVolume = masking::setAdaptiveVolumeEnabled,
-                                            onAdaptiveMaxGainChanged = masking::onAdaptiveMaxGainChanged,
-                                            onNoiseMixChanged = masking::onNoiseMixChanged,
-                                            onAddTracks = { maskingTrackPicker.launch(arrayOf("audio/*")) },
-                                            onClearTracks = masking::clearTracks,
-                                            onCyclePlaybackOrder = masking::cyclePlaybackOrder,
-                                            onTogglePlayback = {
-                                                masking.togglePlayback(
-                                                    unlocked = unlocked,
-                                                    isRussian = UiText.isRussian(context),
-                                                    onStopMicrophoneFirst = {
-                                                        acousticHandle.ifInitialized { it.stopIfRunning(UiText.isRussian(context)) }
-                                                    },
-                                                    onEvent = EventSink(::recordEvent)
-                                                )
-                                            },
-                                            onResetMasking = {
-                                                masking.resetDefaults(UiText.isRussian(context))
-                                            }
-                                        )
-                                            }
-                                            "trigger" -> if (moduleConfig.acousticTriggerEnabled) {
-                                                AcousticTriggerScreen(
-                                            config = triggerConfig,
-                                            monitorConfig = monitorConfig,
-                                            serviceState = monitorServiceState,
-                                            playbackState = playbackState,
-                                            onUpdateConfig = { next ->
-                                                triggerConfig = next
-                                                monitorConfigStore.saveTrigger(next)
-                                            },
-                                            onToggleMonitorBarkInBackground = { enabled ->
-                                                val next = monitorConfig.copy(monitorBarkTrigger = enabled)
-                                                monitorConfig = next
-                                                monitorConfigStore.saveMonitor(next)
-                                            },
-                                            onToggleServiceRunning = toggleBackgroundMonitor,
-                                            onTestResponseTone = {
-                                                if (playbackState.isPlaying) {
-                                                    TriggerActionExecutor.stopActivePlayback()
-                                                } else {
-                                                    val cfg = triggerConfig
-                                                    val durMs = cfg.resolveDurationMs()
-                                                    val lbl = cfg.responseMode.label(UiText.isRussian(context))
-                                                    when (cfg.responseMode) {
-                                                        TriggerResponseMode.NOTIFY_ONLY -> Unit
-                                                        TriggerResponseMode.EXTERNAL_MEDIA_APP -> {
-                                                            scope.launch(Dispatchers.Default) {
-                                                                TriggerActionExecutor.launchMediaTarget(context, cfg.mediaTarget, focusApp = cfg.focusMediaApp)
-                                                            }
-                                                        }
-                                                        TriggerResponseMode.MASKING_PINK_NOISE -> {
-                                                            TriggerActionExecutor.launchManagedPlayback(isInfinite = durMs <= 0, label = lbl) {
-                                                                TriggerActionExecutor.playMaskingBurstBlocking(
-                                                                    MaskingNoiseProfile.PINK,
-                                                                    durMs,
-                                                                    cfg.safeVolumeFraction
-                                                                )
-                                                            }
-                                                        }
-                                                        else -> {
-                                                            TriggerActionExecutor.launchManagedPlayback(isInfinite = durMs <= 0, label = lbl) {
-                                                                TriggerActionExecutor.playToneBlocking(
-                                                                    mode = cfg.responseMode,
-                                                                    highFreqHz = cfg.safeHighFreqHz,
-                                                                    waveform = cfg.hfWaveform,
-                                                                    durationMs = durMs,
-                                                                    volumeFraction = cfg.safeVolumeFraction
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            onToggleContinuousPlayback = {
-                                                val cfg = triggerConfig
-                                                val lbl = cfg.responseMode.label(UiText.isRussian(context))
-                                                when (cfg.responseMode) {
-                                                    TriggerResponseMode.MASKING_PINK_NOISE ->
-                                                        TriggerActionExecutor.startOrToggleContinuousNoise(MaskingNoiseProfile.PINK, cfg.safeVolumeFraction, lbl)
-                                                    TriggerResponseMode.AUDIBLE_DETERRENT,
-                                                    TriggerResponseMode.HIGH_FREQ_TONE ->
-                                                        TriggerActionExecutor.startOrToggleContinuousTone(
-                                                            mode = cfg.responseMode,
-                                                            highFreqHz = cfg.safeHighFreqHz,
-                                                            waveform = cfg.hfWaveform,
-                                                            volumeFraction = cfg.safeVolumeFraction,
-                                                            label = lbl
-                                                        )
-                                                    else -> Unit
-                                                }
-                                            },
-                                            onResetTrigger = {
-                                                TriggerActionExecutor.stopActivePlayback()
-                                                triggerConfig = monitorConfigStore.resetTrigger()
-                                            }
-                                        )
-                                            }
-                                            "room_check" -> {
-                                                val hygieneEvalForRoom = hygieneState?.snapshot?.let { DeviceHygieneEvaluator.evaluate(it, isRussianNow) }
-                                                val radioEvalForRoom = radioState?.snapshot?.let { RadioPerimeterEvaluator.evaluate(it, isRussianNow) }
-                                                val roomReport = RoomCheckEvaluator.evaluate(
-                                                    RoomCheckInput(
-                                                        noiseBaselineDbfs = acousticState?.noiseFloor?.baselineDbfs,
-                                                        beaconScan = acousticState?.beaconScan,
-                                                        hygieneWarningCount = hygieneEvalForRoom?.warningCount,
-                                                        activeRecordingCount = hygieneState?.snapshot?.activeRecordingCount,
-                                                        activeRadioCount = radioEvalForRoom?.activeRadioCount,
-                                                        radioReady = radioEvalForRoom?.readyForPrivateMeeting
-                                                    ),
-                                                    isRussian = isRussianNow
-                                                )
-                                                RoomCheckCard(
-                                                    report = roomReport,
-                                                    onJumpToStep = { key ->
-                                                        when (key) {
-                                                            "hygiene" -> navigateTo(SentinelTab.SETTINGS, "hygiene")
-                                                            "radio" -> navigateTo(SentinelTab.NETWORK, "radio")
-                                                            else -> navigateTo(SentinelTab.AUDIO, "acoustic")
-                                                        }
-                                                    },
-                                                    onMagneticAnomalyDetected = { magUt, deltaUt ->
-                                                        recordEvent(
-                                                            "HYGIENE",
-                                                            UiText.get(
-                                                                context,
-                                                                String.format(Locale.US, "µT-радар: сильная магнитная аномалия %.1f µT (Δ%.1f µT)", magUt, deltaUt),
-                                                                String.format(Locale.US, "µT radar: strong magnetic anomaly %.1f µT (Δ%.1f µT)", magUt, deltaUt)
-                                                            )
-                                                        )
-                                                    }
-                                                )
-                                            }
-                                        }
+                                        RenderCrossTabCard(cardId)
                                     }
                                 }
                             }
@@ -2853,17 +3135,7 @@ private fun SentinelApp(
                                         }
                                     }
                                 }
-                                val networkOrder = cardOrder.forTab(ReorderableTab.NETWORK).filter { id ->
-                                    when (id) {
-                                        "map" -> moduleConfig.mapLayerEnabled && mapState != null
-                                        "cellular" -> moduleConfig.cellularEnabled && cellularState != null
-                                        "nearby_devices" -> moduleConfig.wirelessAuditEnabled
-                                        "network" -> moduleConfig.networkMetadataEnabled && netState != null
-                                        "wireless" -> moduleConfig.wirelessAuditEnabled && wirelessState != null
-                                        "radio" -> moduleConfig.radioPerimeterEnabled && radioState != null
-                                        else -> false
-                                    }
-                                }
+                                val networkOrder = cardOrder.forTab(ReorderableTab.NETWORK).filter(::isCrossTabCardVisible)
                                 networkOrder.forEachIndexed { idx, cardId ->
                                     ReorderableCardSlot(
                                         showControls = cardOrder.showInlineReorderButtons,
@@ -2872,232 +3144,11 @@ private fun SentinelApp(
                                         canMoveDown = idx < networkOrder.lastIndex,
                                         onMoveUp = { moveCardUp(ReorderableTab.NETWORK, cardId) },
                                         onMoveDown = { moveCardDown(ReorderableTab.NETWORK, cardId) },
+                                        movableTargets = cardOrder.movableTargetsFor(ReorderableTab.NETWORK, cardId),
+                                        onMoveToTab = { dest -> moveCardToTab(ReorderableTab.NETWORK, dest, cardId) },
                                         modifier = Modifier.onGloballyPositioned { sectionOffsets[cardId] = it.positionInParent().y.roundToInt() }
                                     ) {
-                                        when (cardId) {
-                                            "map" -> if (moduleConfig.mapLayerEnabled && mapState != null) {
-                                                val mapVm = mapHandle.get()
-                                                MapLayerScreen(
-                                            state = mapState,
-                                            detailedView = detailedView,
-                                            onlineTilesEnabled = monitorConfig.effectiveOnlineTiles(BuildConfig.OFFLINE_ONLY),
-                                            onCycleProvider = mapVm::cycleProvider,
-                                            onSelectProvider = mapVm::selectProvider,
-                                            onUserApiKeyChanged = mapVm::onUserProviderApiKeyChanged,
-                                            onCycleMaxAnnotations = mapVm::cycleMaxAnnotations,
-                                            onToggleSafeTowers = mapVm::setShowSafeTowers,
-                                            onToggleDangerousTowers = mapVm::setShowDangerousTowers,
-                                            onToggleUserAnnotations = mapVm::setShowUserAnnotations,
-                                            onLoadRoomTowers = { mapVm.loadCachedTowersFromRoom(unlocked, UiText.isRussian(context)) },
-                                            onRequestSingleFix = triggerMapFix,
-                                            onAddAnnotation = {
-                                                mapVm.addAnnotationAtCurrentFix(
-                                                    label = UiText.get(context, "Метка Sentinel", "Sentinel pin"),
-                                                    isRussian = UiText.isRussian(context)
-                                                )
-                                            },
-                                            onImportGeoJson = {
-                                                mapGeoJsonImporter.launch(arrayOf("application/json", "application/geo+json", "text/*"))
-                                            },
-                                            onExportGeoJson = {
-                                                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-                                                mapGeoJsonExporter.launch("sentinel-map-$stamp.geojson")
-                                            },
-                                            onOpenExternalMap = { url ->
-                                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                                            },
-                                            onClearPins = {
-                                                mapVm.clearPins(UiText.isRussian(context))
-                                            },
-                                            onResetMap = {
-                                                mapVm.resetDefaults(UiText.isRussian(context))
-                                            }
-                                        )
-                                            }
-                                            "cellular" -> if (moduleConfig.cellularEnabled && cellularState != null) {
-                                                val cellular = cellularHandle.get()
-                                                CellularScreen(
-                                            state = cellularState,
-                                            detailedView = detailedView,
-                                            openCellIdEnabled = moduleConfig.isEffectivelyEnabled(SentinelModule.OPEN_CELL_ID),
-                                            neighborSpoilerThreshold = storageLimits.neighborCellSpoilerThreshold,
-                                            onRequestPermissionOrRefresh = {
-                                                if (!cellGranted) {
-                                                    cellPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
-                                                } else {
-                                                    cellular.refreshCells(
-                                                        unlocked = unlocked,
-                                                        isRussian = UiText.isRussian(context),
-                                                        regionPreference = moduleConfig.regionPreference,
-                                                        onEvent = EventSink(::recordEvent)
-                                                    )
-                                                }
-                                            },
-                                            onOpenCellIdKeyChanged = cellular::onOpenCellIdKeyChanged,
-                                            onLookupOpenCellId = {
-                                                cellular.lookupOpenCellId(
-                                                    unlocked = unlocked,
-                                                    isRussian = UiText.isRussian(context),
-                                                    onEvent = EventSink(::recordEvent)
-                                                )
-                                            },
-                                            onUnwiredLabsTokenChanged = cellular::onUnwiredLabsTokenChanged,
-                                            onVerifyHybrid = { allowNetwork ->
-                                                cellular.verifyServingTowerHybrid(
-                                                    unlocked = unlocked,
-                                                    isRussian = UiText.isRussian(context),
-                                                    allowNetwork = allowNetwork,
-                                                    onEvent = EventSink(::recordEvent)
-                                                )
-                                            },
-                                            onVerifyAllCellsNow = {
-                                                cellular.verifyAllObservedCellsNow(
-                                                    unlocked = unlocked,
-                                                    isRussian = UiText.isRussian(context),
-                                                    onEvent = EventSink(::recordEvent)
-                                                )
-                                            },
-                                            onAddCellToBlacklist = { key ->
-                                                cellular.addCellToBlacklist(
-                                                    key = key,
-                                                    isRussian = UiText.isRussian(context),
-                                                    onEvent = EventSink(::recordEvent)
-                                                )
-                                            },
-                                            onRemoveCellFromBlacklist = { key ->
-                                                cellular.removeCellFromBlacklist(
-                                                    key = key,
-                                                    isRussian = UiText.isRussian(context),
-                                                    onEvent = EventSink(::recordEvent)
-                                                )
-                                            },
-                                            onTrustCell = { key ->
-                                                cellular.trustCell(
-                                                    key = key,
-                                                    isRussian = UiText.isRussian(context),
-                                                    onEvent = EventSink(::recordEvent)
-                                                )
-                                            },
-                                            onUntrustCell = { key ->
-                                                cellular.untrustCell(
-                                                    key = key,
-                                                    isRussian = UiText.isRussian(context),
-                                                    onEvent = EventSink(::recordEvent)
-                                                )
-                                            },
-                                            onClearBlacklist = {
-                                                cellular.clearBlacklist(
-                                                    isRussian = UiText.isRussian(context),
-                                                    onEvent = EventSink(::recordEvent)
-                                                )
-                                            },
-                                            onOpenCellPolicySettings = { navigateTo(SentinelTab.SETTINGS, "cell_blacklist") },
-                                            onImportCellDump = {
-                                                cellDumpImporter.launch(arrayOf("text/*", "application/octet-stream"))
-                                            },
-                                            onClearLocalCellCaches = {
-                                                cellular.clearLocalCellCaches(
-                                                    unlocked = unlocked,
-                                                    isRussian = UiText.isRussian(context),
-                                                    onEvent = EventSink(::recordEvent)
-                                                )
-                                            },
-                                            onOpenNetworkModeSettings = {
-                                                runCatching {
-                                                    context.startActivity(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS))
-                                                }.onFailure {
-                                                    runCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
-                                                }
-                                            },
-                                            onOpenApiKeySettings = { navigateTo(SentinelTab.SETTINGS, "api_keys") }
-                                        )
-                                            }
-                                            "nearby_devices" -> NearbyDeviceAuditCard(
-                                                report = nearbyDeviceReport,
-                                                onScanPassive = {
-                                                    val liveUs = acousticState?.beaconScan is BeaconScanResult.Detected ||
-                                                        monitorServiceState.ultrasonicAlerts > 0
-                                                    val has2gRisk = cellularState?.findings?.any {
-                                                        it.code == "RAT_DOWNGRADE_TO_2G" || it.code == "LEGACY_2G" || it.code == "BLACKLISTED_SERVING_CELL"
-                                                    } == true
-                                                    scope.launch {
-                                                        nearbyDeviceReport = withContext(Dispatchers.IO) {
-                                                            NearbyDeviceAuditInspector.inspectPassive(
-                                                                context = context,
-                                                                liveUltrasonicDetected = liveUs,
-                                                                room2gAnomalyActive = has2gRisk
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            )
-                                            "network" -> if (moduleConfig.networkMetadataEnabled && netState != null) {
-                                                val netVm = networkHandle.get()
-                                                NetworkDiagnosticsScreen(
-                                            state = netState,
-                                            detailedView = detailedView,
-                                            onRefreshLink = netVm::refreshLink,
-                                            onToggleDnsVpn = {
-                                                if (netState.isVpnInspectorActive) {
-                                                    runCatching {
-                                                        context.startService(
-                                                            Intent(context, LocalDnsVpnService::class.java).setAction(LocalDnsVpnService.ACTION_STOP)
-                                                        )
-                                                    }
-                                                } else {
-                                                    val prep = android.net.VpnService.prepare(context)
-                                                    if (prep != null) {
-                                                        vpnConsentLauncher.launch(prep)
-                                                    } else {
-                                                        startLocalDnsVpnService()
-                                                        recordEvent("NETWORK", UiText.get(UiText.isRussian(context), "Пользователь включил локальный DNS-инспектор (VPN)", "User started local DNS inspector (VPN)"))
-                                                    }
-                                                }
-                                            },
-                                            onExportJson = {
-                                                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-                                                networkJsonExporter.launch("sentinel-dns-$stamp.json")
-                                            },
-                                            onExportPcap = {
-                                                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-                                                networkPcapExporter.launch("sentinel-dns-$stamp.pcap")
-                                            },
-                                            onCycleMaxEntries = netVm::cycleMaxEntries,
-                                            onClearLog = { netVm.clearMetadataLog(UiText.isRussian(context)) }
-                                        )
-                                            }
-                                            "wireless" -> if (moduleConfig.wirelessAuditEnabled && wirelessState != null) {
-                                                val wireless = wirelessHandle.get()
-                                                WirelessAuditScreen(
-                                                    state = wirelessState,
-                                                    detailedView = detailedView,
-                                                    onRefresh = wireless::refresh
-                                                )
-                                            }
-                                            "radio" -> if (moduleConfig.radioPerimeterEnabled && radioState != null) {
-                                                val radio = radioHandle.get()
-                                                RadioPerimeterScreen(
-                                            state = radioState,
-                                            detailedView = detailedView,
-                                            onRefresh = radio::refresh,
-                                            onOpenAirplaneSettings = {
-                                                runCatching { context.startActivity(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) }
-                                            },
-                                            onOpenWifiSettings = {
-                                                runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
-                                            },
-                                            onOpenBluetoothSettings = {
-                                                runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-                                            },
-                                            onOpenNfcSettings = {
-                                                runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
-                                            },
-                                            onOpenLocationSettings = {
-                                                runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
-                                            }
-                                        )
-                                            }
-                                        }
+                                        RenderCrossTabCard(cardId)
                                     }
                                 }
                             }
@@ -3107,11 +3158,10 @@ private fun SentinelApp(
                                     events = privacyState.journalEvents,
                                     journalStatus = privacyState.journalStatus,
                                     pinBoundJournal = pinBoundJournal,
-                                    categoryFilter = journalCategory,
-                                    retentionWindow = journalWindow,
+                                    journalPrefs = journalPrefs,
                                     exportStatus = exportStatus,
-                                    onSelectCategory = { journalCategory = it },
-                                    onSelectRetentionWindow = { journalWindow = it },
+                                    onSelectCategory = { cat -> updateJournalPrefs(journalPrefs.copy(selectedCategory = cat)) },
+                                    onOpenJournalSettings = { navigateTo(SentinelTab.SETTINGS, "journal_prefs") },
                                     onExportReport = {
                                         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
                                         reportExporter.launch("sentinel-report-$stamp.md")
@@ -3179,8 +3229,7 @@ private fun SentinelApp(
                                         }
                                     },
                                     onResetJournalFilters = {
-                                        journalCategory = JournalCategoryFilter.ALL
-                                        journalWindow = JournalRetentionWindow.ALL
+                                        journalPrefs = journalPrefsStore.resetDefaults()
                                     }
                                 )
                             }
@@ -3191,15 +3240,6 @@ private fun SentinelApp(
                                         offlineTileStore.computeStats(cellularState?.cachedTowerCount ?: 0)
                                     }
                                 }
-                                SettingsCategoryDirectory(
-                                    useCategorizedMode = useCategorizedSettings,
-                                    selectedCategory = selectedSettingsCategory,
-                                    onToggleCategorizedMode = { catMode ->
-                                        useCategorizedSettings = catMode
-                                        if (!catMode) selectedSettingsCategory = null
-                                    },
-                                    onSelectCategory = { selectedSettingsCategory = it }
-                                )
                                 val allVisibleSettings = cardOrder.forTab(ReorderableTab.SETTINGS).filter { id ->
                                     when (id) {
                                         "api_keys" -> !BuildConfig.OFFLINE_ONLY
@@ -3210,6 +3250,17 @@ private fun SentinelApp(
                                         else -> true
                                     }
                                 }
+                                SettingsCategoryDirectory(
+                                    useCategorizedMode = useCategorizedSettings,
+                                    selectedCategory = selectedSettingsCategory,
+                                    availableCardIds = allVisibleSettings.toSet(),
+                                    onToggleCategorizedMode = { catMode ->
+                                        useCategorizedSettings = catMode
+                                        if (!catMode) selectedSettingsCategory = null
+                                    },
+                                    onSelectCategory = { selectedSettingsCategory = it },
+                                    onJumpToCard = { cardId -> navigateTo(SentinelTab.SETTINGS, cardId) }
+                                )
                                 val settingsOrder = if (useCategorizedSettings) {
                                     val cat = selectedSettingsCategory
                                     if (cat == null) emptyList() else allVisibleSettings.filter { it in cat.cardIds }
@@ -3683,6 +3734,7 @@ private fun SentinelApp(
                                                 },
                                                 onMoveUp = moveCardUp,
                                                 onMoveDown = moveCardDown,
+                                                onMoveToTab = moveCardToTab,
                                                 onResetTab = { tab ->
                                                     val next = cardOrder.resetTab(tab)
                                                     cardOrder = next
@@ -3746,6 +3798,26 @@ private fun SentinelApp(
                                             }
                                         )
                                             }
+                                            "journal_prefs" -> JournalSettingsCard(
+                                                prefs = journalPrefs,
+                                                totalEventsCount = privacyState.journalEvents.size,
+                                                onUpdatePrefs = ::updateJournalPrefs,
+                                                onResetFilters = {
+                                                    journalPrefs = journalPrefsStore.resetDefaults()
+                                                },
+                                                onClearJournalEntries = {
+                                                    if (unlocked) {
+                                                        val ticket = lockSession.ticket()
+                                                        val eventLogger = lockSession.logger(baseLogger)
+                                                        privacy.clearJournal(
+                                                            unlocked = unlocked,
+                                                            isRussian = UiText.isRussian(context),
+                                                            isSessionValid = { unlocked && lockSession.accepts(ticket) },
+                                                            clearEntries = { withContext(Dispatchers.IO) { eventLogger.clearEntries() } }
+                                                        )
+                                                    }
+                                                }
+                                            )
                                             "privacy" -> PrivacyScreen(
                                         state = privacyState,
                                         detailedView = detailedView,
@@ -3943,9 +4015,9 @@ private fun SentinelApp(
                                         onResetStorageLimits = {
                                             storageLimits = storageLimitsStore.resetDefaults()
                                         },
-                                        journalWindow = journalWindow,
+                                        journalWindow = journalPrefs.retentionWindow,
                                         onCycleJournalWindow = {
-                                            journalWindow = journalWindow.next()
+                                            updateJournalPrefs(journalPrefs.copy(retentionWindow = journalPrefs.retentionWindow.next()))
                                         }
                                     )
                                             "reset_all" -> GlobalResetCard(
@@ -3970,8 +4042,7 @@ private fun SentinelApp(
                                                     activeProfileId = null
                                                     autoProfileConfig = AutoProfileConfig.Defaults
                                                     selectedSettingsCategory = null
-                                                    journalCategory = JournalCategoryFilter.ALL
-                                                    journalWindow = JournalRetentionWindow.ALL
+                                                    journalPrefs = journalPrefsStore.resetDefaults()
                                                     selectedNetKey = null
                                                     acousticHandle.ifInitialized { it.resetSettings(isRu) }
                                                     maskingHandle.ifInitialized { it.resetDefaults(isRu) }

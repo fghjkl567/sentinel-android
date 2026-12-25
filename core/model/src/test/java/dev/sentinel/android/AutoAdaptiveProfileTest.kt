@@ -160,4 +160,34 @@ class AutoAdaptiveProfileTest {
         assertEquals(AutoTriggerDefenseLevel.MAX_SHIELD, AutoTriggerDefenseLevel.BALANCED_MASKING.next())
         assertEquals(AutoTriggerDefenseLevel.SILENT_NOTIFY, AutoTriggerDefenseLevel.MAX_SHIELD.next())
     }
+
+    @Test
+    fun ambientNoiseEstimatorRejectsSpikesAndRecalibratesOnDrift() {
+        val floor = AmbientNoiseEstimator.estimateFloorDbfs(
+            recentCalmSamples = listOf(-62.0, -60.0, -61.0, -18.0, -59.0, -63.0),
+            fallbackDbfs = -20.0
+        )
+        assertEquals(-61.0, requireNotNull(floor), 0.5)
+
+        val now = 10_000_000L
+        val cfg = AutoProfileConfig(
+            enabled = true,
+            autoCalibrateNoiseThreshold = true,
+            ambientRecalibrateIntervalMinutes = 5,
+            switchCooldownMinutes = 30,
+            lastAutoSwitchEpochMs = now - 6 * 60_000L,
+            lastDetectedProfileId = AppEnvironmentProfileCatalog.INDOOR.id,
+            lastAmbientDbfs = -62.0,
+            lastAmbientCalibrationEpochMs = now - 6 * 60_000L
+        )
+        // Ambient shifted by +8 dB and 5-min recalibration window elapsed -> bypasses 30-min profile cooldown
+        val rec = AutoAdaptiveProfileEngine.evaluate(
+            context = EnvironmentContextSnapshot(onWifi = true, ambientDbfs = -54.0, hourOfDay24 = 14),
+            config = cfg,
+            nowEpochMs = now
+        )
+        assertFalse(rec.cooldownActive)
+        assertEquals(-42.0, rec.calibratedThresholdDbfs, 0.5)
+        assertEquals(-54.0, requireNotNull(rec.observedAmbientDbfs), 0.1)
+    }
 }

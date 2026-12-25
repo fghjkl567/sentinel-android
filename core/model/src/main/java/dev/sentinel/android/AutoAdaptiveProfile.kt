@@ -58,6 +58,8 @@ data class AutoProfileConfig(
     val enabled: Boolean = false,
     val applyMode: AutoProfileApplyMode = AutoProfileApplyMode.AUTO_APPLY,
     val autoCalibrateNoiseThreshold: Boolean = true,
+    /** 0 = manual only; 1..60 minutes = periodic ambient environment floor recalibration. */
+    val ambientRecalibrateIntervalMinutes: Int = DEFAULT_AMBIENT_RECALIBRATE_MINUTES,
     val autoAdaptTriggers: Boolean = true,
     val defenseLevel: AutoTriggerDefenseLevel = AutoTriggerDefenseLevel.BALANCED_MASKING,
     val adaptCellularAndTravelRules: Boolean = true,
@@ -65,16 +67,45 @@ data class AutoProfileConfig(
     val respectNightQuietHours: Boolean = true,
     val switchCooldownMinutes: Int = DEFAULT_COOLDOWN_MINUTES,
     val lastAutoSwitchEpochMs: Long = 0L,
-    val lastDetectedProfileId: String? = null
+    val lastDetectedProfileId: String? = null,
+    val lastAmbientDbfs: Double? = null,
+    val lastCalibratedThresholdDbfs: Double? = null,
+    val lastAmbientCalibrationEpochMs: Long = 0L
 ) {
     val safeCooldownMinutes: Int get() = switchCooldownMinutes.coerceIn(MIN_COOLDOWN_MINUTES, MAX_COOLDOWN_MINUTES)
     val safeCooldownMs: Long get() = safeCooldownMinutes * 60_000L
+    val safeAmbientRecalibrateMinutes: Int
+        get() = if (ambientRecalibrateIntervalMinutes <= 0) 0 else ambientRecalibrateIntervalMinutes.coerceIn(MIN_AMBIENT_RECALIBRATE_MINUTES, MAX_AMBIENT_RECALIBRATE_MINUTES)
+    val safeAmbientRecalibrateIntervalMs: Long get() = safeAmbientRecalibrateMinutes * 60_000L
 
     companion object {
         const val MIN_COOLDOWN_MINUTES = 2
         const val MAX_COOLDOWN_MINUTES = 60
         const val DEFAULT_COOLDOWN_MINUTES = 10
+        const val MIN_AMBIENT_RECALIBRATE_MINUTES = 1
+        const val MAX_AMBIENT_RECALIBRATE_MINUTES = 60
+        const val DEFAULT_AMBIENT_RECALIBRATE_MINUTES = 5
+        const val AMBIENT_DRIFT_RECALIBRATE_DB = 4.0
         val Defaults = AutoProfileConfig()
+    }
+}
+
+/**
+ * Robust pure-Kotlin estimator of the ambient room noise floor from recent calm
+ * spectrum history frames (40th percentile rejects transient door slams / coughs).
+ */
+object AmbientNoiseEstimator {
+    fun estimateFloorDbfs(recentCalmSamples: List<Double>, fallbackDbfs: Double?): Double? {
+        val valid = recentCalmSamples
+            .asSequence()
+            .filter { it.isFinite() && it in -100.0..0.0 }
+            .toList()
+            .sorted()
+        if (valid.isEmpty()) {
+            return fallbackDbfs?.takeIf { it.isFinite() && it in -100.0..0.0 }
+        }
+        val idx = ((valid.size - 1) * 0.40).roundToInt().coerceIn(0, valid.lastIndex)
+        return valid[idx]
     }
 }
 
@@ -177,6 +208,7 @@ data class AutoProfileRecommendation(
     val baseProfile: AppEnvironmentProfile,
     val calibratedProfile: AppEnvironmentProfile,
     val calibratedThresholdDbfs: Double,
+    val observedAmbientDbfs: Double?,
     val triggerPlan: AutoTriggerPlan,
     val reasonRu: String,
     val reasonEn: String,
@@ -294,16 +326,29 @@ object AutoAdaptiveProfileEngine {
             reasonsEn += triggerPlan.summaryEn
         }
 
+        val ambientDriftExceeded = config.autoCalibrateNoiseThreshold &&
+            ambient != null &&
+            config.lastAmbientDbfs != null &&
+            kotlin.math.abs(ambient - config.lastAmbientDbfs) >= AutoProfileConfig.AMBIENT_DRIFT_RECALIBRATE_DB
+        val periodicAmbientDue = config.autoCalibrateNoiseThreshold &&
+            ambient != null &&
+            nowEpochMs > 0L &&
+            config.safeAmbientRecalibrateIntervalMs > 0L &&
+            config.lastAmbientCalibrationEpochMs > 0L &&
+            (nowEpochMs - config.lastAmbientCalibrationEpochMs) >= config.safeAmbientRecalibrateIntervalMs
+
         val inCooldown = nowEpochMs > 0L &&
             config.lastAutoSwitchEpochMs > 0L &&
             config.lastDetectedProfileId == chosen.id &&
             !highThreat &&
+            !(ambientDriftExceeded && periodicAmbientDue) &&
             (nowEpochMs - config.lastAutoSwitchEpochMs) < config.safeCooldownMs
 
         return AutoProfileRecommendation(
             baseProfile = chosen,
             calibratedProfile = effectiveProfile,
             calibratedThresholdDbfs = calibratedThreshold,
+            observedAmbientDbfs = ambient,
             triggerPlan = triggerPlan,
             reasonRu = "${chosen.nameRu}: ${reasonsRu.joinToString(" · ")}",
             reasonEn = "${chosen.nameEn}: ${reasonsEn.joinToString(" · ")}",

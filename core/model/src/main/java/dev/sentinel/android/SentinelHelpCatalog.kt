@@ -40,6 +40,7 @@ object SentinelHelpCatalog {
         "profile",
         "privacy",
         "journal",
+        "journal_prefs",
         "appearance",
         "app_profiles",
         "monitoring",
@@ -624,6 +625,31 @@ object SentinelHelpCatalog {
                 isRussian,
                 "Кнопка «Очистить» удаляет только записи журнала, не трогая ключи шифрования и PIN. Экспорт и копирование обезличены и помечаются EXTRA_IS_SENSITIVE.",
                 "Clear removes entries only without touching encryption keys or PIN. Exports and clipboard copies are redacted and flagged EXTRA_IS_SENSITIVE."
+            )
+        )
+
+        "journal_prefs" -> HelpTopic(
+            id = topicId,
+            title = t(isRussian, "Настройки журнала и фильтров", "Journal & filter settings"),
+            whatItIs = t(
+                isRussian,
+                "Постоянные настройки ленты «Журнал»: выбранный фильтр по типу, период просмотра, лимит отображаемых записей, показ быстрых чипов и переключатели скрытия шумных типов событий.",
+                "Persistent preferences for the Journal feed: active type filter, time window, visible entry limit, quick filter chips toggle, and per-type visibility switches."
+            ),
+            whyNeeded = t(
+                isRussian,
+                "Чтобы выбранные фильтры не сбрасывались после перезапуска, а сам экран «Журнал» оставался чистым и показывал только важные для вас категории событий.",
+                "Keeps your chosen filters across app restarts while keeping the Journal tab focused on the event categories you care about."
+            ),
+            howToUse = t(
+                isRussian,
+                "Отключите лишние типы (например, частые снимки «Спектр» или «Отчёты»), задайте удобный период и лимит ленты. Все изменения сохраняются автоматически.",
+                "Turn off noisy types (such as frequent Spectrum snapshots or Exports), pick your preferred window and feed limit. Changes save automatically."
+            ),
+            importantNote = t(
+                isRussian,
+                "Скрытые типы не удаляются из зашифрованного хранилища AES-256-GCM — их можно снова включить в любой момент.",
+                "Hidden types are never deleted from the AES-256-GCM encrypted vault — you can re-enable them at any time."
             )
         )
 

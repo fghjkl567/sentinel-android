@@ -6,11 +6,11 @@ internal class CardOrderStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(): CardOrderConfig {
-        val orders = ReorderableTab.entries.associateWith { tab ->
+        val rawOrders = ReorderableTab.entries.associateWith { tab ->
             val raw = prefs.getString(keyFor(tab), null)
-            val parsed = raw?.split(',')?.filter { it.isNotBlank() }.orEmpty()
-            CardOrderConfig.normalize(tab, parsed)
+            raw?.split(',')?.filter { it.isNotBlank() }
         }
+        val orders = CardOrderConfig.normalizeAll(rawOrders)
         val showInline = prefs.getBoolean(KEY_SHOW_INLINE, false)
         return CardOrderConfig(
             orders = orders,

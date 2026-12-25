@@ -17,6 +17,10 @@ internal class AppProfileStore(context: Context) {
             it.name == prefs.getString(KEY_AUTO_MODE, AutoProfileApplyMode.AUTO_APPLY.name)
         } ?: AutoProfileApplyMode.AUTO_APPLY,
         autoCalibrateNoiseThreshold = prefs.getBoolean(KEY_AUTO_CALIB_NOISE, true),
+        ambientRecalibrateIntervalMinutes = prefs.getInt(
+            KEY_AUTO_AMBIENT_INTERVAL_MIN,
+            AutoProfileConfig.DEFAULT_AMBIENT_RECALIBRATE_MINUTES
+        ).coerceIn(0, AutoProfileConfig.MAX_AMBIENT_RECALIBRATE_MINUTES),
         autoAdaptTriggers = prefs.getBoolean(KEY_AUTO_ADAPT_TRIGGERS, true),
         defenseLevel = AutoTriggerDefenseLevel.entries.firstOrNull {
             it.name == prefs.getString(KEY_AUTO_DEFENSE_LEVEL, AutoTriggerDefenseLevel.BALANCED_MASKING.name)
@@ -27,7 +31,14 @@ internal class AppProfileStore(context: Context) {
         switchCooldownMinutes = prefs.getInt(KEY_AUTO_COOLDOWN_MIN, AutoProfileConfig.DEFAULT_COOLDOWN_MINUTES)
             .coerceIn(AutoProfileConfig.MIN_COOLDOWN_MINUTES, AutoProfileConfig.MAX_COOLDOWN_MINUTES),
         lastAutoSwitchEpochMs = prefs.getLong(KEY_AUTO_LAST_TS, 0L),
-        lastDetectedProfileId = prefs.getString(KEY_AUTO_LAST_ID, null)?.takeIf { it.isNotBlank() }
+        lastDetectedProfileId = prefs.getString(KEY_AUTO_LAST_ID, null)?.takeIf { it.isNotBlank() },
+        lastAmbientDbfs = if (prefs.contains(KEY_AUTO_LAST_AMBIENT)) {
+            prefs.getFloat(KEY_AUTO_LAST_AMBIENT, -50f).toDouble()
+        } else null,
+        lastCalibratedThresholdDbfs = if (prefs.contains(KEY_AUTO_LAST_THRESHOLD)) {
+            prefs.getFloat(KEY_AUTO_LAST_THRESHOLD, -25f).toDouble()
+        } else null,
+        lastAmbientCalibrationEpochMs = prefs.getLong(KEY_AUTO_LAST_AMBIENT_TS, 0L)
     )
 
     fun saveAutoConfig(config: AutoProfileConfig) {
@@ -35,6 +46,7 @@ internal class AppProfileStore(context: Context) {
             .putBoolean(KEY_AUTO_ENABLED, config.enabled)
             .putString(KEY_AUTO_MODE, config.applyMode.name)
             .putBoolean(KEY_AUTO_CALIB_NOISE, config.autoCalibrateNoiseThreshold)
+            .putInt(KEY_AUTO_AMBIENT_INTERVAL_MIN, config.safeAmbientRecalibrateMinutes)
             .putBoolean(KEY_AUTO_ADAPT_TRIGGERS, config.autoAdaptTriggers)
             .putString(KEY_AUTO_DEFENSE_LEVEL, config.defenseLevel.name)
             .putBoolean(KEY_AUTO_ADAPT_CELL, config.adaptCellularAndTravelRules)
@@ -43,6 +55,15 @@ internal class AppProfileStore(context: Context) {
             .putInt(KEY_AUTO_COOLDOWN_MIN, config.safeCooldownMinutes)
             .putLong(KEY_AUTO_LAST_TS, config.lastAutoSwitchEpochMs)
             .putString(KEY_AUTO_LAST_ID, config.lastDetectedProfileId.orEmpty())
+            .putLong(KEY_AUTO_LAST_AMBIENT_TS, config.lastAmbientCalibrationEpochMs)
+            .apply {
+                val ambient = config.lastAmbientDbfs
+                if (ambient != null) putFloat(KEY_AUTO_LAST_AMBIENT, ambient.toFloat())
+                else remove(KEY_AUTO_LAST_AMBIENT)
+                val threshold = config.lastCalibratedThresholdDbfs
+                if (threshold != null) putFloat(KEY_AUTO_LAST_THRESHOLD, threshold.toFloat())
+                else remove(KEY_AUTO_LAST_THRESHOLD)
+            }
             .apply()
     }
 
@@ -75,6 +96,7 @@ internal class AppProfileStore(context: Context) {
             .remove(KEY_AUTO_ENABLED)
             .remove(KEY_AUTO_MODE)
             .remove(KEY_AUTO_CALIB_NOISE)
+            .remove(KEY_AUTO_AMBIENT_INTERVAL_MIN)
             .remove(KEY_AUTO_ADAPT_TRIGGERS)
             .remove(KEY_AUTO_DEFENSE_LEVEL)
             .remove(KEY_AUTO_ADAPT_CELL)
@@ -83,6 +105,9 @@ internal class AppProfileStore(context: Context) {
             .remove(KEY_AUTO_COOLDOWN_MIN)
             .remove(KEY_AUTO_LAST_TS)
             .remove(KEY_AUTO_LAST_ID)
+            .remove(KEY_AUTO_LAST_AMBIENT)
+            .remove(KEY_AUTO_LAST_THRESHOLD)
+            .remove(KEY_AUTO_LAST_AMBIENT_TS)
             .apply()
     }
 
@@ -93,6 +118,7 @@ internal class AppProfileStore(context: Context) {
         private const val KEY_AUTO_ENABLED = "auto_profile_enabled"
         private const val KEY_AUTO_MODE = "auto_profile_mode"
         private const val KEY_AUTO_CALIB_NOISE = "auto_profile_calib_noise"
+        private const val KEY_AUTO_AMBIENT_INTERVAL_MIN = "auto_profile_ambient_interval_min"
         private const val KEY_AUTO_ADAPT_TRIGGERS = "auto_profile_adapt_triggers"
         private const val KEY_AUTO_DEFENSE_LEVEL = "auto_profile_defense_level"
         private const val KEY_AUTO_ADAPT_CELL = "auto_profile_adapt_cell"
@@ -101,6 +127,9 @@ internal class AppProfileStore(context: Context) {
         private const val KEY_AUTO_COOLDOWN_MIN = "auto_profile_cooldown_min"
         private const val KEY_AUTO_LAST_TS = "auto_profile_last_ts"
         private const val KEY_AUTO_LAST_ID = "auto_profile_last_id"
+        private const val KEY_AUTO_LAST_AMBIENT = "auto_profile_last_ambient_dbfs"
+        private const val KEY_AUTO_LAST_THRESHOLD = "auto_profile_last_threshold_dbfs"
+        private const val KEY_AUTO_LAST_AMBIENT_TS = "auto_profile_last_ambient_ts"
         private const val MAX_CUSTOM_PROFILES = 16
     }
 }

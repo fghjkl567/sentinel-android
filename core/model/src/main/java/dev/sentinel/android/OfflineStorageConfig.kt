@@ -1,5 +1,49 @@
 package dev.sentinel.android
 
+enum class MapInitialFocusMode {
+    LAST_CELL_TOWER,
+    LAST_BLACKLISTED_TOWER,
+    GENERAL_MAP;
+
+    fun label(isRussian: Boolean): String = when (this) {
+        LAST_CELL_TOWER -> if (isRussian) "Последняя БС (по умолчанию)" else "Last base station (default)"
+        LAST_BLACKLISTED_TOWER -> if (isRussian) "Последняя БС из ЧС / опасная" else "Last blacklisted / alert BS"
+        GENERAL_MAP -> if (isRussian) "Общая карта (все метки)" else "General map (all pins)"
+    }
+
+    fun shortLabel(isRussian: Boolean): String = when (this) {
+        LAST_CELL_TOWER -> if (isRussian) "Последняя БС" else "Last BS"
+        LAST_BLACKLISTED_TOWER -> if (isRussian) "Последняя ЧС БС" else "Last alert BS"
+        GENERAL_MAP -> if (isRussian) "Общая карта" else "All pins"
+    }
+
+    fun resolveFocusPin(pins: List<MapPin>): MapPin? {
+        if (pins.isEmpty()) return null
+        val cellPins = pins.filter { it.kind == MapPinKind.CELL_OBSERVATION }
+        return when (this) {
+            GENERAL_MAP -> null
+            LAST_CELL_TOWER -> cellPins.maxByOrNull { it.timestampMs } ?: pins.lastOrNull()
+            LAST_BLACKLISTED_TOWER ->
+                cellPins.filter { it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS }
+                    .maxByOrNull { it.timestampMs }
+                    ?: cellPins.maxByOrNull { it.timestampMs }
+                    ?: pins.lastOrNull()
+        }
+    }
+
+    fun resolveCenter(pins: List<MapPin>): Pair<Double, Double>? {
+        if (pins.isEmpty()) return null
+        val explicitJournalPin = pins.firstOrNull { it.id.startsWith("journal_event_") }
+        if (explicitJournalPin != null) {
+            return explicitJournalPin.latitude to explicitJournalPin.longitude
+        }
+        val focused = resolveFocusPin(pins)
+        if (focused != null) return focused.latitude to focused.longitude
+        val bounds = MapProjection.computeBounds(pins) ?: return null
+        return ((bounds.minLat + bounds.maxLat) / 2.0) to ((bounds.minLon + bounds.maxLon) / 2.0)
+    }
+}
+
 /**
  * Configurable offline storage settings for map tiles (OSM/Google/Yandex/Carto + MBTiles)
  * and persistent cell-tower databases (OpenCellID / BeaconDB / Unwired Labs / MLS).
@@ -10,6 +54,7 @@ data class OfflineStorageConfig(
     val mapCacheTtlDays: Int? = DEFAULT_MAP_CACHE_TTL_DAYS,
     val mapPreloadMinZoom: Int = 13,
     val mapPreloadMaxZoom: Int = 15,
+    val mapInitialFocusMode: MapInitialFocusMode = MapInitialFocusMode.LAST_CELL_TOWER,
     val persistOpenCellIdToRoom: Boolean = true,
     val persistAllProvidersOffline: Boolean = true,
     val cellDbTtlDays: Int? = null,

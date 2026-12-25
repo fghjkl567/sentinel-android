@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
@@ -585,6 +586,8 @@ internal fun ReorderableCardSlot(
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
+    movableTargets: List<ReorderableTab> = emptyList(),
+    onMoveToTab: (ReorderableTab) -> Unit = {},
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
@@ -594,6 +597,8 @@ internal fun ReorderableCardSlot(
         }
         return
     }
+    val context = LocalContext.current
+    var moveMenuOpen by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -616,6 +621,38 @@ internal fun ReorderableCardSlot(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (movableTargets.isNotEmpty()) {
+                    Box {
+                        OutlinedButton(
+                            onClick = { moveMenuOpen = true },
+                            modifier = Modifier.heightIn(min = 40.dp)
+                        ) {
+                            Text("⇄")
+                        }
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = moveMenuOpen,
+                            onDismissRequest = { moveMenuOpen = false }
+                        ) {
+                            for (target in movableTargets) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            UiText.get(
+                                                context,
+                                                "В «${target.label(true)}»",
+                                                "Move to ${target.label(false)}"
+                                            )
+                                        )
+                                    },
+                                    onClick = {
+                                        moveMenuOpen = false
+                                        onMoveToTab(target)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
                 OutlinedButton(
                     onClick = onMoveUp,
                     enabled = canMoveUp,

@@ -48,11 +48,10 @@ internal fun JournalScreen(
     events: List<EventLogger.Event>,
     journalStatus: String?,
     pinBoundJournal: Boolean,
-    categoryFilter: JournalCategoryFilter,
-    retentionWindow: JournalRetentionWindow,
+    journalPrefs: JournalPreferencesConfig = JournalPreferencesConfig.Defaults,
     exportStatus: String?,
     onSelectCategory: (JournalCategoryFilter) -> Unit,
-    onSelectRetentionWindow: (JournalRetentionWindow) -> Unit,
+    onOpenJournalSettings: () -> Unit = {},
     onExportReport: () -> Unit,
     onCopyReport: () -> Unit,
     onCopySingleEvent: (EventLogger.Event) -> Unit = {},
@@ -67,13 +66,19 @@ internal fun JournalScreen(
     val context = LocalContext.current
     val isRussian = UiText.isRussian(context)
     val stack = LocalDensity.current.fontScale > 1.3f
+    val categoryFilter = journalPrefs.safeSelectedCategory
+    val retentionWindow = journalPrefs.retentionWindow
     val nowMs = remember(events, retentionWindow) { System.currentTimeMillis() }
 
-    val windowEvents = remember(events, retentionWindow, nowMs) {
-        events.filter { event -> retentionWindow.includes(event.timestampMs, nowMs) }
+    val windowEvents = remember(events, journalPrefs, nowMs) {
+        events.filter { event ->
+            retentionWindow.includes(event.timestampMs, nowMs) &&
+                journalPrefs.isCategoryVisible(event.category)
+        }
     }
-    val typeCounts = remember(windowEvents) {
-        JournalCategoryFilter.entries.associateWith { filter ->
+    val visibleCategories = remember(journalPrefs) { journalPrefs.visibleCategories() }
+    val typeCounts = remember(windowEvents, visibleCategories) {
+        visibleCategories.associateWith { filter ->
             windowEvents.count { event -> filter.matchesCategory(event.category) }
         }
     }
@@ -110,11 +115,15 @@ internal fun JournalScreen(
                     shape = MaterialTheme.shapes.medium
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val hiddenCount = journalPrefs.safeHiddenCategories.size
+                        val hiddenSuffix = if (hiddenCount > 0) {
+                            UiText.get(context, " · скрыто типов: $hiddenCount", " · hidden types: $hiddenCount")
+                        } else ""
                         Text(
                             UiText.get(
                                 context,
-                                "Показано: ${filtered.size} из ${events.size} · период: ${retentionWindow.label(true)}",
-                                "Showing: ${filtered.size} of ${events.size} · window: ${retentionWindow.label(false)}"
+                                "Показано: ${filtered.size} из ${events.size} · ${retentionWindow.label(true)}$hiddenSuffix",
+                                "Showing: ${filtered.size} of ${events.size} · ${retentionWindow.label(false)}$hiddenSuffix"
                             ),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
@@ -122,62 +131,50 @@ internal fun JournalScreen(
                         Text(
                             journalStatus ?: UiText.get(
                                 context,
-                                "Нажмите на любую запись ниже, чтобы открыть подробный разбор события.",
-                                "Tap any entry below to inspect full event details and recommendations."
+                                "Нажмите на любую запись ниже для подробного разбора и карты. Фильтры запоминаются автоматически.",
+                                "Tap any entry below for details & map. Filter choices are remembered automatically."
                             ),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
 
-                SentinelDropdownButton(
-                    label = UiText.get(context, "Тип записей", "Entry type"),
-                    options = JournalCategoryFilter.entries.map { cat ->
-                        val count = typeCounts[cat] ?: 0
-                        cat to "${cat.label(isRussian)} ($count)"
-                    },
-                    selected = categoryFilter,
-                    onSelect = onSelectCategory
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (cat in JournalCategoryFilter.entries) {
-                        val selected = categoryFilter == cat
-                        val count = typeCounts[cat] ?: 0
-                        val chipLabel = if (count > 0 || cat == JournalCategoryFilter.ALL) {
-                            "${cat.label(isRussian)} ($count)"
-                        } else {
-                            cat.label(isRussian)
-                        }
-                        if (selected) {
-                            Button(onClick = { onSelectCategory(cat) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(chipLabel)
+                if (journalPrefs.showFilterChipsInJournal) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (cat in visibleCategories) {
+                            val selected = categoryFilter == cat
+                            val count = typeCounts[cat] ?: 0
+                            val chipLabel = if (count > 0 || cat == JournalCategoryFilter.ALL) {
+                                "${cat.label(isRussian)} ($count)"
+                            } else {
+                                cat.label(isRussian)
                             }
-                        } else {
-                            OutlinedButton(onClick = { onSelectCategory(cat) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(chipLabel)
+                            if (selected) {
+                                Button(onClick = { onSelectCategory(cat) }, modifier = Modifier.heightIn(min = 44.dp)) {
+                                    Text(chipLabel)
+                                }
+                            } else {
+                                OutlinedButton(onClick = { onSelectCategory(cat) }, modifier = Modifier.heightIn(min = 44.dp)) {
+                                    Text(chipLabel)
+                                }
                             }
                         }
                     }
                 }
 
-                SentinelDropdownButton(
-                    label = UiText.get(context, "Период просмотра", "Time window"),
-                    options = JournalRetentionWindow.entries.map { it to it.label(isRussian) },
-                    selected = retentionWindow,
-                    onSelect = onSelectRetentionWindow
-                )
-
                 if (stack) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(onClick = onExportReport, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Button(onClick = onExportReport, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
                             Text(UiText.get(context, "Экспорт отчёта (SAF)", "Export report (SAF)"))
                         }
-                        OutlinedButton(onClick = onCopyReport, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        OutlinedButton(onClick = onCopyReport, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
                             Text(UiText.get(context, "Копировать защищённо", "Sensitive copy"))
+                        }
+                        OutlinedButton(onClick = onOpenJournalSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
+                            Text(UiText.get(context, "Фильтры и настройки журнала →", "Journal filters & settings →"))
                         }
                     }
                 } else {
@@ -185,11 +182,14 @@ internal fun JournalScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)
                     ) {
-                        Button(onClick = onExportReport, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)) {
-                            Text(UiText.get(context, "Экспорт SAF", "Export SAF"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Button(onClick = onExportReport, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 46.dp)) {
+                            Text(UiText.get(context, "Экспорт", "Export"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        OutlinedButton(onClick = onCopyReport, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)) {
-                            Text(UiText.get(context, "Копировать", "Copy"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        OutlinedButton(onClick = onCopyReport, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 46.dp)) {
+                            Text(UiText.get(context, "Копия", "Copy"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(onClick = onOpenJournalSettings, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 46.dp)) {
+                            Text(UiText.get(context, "Фильтры", "Filters"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -198,42 +198,28 @@ internal fun JournalScreen(
                     Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
 
-                if (stack) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = onResetJournalFilters,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        ) {
-                            Text(UiText.get(context, "Сбросить фильтры", "Reset filters"))
-                        }
-                        if (events.isNotEmpty()) {
-                            OutlinedButton(
-                                onClick = { confirmClearOpen = true },
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            ) {
-                                Text(UiText.get(context, "Очистить журнал (${events.size})", "Clear journal (${events.size})"))
-                            }
-                        }
-                    }
-                } else {
+                val hasActiveFilters = categoryFilter != JournalCategoryFilter.ALL ||
+                    retentionWindow != JournalRetentionWindow.ALL ||
+                    journalPrefs.safeHiddenCategories.isNotEmpty()
+                if (hasActiveFilters || events.isNotEmpty()) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)
                     ) {
-                        OutlinedButton(
-                            onClick = onResetJournalFilters,
-                            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
-                        ) {
-                            Text(UiText.get(context, "Сбросить фильтры", "Reset filters"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (hasActiveFilters) {
+                            OutlinedButton(
+                                onClick = onResetJournalFilters,
+                                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 44.dp)
+                            ) {
+                                Text(UiText.get(context, "Сбросить фильтр", "Reset filter"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                         if (events.isNotEmpty()) {
                             OutlinedButton(
                                 onClick = { confirmClearOpen = true },
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
-                                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 44.dp)
                             ) {
                                 Text(UiText.get(context, "Очистить (${events.size})", "Clear (${events.size})"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -257,7 +243,7 @@ internal fun JournalScreen(
                 )
             }
         } else {
-            for (event in filtered.asReversed().take(80)) {
+            for (event in filtered.asReversed().take(journalPrefs.safeMaxVisibleEntries)) {
                 val parsed = remember(event.message) { JournalEventContextCodec.parse(event.message) }
                 Surface(
                     modifier = Modifier

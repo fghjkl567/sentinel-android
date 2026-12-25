@@ -32,6 +32,7 @@ enum class ReorderableTab(val prefKey: String) {
             "profile",
             "hygiene",
             "app_audit",
+            "journal_prefs",
             "privacy",
             "reset_all"
         )
@@ -42,7 +43,16 @@ data class CardOrderConfig(
     val orders: Map<ReorderableTab, List<String>> = defaultOrders(),
     val showInlineReorderButtons: Boolean = false
 ) {
-    fun forTab(tab: ReorderableTab): List<String> = normalize(tab, orders[tab].orEmpty())
+    fun forTab(tab: ReorderableTab): List<String> {
+        val raw = orders[tab]
+        if (raw == null) return tab.defaultCardIds()
+        return if (tab == ReorderableTab.SETTINGS) {
+            normalize(tab, raw)
+        } else {
+            val allowed = tab.defaultCardIds().toSet() + CROSS_TAB_MOVABLE_IDS
+            raw.asSequence().map { it.trim() }.filter { it in allowed }.distinct().toList()
+        }
+    }
 
     fun moveUp(tab: ReorderableTab, cardId: String): CardOrderConfig {
         val list = forTab(tab).toMutableList()
@@ -64,12 +74,61 @@ data class CardOrderConfig(
         return copy(orders = orders + (tab to list))
     }
 
-    fun resetTab(tab: ReorderableTab): CardOrderConfig =
-        copy(orders = orders + (tab to tab.defaultCardIds()))
+    fun movableTargetsFor(fromTab: ReorderableTab, cardId: String): List<ReorderableTab> {
+        if (fromTab !in CROSS_TAB_POOL || cardId !in CROSS_TAB_MOVABLE_IDS) return emptyList()
+        return CROSS_TAB_POOL.filter { dest ->
+            dest != fromTab && cardId !in forTab(dest)
+        }
+    }
+
+    fun moveToTab(fromTab: ReorderableTab, toTab: ReorderableTab, cardId: String): CardOrderConfig {
+        if (fromTab == toTab || fromTab !in CROSS_TAB_POOL || toTab !in CROSS_TAB_POOL) return this
+        if (cardId !in CROSS_TAB_MOVABLE_IDS) return this
+        val src = forTab(fromTab).toMutableList()
+        if (!src.remove(cardId)) return this
+        val dst = forTab(toTab).toMutableList()
+        if (cardId !in dst) dst.add(cardId)
+        return copy(orders = orders + (fromTab to src) + (toTab to dst))
+    }
+
+    fun resetTab(tab: ReorderableTab): CardOrderConfig {
+        if (tab !in CROSS_TAB_POOL) {
+            return copy(orders = orders + (tab to tab.defaultCardIds()))
+        }
+        val restored = tab.defaultCardIds()
+        val restoredSet = restored.toSet()
+        val nextOrders = orders.toMutableMap()
+        for (other in CROSS_TAB_POOL) {
+            if (other == tab) continue
+            val otherDefaults = other.defaultCardIds().toSet()
+            nextOrders[other] = forTab(other).filter { id -> id !in restoredSet || id in otherDefaults }
+        }
+        nextOrders[tab] = restored
+        return copy(orders = normalizeAll(nextOrders))
+    }
 
     fun resetAll(): CardOrderConfig = Defaults
 
     companion object {
+        val CROSS_TAB_POOL: List<ReorderableTab> = listOf(
+            ReorderableTab.OVERVIEW,
+            ReorderableTab.AUDIO,
+            ReorderableTab.NETWORK
+        )
+
+        val CROSS_TAB_MOVABLE_IDS: Set<String> = setOf(
+            "acoustic",
+            "masking",
+            "trigger",
+            "room_check",
+            "map",
+            "cellular",
+            "nearby_devices",
+            "network",
+            "wireless",
+            "radio"
+        )
+
         fun defaultOrders(): Map<ReorderableTab, List<String>> =
             ReorderableTab.entries.associateWith { it.defaultCardIds() }
 
@@ -92,40 +151,80 @@ data class CardOrderConfig(
             return out.toList()
         }
 
+        fun normalizeAll(rawOrders: Map<ReorderableTab, List<String>?>): Map<ReorderableTab, List<String>> {
+            val out = LinkedHashMap<ReorderableTab, MutableList<String>>()
+            for (tab in ReorderableTab.entries) {
+                if (tab == ReorderableTab.SETTINGS) {
+                    out[tab] = normalize(tab, rawOrders[tab].orEmpty()).toMutableList()
+                } else {
+                    val allowed = tab.defaultCardIds().toSet() + CROSS_TAB_MOVABLE_IDS
+                    val raw = rawOrders[tab]
+                    val cleaned = if (raw == null) {
+                        tab.defaultCardIds().toMutableList()
+                    } else {
+                        raw.asSequence().map { it.trim() }.filter { it in allowed }.distinct().toMutableList()
+                    }
+                    out[tab] = cleaned
+                }
+            }
+            // Guarantee every default card across OVERVIEW/AUDIO/NETWORK is present in at least one tab
+            val presentInPool = CROSS_TAB_POOL.flatMap { out[it].orEmpty() }.toSet()
+            for (tab in CROSS_TAB_POOL) {
+                val list = out.getValue(tab)
+                for (defaultId in tab.defaultCardIds()) {
+                    val mustExistInHome = defaultId !in CROSS_TAB_MOVABLE_IDS
+                    if (mustExistInHome && defaultId !in list) {
+                        list.add(defaultId)
+                    } else if (!mustExistInHome && defaultId !in presentInPool && defaultId !in list) {
+                        list.add(defaultId)
+                    }
+                }
+            }
+            return out.mapValues { it.value.toList() }
+        }
+
         fun cardTitle(tab: ReorderableTab, cardId: String, isRussian: Boolean): String = when (tab to cardId) {
             ReorderableTab.OVERVIEW to "traffic_light" -> if (isRussian) "Светофор приватности" else "Privacy traffic light"
             ReorderableTab.OVERVIEW to "spectrum" -> if (isRussian) "Спектр и микрофон" else "Spectrum & microphone"
             ReorderableTab.OVERVIEW to "map" -> if (isRussian) "Карта и базовые станции" else "Map & base stations"
             ReorderableTab.OVERVIEW to "tiles" -> if (isRussian) "Плитки инструментов" else "Tools & status tiles"
+            else -> cardTitleById(cardId, isRussian)
+        }
 
-            ReorderableTab.AUDIO to "acoustic" -> if (isRussian) "Спектр и ВЧ/УЗ анализ" else "Spectrum & HF/US analysis"
-            ReorderableTab.AUDIO to "masking" -> if (isRussian) "Акустическая маскировка" else "Acoustic masking"
-            ReorderableTab.AUDIO to "trigger" -> if (isRussian) "Триггер лая / всплесков" else "Bark / burst trigger"
-            ReorderableTab.AUDIO to "room_check" -> if (isRussian) "Проверка комнаты" else "Room check"
+        private fun cardTitleById(cardId: String, isRussian: Boolean): String = when (cardId) {
+            "traffic_light" -> if (isRussian) "Светофор приватности" else "Privacy traffic light"
+            "spectrum" -> if (isRussian) "Спектр и микрофон" else "Spectrum & microphone"
+            "tiles" -> if (isRussian) "Плитки инструментов" else "Tools & status tiles"
 
-            ReorderableTab.NETWORK to "map" -> if (isRussian) "Карта и базовые станции" else "Map & base stations"
-            ReorderableTab.NETWORK to "cellular" -> if (isRussian) "Безопасность сотовой сети" else "Cellular security"
-            ReorderableTab.NETWORK to "nearby_devices" -> if (isRussian) "Устройства и телефоны рядом" else "Nearby phones & devices"
-            ReorderableTab.NETWORK to "network" -> if (isRussian) "Сеть, DNS и VPN-инспектор" else "Network, DNS & VPN inspector"
-            ReorderableTab.NETWORK to "wireless" -> if (isRussian) "Аудит Wi-Fi / Bluetooth" else "Wi-Fi / Bluetooth audit"
-            ReorderableTab.NETWORK to "radio" -> if (isRussian) "Радио-периметр (встреча)" else "Radio perimeter (meeting)"
+            "acoustic" -> if (isRussian) "Спектр и ВЧ/УЗ анализ" else "Spectrum & HF/US analysis"
+            "masking" -> if (isRussian) "Акустическая маскировка" else "Acoustic masking"
+            "trigger" -> if (isRussian) "Триггер лая / всплесков" else "Bark / burst trigger"
+            "room_check" -> if (isRussian) "Проверка комнаты" else "Room check"
 
-            ReorderableTab.SETTINGS to "app_profiles" -> if (isRussian) "Профили среды (Улица / Дом / Офис)" else "Environment profiles (Outdoor / Home / Office)"
-            ReorderableTab.SETTINGS to "appearance" -> if (isRussian) "Оформление и темы" else "Appearance & themes"
-            ReorderableTab.SETTINGS to "discreet_mode" -> if (isRussian) "Маскировка уведомлений и ярлыка" else "Discreet notifications & app alias"
-            ReorderableTab.SETTINGS to "monitoring" -> if (isRussian) "Фоновый мониторинг и уведомления" else "Background monitoring & alerts"
-            ReorderableTab.SETTINGS to "trigger_us" -> if (isRussian) "Триггер: прослушка / УЗ-маяк" else "Trigger: surveillance / US beacon"
-            ReorderableTab.SETTINGS to "trigger_peak" -> if (isRussian) "Триггер: пик шума / голоса" else "Trigger: noise / voice peak"
-            ReorderableTab.SETTINGS to "api_keys" -> if (isRussian) "API-ключи (AES-256-GCM)" else "API keys (AES-256-GCM)"
-            ReorderableTab.SETTINGS to "cell_blacklist" -> if (isRussian) "Проверка БС и Чёрный список (ЧС)" else "Cell verification & Blacklist"
-            ReorderableTab.SETTINGS to "offline_storage" -> if (isRussian) "Офлайн-карты, базы БС и триангуляция" else "Offline maps, cell DB & triangulation"
-            ReorderableTab.SETTINGS to "modules" -> if (isRussian) "Модули и регион радиочастот" else "Modules & radio region"
-            ReorderableTab.SETTINGS to "card_order" -> if (isRussian) "Порядок карточек в меню" else "Card order in menus"
-            ReorderableTab.SETTINGS to "profile" -> if (isRussian) "Профиль устройства" else "Device profile"
-            ReorderableTab.SETTINGS to "hygiene" -> if (isRussian) "Гигиена устройства и камера" else "Device hygiene & camera"
-            ReorderableTab.SETTINGS to "app_audit" -> if (isRussian) "Аудит прав приложений" else "App permission audit"
-            ReorderableTab.SETTINGS to "privacy" -> if (isRussian) "Приватность, PIN и лимиты" else "Privacy, PIN & quotas"
-            ReorderableTab.SETTINGS to "reset_all" -> if (isRussian) "Общий сброс настроек" else "Reset all settings"
+            "map" -> if (isRussian) "Карта и базовые станции" else "Map & base stations"
+            "cellular" -> if (isRussian) "Безопасность сотовой сети" else "Cellular security"
+            "nearby_devices" -> if (isRussian) "Устройства и телефоны рядом" else "Nearby phones & devices"
+            "network" -> if (isRussian) "Сеть, DNS и VPN-инспектор" else "Network, DNS & VPN inspector"
+            "wireless" -> if (isRussian) "Аудит Wi-Fi / Bluetooth" else "Wi-Fi / Bluetooth audit"
+            "radio" -> if (isRussian) "Радио-периметр (встреча)" else "Radio perimeter (meeting)"
+
+            "app_profiles" -> if (isRussian) "Профили среды (Улица / Дом / Офис)" else "Environment profiles (Outdoor / Home / Office)"
+            "appearance" -> if (isRussian) "Оформление и темы" else "Appearance & themes"
+            "discreet_mode" -> if (isRussian) "Маскировка уведомлений и ярлыка" else "Discreet notifications & app alias"
+            "monitoring" -> if (isRussian) "Фоновый мониторинг и уведомления" else "Background monitoring & alerts"
+            "trigger_us" -> if (isRussian) "Триггер: прослушка / УЗ-маяк" else "Trigger: surveillance / US beacon"
+            "trigger_peak" -> if (isRussian) "Триггер: пик шума / голоса" else "Trigger: noise / voice peak"
+            "api_keys" -> if (isRussian) "API-ключи (AES-256-GCM)" else "API keys (AES-256-GCM)"
+            "cell_blacklist" -> if (isRussian) "Проверка БС и Чёрный список (ЧС)" else "Cell verification & Blacklist"
+            "offline_storage" -> if (isRussian) "Офлайн-карты, базы БС и триангуляция" else "Offline maps, cell DB & triangulation"
+            "modules" -> if (isRussian) "Модули и регион радиочастот" else "Modules & radio region"
+            "card_order" -> if (isRussian) "Порядок карточек в меню" else "Card order in menus"
+            "profile" -> if (isRussian) "Профиль устройства" else "Device profile"
+            "hygiene" -> if (isRussian) "Гигиена устройства и камера" else "Device hygiene & camera"
+            "app_audit" -> if (isRussian) "Аудит прав приложений" else "App permission audit"
+            "journal_prefs" -> if (isRussian) "Настройки журнала и фильтров" else "Journal & filter settings"
+            "privacy" -> if (isRussian) "Приватность, PIN и лимиты" else "Privacy, PIN & quotas"
+            "reset_all" -> if (isRussian) "Общий сброс настроек" else "Reset all settings"
             else -> cardId
         }
     }

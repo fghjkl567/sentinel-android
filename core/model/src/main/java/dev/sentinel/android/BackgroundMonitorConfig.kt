@@ -7,6 +7,7 @@ enum class JournalCategoryFilter(val categories: Set<String>) {
     TRIGGER(setOf("TRIGGER")),
     AUDIO(setOf("AUDIO")),
     CAMERA(setOf("CAMERA")),
+    SECURITY(setOf("USB", "TAMPER", "PROFILE")),
     CELLULAR(setOf("CELL")),
     NETWORK(setOf("NETWORK")),
     MAP(setOf("MAP")),
@@ -22,6 +23,7 @@ enum class JournalCategoryFilter(val categories: Set<String>) {
         TRIGGER -> if (isRussian) "Триггеры" else "Triggers"
         AUDIO -> if (isRussian) "Аудио" else "Audio"
         CAMERA -> if (isRussian) "Камера" else "Camera"
+        SECURITY -> if (isRussian) "Защита / Профиль" else "Security / Profile"
         CELLULAR -> if (isRussian) "Соты / БС" else "Cells / BS"
         NETWORK -> if (isRussian) "Сеть / DNS" else "Network / DNS"
         MAP -> if (isRussian) "Карта / Гео" else "Map / Geo"

@@ -61,6 +61,8 @@ internal fun MapLayerScreen(
     detailedView: Boolean,
     offlineOnly: Boolean = BuildConfig.OFFLINE_ONLY,
     onlineTilesEnabled: Boolean = true,
+    initialFocusMode: MapInitialFocusMode = MapInitialFocusMode.LAST_CELL_TOWER,
+    onOpenMapFocusSettings: () -> Unit = {},
     onCycleProvider: () -> Unit,
     onSelectProvider: (MapProvider) -> Unit = { _ -> onCycleProvider() },
     onUserApiKeyChanged: (String) -> Unit,
@@ -107,10 +109,36 @@ internal fun MapLayerScreen(
                 safeTowerCount = state.safeTowerCount,
                 dangerousTowerCount = state.dangerousTowerCount,
                 onlineTilesEnabled = onlineTilesEnabled && !offlineOnly,
+                initialFocusMode = initialFocusMode,
                 zoom = zoom,
                 preferredTileSourceIdx = preferredTileSourceIdx,
                 compact = false
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val focusedPin = initialFocusMode.resolveFocusPin(visiblePins)
+                Text(
+                    text = UiText.get(
+                        context,
+                        "Фокус: ${initialFocusMode.shortLabel(true)}" + (focusedPin?.let { " · ${it.label}" } ?: ""),
+                        "Focus: ${initialFocusMode.shortLabel(false)}" + (focusedPin?.let { " · ${it.label}" } ?: "")
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = onOpenMapFocusSettings,
+                    modifier = Modifier.heightIn(min = 38.dp)
+                ) {
+                    Text(UiText.get(context, "Настроить", "Configure"), style = MaterialTheme.typography.labelMedium)
+                }
+            }
 
             // Map render engine controls: zoom & switch tile mirror / fallback
             Row(
@@ -274,7 +302,7 @@ internal fun MapLayerScreen(
             }
 
             if (!offlineOnly && visiblePins.isNotEmpty()) {
-                val target = state.currentLocationPin ?: visiblePins.last()
+                val target = initialFocusMode.resolveFocusPin(visiblePins) ?: state.currentLocationPin ?: visiblePins.last()
                 OutlinedButton(
                     onClick = { onOpenExternalMap(state.provider.externalUrl(target.latitude, target.longitude)) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -388,6 +416,7 @@ internal fun TacticalMapViewport(
     safeTowerCount: Int,
     dangerousTowerCount: Int,
     onlineTilesEnabled: Boolean = !BuildConfig.OFFLINE_ONLY,
+    initialFocusMode: MapInitialFocusMode = MapInitialFocusMode.LAST_CELL_TOWER,
     zoom: Int = if (pins.isNotEmpty()) MapTileMath.DEFAULT_ZOOM else 4,
     preferredTileSourceIdx: Int = 0,
     compact: Boolean = false,
@@ -405,9 +434,10 @@ internal fun TacticalMapViewport(
     val dangerousTowerColor = MaterialTheme.colorScheme.error
     val noteColor = MaterialTheme.colorScheme.secondary
     val bounds = MapProjection.computeBounds(pins)
+    val resolvedCenter = initialFocusMode.resolveCenter(pins)
 
-    val centerLat = bounds?.let { (it.minLat + it.maxLat) / 2.0 } ?: 48.0
-    val centerLon = bounds?.let { (it.minLon + it.maxLon) / 2.0 } ?: 45.0
+    val centerLat = resolvedCenter?.first ?: 48.0
+    val centerLon = resolvedCenter?.second ?: 45.0
     val effectiveZoom = zoom.coerceIn(MapTileMath.MIN_ZOOM, MapTileMath.MAX_ZOOM)
 
     var tileGrid by remember { mutableStateOf<MapTileGridResult?>(null) }

@@ -51,4 +51,31 @@ class CardOrderConfigTest {
         }
         assertFalse(CardOrderConfig.Defaults.showInlineReorderButtons)
     }
+
+    @Test
+    fun movesModuleCardsAcrossOverviewAudioAndNetworkTabsCleanly() {
+        val movedToOverview = CardOrderConfig.Defaults
+            .moveToTab(ReorderableTab.AUDIO, ReorderableTab.OVERVIEW, "masking")
+            .moveToTab(ReorderableTab.NETWORK, ReorderableTab.OVERVIEW, "cellular")
+
+        assertTrue("masking" in movedToOverview.forTab(ReorderableTab.OVERVIEW))
+        assertFalse("masking" in movedToOverview.forTab(ReorderableTab.AUDIO))
+        assertTrue("cellular" in movedToOverview.forTab(ReorderableTab.OVERVIEW))
+        assertFalse("cellular" in movedToOverview.forTab(ReorderableTab.NETWORK))
+        assertEquals("Акустическая маскировка", CardOrderConfig.cardTitle(ReorderableTab.OVERVIEW, "masking", true))
+
+        // Survives normalizeAll persistence without duplicating moved cards back to original tab
+        val normalized = CardOrderConfig.normalizeAll(movedToOverview.orders)
+        assertTrue("masking" in normalized.getValue(ReorderableTab.OVERVIEW))
+        assertFalse("masking" in normalized.getValue(ReorderableTab.AUDIO))
+
+        // Settings cards cannot be moved out of Settings
+        val settingsAttempt = movedToOverview.moveToTab(ReorderableTab.SETTINGS, ReorderableTab.OVERVIEW, "privacy")
+        assertEquals(movedToOverview, settingsAttempt)
+
+        // Reset restores all defaults
+        val reset = movedToOverview.resetAll()
+        assertEquals(ReorderableTab.AUDIO.defaultCardIds(), reset.forTab(ReorderableTab.AUDIO))
+        assertEquals(ReorderableTab.NETWORK.defaultCardIds(), reset.forTab(ReorderableTab.NETWORK))
+    }
 }

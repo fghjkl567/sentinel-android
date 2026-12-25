@@ -14,6 +14,9 @@ internal class OfflineStorageConfigStore(context: Context) {
         mapCacheTtlDays = readOptionalPositiveInt(KEY_MAP_TTL_DAYS, OfflineStorageConfig.DEFAULT_MAP_CACHE_TTL_DAYS),
         mapPreloadMinZoom = prefs.getInt(KEY_PRELOAD_MIN_Z, 13).coerceIn(10, 16),
         mapPreloadMaxZoom = prefs.getInt(KEY_PRELOAD_MAX_Z, 15).coerceIn(10, 17),
+        mapInitialFocusMode = MapInitialFocusMode.entries.firstOrNull {
+            it.name == prefs.getString(KEY_MAP_INITIAL_FOCUS, MapInitialFocusMode.LAST_CELL_TOWER.name)
+        } ?: MapInitialFocusMode.LAST_CELL_TOWER,
         persistOpenCellIdToRoom = prefs.getBoolean(KEY_PERSIST_OCID_ROOM, true),
         persistAllProvidersOffline = prefs.getBoolean(KEY_PERSIST_ALL_CELL, true),
         cellDbTtlDays = readOptionalPositiveInt(KEY_CELL_TTL_DAYS, -1),
@@ -32,6 +35,7 @@ internal class OfflineStorageConfigStore(context: Context) {
             .putInt(KEY_MAP_TTL_DAYS, config.mapCacheTtlDays ?: UNLIMITED_SENTINEL)
             .putInt(KEY_PRELOAD_MIN_Z, config.safePreloadMinZoom)
             .putInt(KEY_PRELOAD_MAX_Z, config.safePreloadMaxZoom)
+            .putString(KEY_MAP_INITIAL_FOCUS, config.mapInitialFocusMode.name)
             .putBoolean(KEY_PERSIST_OCID_ROOM, config.persistOpenCellIdToRoom)
             .putBoolean(KEY_PERSIST_ALL_CELL, config.persistAllProvidersOffline)
             .putInt(KEY_CELL_TTL_DAYS, config.cellDbTtlDays ?: UNLIMITED_SENTINEL)
@@ -60,6 +64,7 @@ internal class OfflineStorageConfigStore(context: Context) {
         private const val KEY_MAP_TTL_DAYS = "map_cache_ttl_days"
         private const val KEY_PRELOAD_MIN_Z = "map_preload_min_zoom"
         private const val KEY_PRELOAD_MAX_Z = "map_preload_max_zoom"
+        private const val KEY_MAP_INITIAL_FOCUS = "map_initial_focus_mode"
         private const val KEY_PERSIST_OCID_ROOM = "persist_ocid_to_room"
         private const val KEY_PERSIST_ALL_CELL = "persist_all_providers_offline"
         private const val KEY_CELL_TTL_DAYS = "cell_db_ttl_days"

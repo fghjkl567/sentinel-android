@@ -473,8 +473,43 @@ internal fun AcousticScreen(
             }
             if (measuredRate != null && state.spectrum.isNotEmpty()) {
                 val upperHz = SpectrumAnalyzer.maxFrequency(measuredRate)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        UiText.get(context, "История спектра · водопад", "Spectrum history · waterfall"),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    if (state.maskingInterventionsCount > 0) {
+                        StatusPill(
+                            text = UiText.get(
+                                context,
+                                "Маскировок: ${state.maskingInterventionsCount}",
+                                "Masked: ${state.maskingInterventionsCount}"
+                            ),
+                            tone = StatusTone.OK
+                        )
+                    }
+                }
+                SpectrumWaterfall(
+                    history = state.waterfallHistory,
+                    maxFrames = waterfallMaxFrames,
+                    modes = state.waterfallModes
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    WaterfallLegendDot(color = MaterialTheme.colorScheme.primary, label = UiText.get(context, "Фон", "Ambient"))
+                    WaterfallLegendDot(color = androidx.compose.ui.graphics.Color(0xFFEF4444), label = UiText.get(context, "ВЧ/УЗ", "HF/US"))
+                    WaterfallLegendDot(color = androidx.compose.ui.graphics.Color(0xFFF8FAFC), label = UiText.get(context, "Маскировка", "Masking"))
+                    WaterfallLegendDot(color = androidx.compose.ui.graphics.Color(0xFFF59E0B), label = UiText.get(context, "Фильтр ОС", "OS filter"))
+                }
                 Text(
-                    UiText.get(context, "Спектр · 80–$upperHz Гц", "Spectrum · 80–$upperHz Hz"),
+                    UiText.get(context, "Эквалайзер · 80–$upperHz Гц", "Spectrum · 80–$upperHz Hz"),
                     style = MaterialTheme.typography.labelLarge
                 )
                 SpectrumBars(state.spectrum)
@@ -580,41 +615,6 @@ internal fun AcousticScreen(
                             Text(UiText.get(context, "Сбросить Peak Hold", "Reset Peak Hold"))
                         }
                     }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        UiText.get(context, "История спектра · водопад", "Spectrum history · waterfall"),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    if (state.maskingInterventionsCount > 0) {
-                        StatusPill(
-                            text = UiText.get(
-                                context,
-                                "Маскировок: ${state.maskingInterventionsCount}",
-                                "Masked: ${state.maskingInterventionsCount}"
-                            ),
-                            tone = StatusTone.OK
-                        )
-                    }
-                }
-                SpectrumWaterfall(
-                    history = state.waterfallHistory,
-                    maxFrames = waterfallMaxFrames,
-                    modes = state.waterfallModes
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    WaterfallLegendDot(color = MaterialTheme.colorScheme.primary, label = UiText.get(context, "Фон", "Ambient"))
-                    WaterfallLegendDot(color = androidx.compose.ui.graphics.Color(0xFFEF4444), label = UiText.get(context, "ВЧ/УЗ", "HF/US"))
-                    WaterfallLegendDot(color = androidx.compose.ui.graphics.Color(0xFFF8FAFC), label = UiText.get(context, "Маскировка", "Masking"))
-                    WaterfallLegendDot(color = androidx.compose.ui.graphics.Color(0xFFF59E0B), label = UiText.get(context, "Фильтр ОС", "OS filter"))
                 }
                 if (detailedView) {
                     Text(

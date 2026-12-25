@@ -3,6 +3,7 @@ package dev.sentinel.android
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +16,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -1601,6 +1606,63 @@ internal fun AppProfilesCard(
                             checked = autoProfileConfig.autoCalibrateNoiseThreshold,
                             onCheckedChange = { onUpdateAutoProfileConfig(autoProfileConfig.copy(autoCalibrateNoiseThreshold = it)) }
                         )
+                        if (autoProfileConfig.autoCalibrateNoiseThreshold) {
+                            val intervalMin = autoProfileConfig.safeAmbientRecalibrateMinutes
+                            val intervalText = if (intervalMin <= 0) {
+                                UiText.get(context, "Частота автокалибровки фона: только вручную", "Ambient auto-calibration: manual only")
+                            } else {
+                                UiText.get(context, "Частота автокалибровки фона среды: каждые $intervalMin мин", "Ambient floor auto-calibration: every $intervalMin min")
+                            }
+                            Text(intervalText, style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = intervalMin.toFloat(),
+                                onValueChange = {
+                                    onUpdateAutoProfileConfig(
+                                        autoProfileConfig.copy(ambientRecalibrateIntervalMinutes = it.roundToInt())
+                                    )
+                                },
+                                valueRange = 0f..AutoProfileConfig.MAX_AMBIENT_RECALIBRATE_MINUTES.toFloat()
+                            )
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            ) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    val floorLabel = autoProfileConfig.lastAmbientDbfs?.let {
+                                        "${it.roundToInt()} dBFS"
+                                    } ?: UiText.get(context, "нет замера", "not sampled")
+                                    val thrLabel = autoProfileConfig.lastCalibratedThresholdDbfs?.let {
+                                        "${it.roundToInt()} dBFS"
+                                    } ?: "—"
+                                    val tsLabel = if (autoProfileConfig.lastAmbientCalibrationEpochMs > 0L) {
+                                        java.text.SimpleDateFormat("HH:mm:ss", Locale.US)
+                                            .format(java.util.Date(autoProfileConfig.lastAmbientCalibrationEpochMs))
+                                    } else {
+                                        UiText.get(context, "ещё не было", "never yet")
+                                    }
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "Фон среды: $floorLabel → порог: $thrLabel",
+                                            "Ambient floor: $floorLabel → threshold: $thrLabel"
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "Последняя калибровка: $tsLabel · метод: 40-й перцентиль (без пиков/маскировки)",
+                                            "Last calibration: $tsLabel · robust 40th percentile (ignores spikes/masking)"
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                         RowSwitch(
                             label = UiText.get(context, "Автоподстройка всех триггеров (УЗ, пик, лай, USB/БС)", "Auto-adapt all triggers (US, peak, bark, USB/BS)"),
                             checked = autoProfileConfig.autoAdaptTriggers,
@@ -1870,6 +1932,12 @@ internal fun OfflineStorageAndPositioningCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary
             )
+            SentinelDropdownButton(
+                label = UiText.get(context, "Что открывать на карте в разделе «Сеть»", "Default map focus in Network tab"),
+                options = MapInitialFocusMode.entries.map { it to it.label(isRussian) },
+                selected = config.mapInitialFocusMode,
+                onSelect = { onUpdate(config.copy(mapInitialFocusMode = it)) }
+            )
             RowSwitch(
                 label = UiText.get(context, "Хранить тайлы карт офлайн на диске (OSM/Google/Яндекс)", "Persist map tiles offline on disk (OSM/Google/Yandex)"),
                 checked = config.mapDiskCacheEnabled,
@@ -1959,80 +2027,223 @@ internal fun OfflineStorageAndPositioningCard(
 internal fun SettingsCategoryDirectory(
     useCategorizedMode: Boolean,
     selectedCategory: SettingsCategory?,
+    availableCardIds: Set<String> = ReorderableTab.SETTINGS.defaultCardIds().toSet(),
     onToggleCategorizedMode: (Boolean) -> Unit,
     onSelectCategory: (SettingsCategory?) -> Unit,
+    onJumpToCard: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val isRussian = UiText.isRussian(context)
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = MaterialTheme.shapes.medium,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-        ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                RowSwitch(
-                    label = UiText.get(
-                        context,
-                        "2-уровневые категории настроек (без длинной ленты)",
-                        "2-level settings categories (compact view)"
-                    ),
-                    checked = useCategorizedMode,
-                    onCheckedChange = onToggleCategorizedMode
-                )
-                if (useCategorizedMode && selectedCategory != null) {
-                    OutlinedButton(
-                        onClick = { onSelectCategory(null) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                    ) {
-                        Text(UiText.get(context, "← Все категории настроек", "← All settings categories"))
+    var searchQuery by remember { mutableStateOf("") }
+    val searchHits = remember(searchQuery, isRussian, availableCardIds) {
+        SettingsSearchCatalog.search(searchQuery, isRussian, availableCardIds)
+    }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!useCategorizedMode || selectedCategory == null) {
+            // Top live search bar (Material 3 Settings best practice)
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                singleLine = true,
+                placeholder = {
+                    Text(UiText.get(context, "Поиск по настройкам (PIN, карта, фон, журнал…)", "Search settings (PIN, map, floor, journal…)"))
+                },
+                trailingIcon = if (searchQuery.isNotEmpty()) {
+                    {
+                        TextButton(onClick = { searchQuery = "" }) {
+                            Text("✕")
+                        }
                     }
+                } else null,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (searchQuery.isNotBlank() && (!useCategorizedMode || selectedCategory == null)) {
+            if (searchHits.isEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                ) {
                     Text(
-                        text = selectedCategory.title(isRussian),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary
+                        UiText.get(context, "Ничего не найдено по запросу «$searchQuery».", "No settings match “$searchQuery”."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp)
                     )
                 }
-            }
-        }
-        if (useCategorizedMode && selectedCategory == null) {
-            for (cat in SettingsCategory.entries) {
+            } else {
                 Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
-                        .clickable { onSelectCategory(cat) },
-                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = cat.title(isRussian),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = cat.subtitle(isRussian),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    Column(Modifier.fillMaxWidth()) {
+                        searchHits.forEachIndexed { idx, hit ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        searchQuery = ""
+                                        onJumpToCard(hit.cardId)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = hit.title(isRussian),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = hit.category.title(isRussian),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Text(
+                                    text = "›",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (idx < searchHits.lastIndex) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            }
                         }
-                        Text(
-                            text = "›",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
                     }
                 }
             }
+        } else if (useCategorizedMode && selectedCategory != null) {
+            // Level-2 Category sticky-style header + horizontal quick-jump pills
+            val cardsInCat = selectedCategory.cardIds.filter { it in availableCardIds }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = MaterialTheme.shapes.large,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { onSelectCategory(null) },
+                            modifier = Modifier.heightIn(min = 42.dp)
+                        ) {
+                            Text(UiText.get(context, "← Настройки", "← Settings"))
+                        }
+                        Text(
+                            text = selectedCategory.title(isRussian),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (cardsInCat.size > 1) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (cid in cardsInCat) {
+                                OutlinedButton(
+                                    onClick = { onJumpToCard(cid) },
+                                    modifier = Modifier.heightIn(min = 38.dp)
+                                ) {
+                                    Text(
+                                        text = CardOrderConfig.cardTitle(ReorderableTab.SETTINGS, cid, isRussian),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (useCategorizedMode) {
+            // Level-1 Grouped Material 3 Settings directory
+            for (group in SettingsGroup.entries) {
+                val cats = SettingsCategory.inGroup(group)
+                Text(
+                    text = group.label(isRussian),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        cats.forEachIndexed { idx, cat ->
+                            val visibleCount = cat.cardIds.count { it in availableCardIds }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectCategory(cat) }
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = cat.title(isRussian),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = cat.subtitle(isRussian),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (visibleCount > 1) {
+                                        StatusPill(
+                                            text = "$visibleCount",
+                                            tone = StatusTone.NEUTRAL
+                                        )
+                                    }
+                                    Text(
+                                        text = "›",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            if (idx < cats.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Clean version footer + subtle flat-list toggle at the bottom
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -2053,8 +2264,8 @@ internal fun SettingsCategoryDirectory(
                         Text(
                             text = UiText.get(
                                 context,
-                                "Сборка ${BuildConfig.VERSION_CODE} · FLAG_SECURE · The Unlicense",
-                                "Build ${BuildConfig.VERSION_CODE} · FLAG_SECURE · The Unlicense"
+                                "Сборка ${BuildConfig.VERSION_CODE} · The Unlicense",
+                                "Build ${BuildConfig.VERSION_CODE} · The Unlicense"
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2066,7 +2277,183 @@ internal fun SettingsCategoryDirectory(
                     )
                 }
             }
+            TextButton(
+                onClick = { onToggleCategorizedMode(false) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(UiText.get(context, "Показать все настройки одним списком", "Show all settings as a flat list"))
+            }
+        } else {
+            // Flat-list mode header with 1-tap return to clean grouped categories
+            OutlinedButton(
+                onClick = { onToggleCategorizedMode(true) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+            ) {
+                Text(UiText.get(context, "← Свернуть в аккуратные категории", "← Group into clean categories"))
+            }
         }
+    }
+}
+
+@Composable
+internal fun JournalSettingsCard(
+    prefs: JournalPreferencesConfig,
+    totalEventsCount: Int,
+    onUpdatePrefs: (JournalPreferencesConfig) -> Unit,
+    onResetFilters: () -> Unit,
+    onClearJournalEntries: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isRussian = UiText.isRussian(context)
+    var confirmClearOpen by remember { mutableStateOf(false) }
+
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardHeadingRow(
+                title = UiText.get(context, "Настройки журнала и фильтров", "Journal & filter settings"),
+                helpTopicId = "journal_prefs",
+                trailing = {
+                    val hidden = prefs.safeHiddenCategories.size
+                    StatusPill(
+                        text = if (hidden > 0) UiText.get(context, "Скрыто: $hidden", "Hidden: $hidden")
+                        else UiText.get(context, "$totalEventsCount зап.", "$totalEventsCount entries"),
+                        tone = if (hidden > 0) StatusTone.WARN else StatusTone.OK
+                    )
+                }
+            )
+            Text(
+                UiText.get(
+                    context,
+                    "Выбранные фильтры, период и скрытые типы событий запоминаются после перезапуска. На вкладке «Журнал» остаются только быстрые чипы и лента.",
+                    "Selected filters, time window and hidden event types persist across restarts. The Journal tab stays clean with quick chips and the feed."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            SentinelDropdownButton(
+                label = UiText.get(context, "Активный фильтр по типу (сохраняется)", "Active type filter (persisted)"),
+                options = prefs.visibleCategories().map { it to it.label(isRussian) },
+                selected = prefs.safeSelectedCategory,
+                onSelect = { onUpdatePrefs(prefs.copy(selectedCategory = it)) }
+            )
+
+            SentinelDropdownButton(
+                label = UiText.get(context, "Период просмотра журнала (сохраняется)", "Journal time window (persisted)"),
+                options = JournalRetentionWindow.entries.map { it to it.label(isRussian) },
+                selected = prefs.retentionWindow,
+                onSelect = { onUpdatePrefs(prefs.copy(retentionWindow = it)) }
+            )
+
+            RowSwitch(
+                label = UiText.get(context, "Показывать быстрые чипы-фильтры в «Журнале»", "Show quick filter chips on Journal tab"),
+                checked = prefs.showFilterChipsInJournal,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(showFilterChipsInJournal = it)) }
+            )
+
+            Text(
+                UiText.get(
+                    context,
+                    "Лимит отображаемых записей в ленте: ${prefs.safeMaxVisibleEntries}",
+                    "Max entries shown in Journal feed: ${prefs.safeMaxVisibleEntries}"
+                ),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Slider(
+                value = prefs.safeMaxVisibleEntries.toFloat(),
+                onValueChange = { v ->
+                    val stepped = ((v / 20f).roundToInt() * 20)
+                        .coerceIn(JournalPreferencesConfig.MIN_MAX_VISIBLE, JournalPreferencesConfig.MAX_MAX_VISIBLE)
+                    onUpdatePrefs(prefs.copy(maxVisibleEntries = stepped))
+                },
+                valueRange = JournalPreferencesConfig.MIN_MAX_VISIBLE.toFloat()..JournalPreferencesConfig.MAX_MAX_VISIBLE.toFloat()
+            )
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        UiText.get(context, "Какие типы событий показывать в ленте", "Event types visible in feed"),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        UiText.get(
+                            context,
+                            "Отключённые типы скрываются из ленты журнала, но не удаляются из зашифрованного хранилища.",
+                            "Disabled types are hidden from the Journal feed while remaining safely stored in the encrypted vault."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    for (cat in JournalCategoryFilter.entries) {
+                        if (cat == JournalCategoryFilter.ALL) continue
+                        val visible = cat !in prefs.safeHiddenCategories
+                        RowSwitch(
+                            label = cat.label(isRussian),
+                            checked = visible,
+                            onCheckedChange = { show ->
+                                onUpdatePrefs(prefs.toggleCategoryHidden(cat, hide = !show))
+                            }
+                        )
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = onResetFilters,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+            ) {
+                Text(UiText.get(context, "Сбросить фильтры журнала по умолчанию", "Reset journal filters to defaults"))
+            }
+
+            if (totalEventsCount > 0) {
+                OutlinedButton(
+                    onClick = { confirmClearOpen = true },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                ) {
+                    Text(UiText.get(context, "Очистить записи журнала ($totalEventsCount)", "Clear journal entries ($totalEventsCount)"))
+                }
+            }
+        }
+    }
+
+    if (confirmClearOpen) {
+        AlertDialog(
+            onDismissRequest = { confirmClearOpen = false },
+            title = { Text(UiText.get(context, "Очистить журнал?", "Clear journal?")) },
+            text = {
+                Text(
+                    UiText.get(
+                        context,
+                        "Будут удалены все $totalEventsCount записей журнала. Ключи шифрования Android Keystore и PIN-защита останутся нетронутыми.",
+                        "All $totalEventsCount journal entries will be removed. Android Keystore keys and PIN protection remain intact."
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClearOpen = false
+                        onClearJournalEntries()
+                    }
+                ) {
+                    Text(UiText.get(context, "Очистить", "Clear"), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearOpen = false }) {
+                    Text(UiText.get(context, "Отмена", "Cancel"))
+                }
+            }
+        )
     }
 }
 
@@ -2076,6 +2463,7 @@ internal fun CardOrderEditorCard(
     onToggleInlineButtons: (Boolean) -> Unit,
     onMoveUp: (ReorderableTab, String) -> Unit,
     onMoveDown: (ReorderableTab, String) -> Unit,
+    onMoveToTab: (ReorderableTab, ReorderableTab, String) -> Unit = { _, _, _ -> },
     onResetTab: (ReorderableTab) -> Unit,
     onResetAll: () -> Unit,
     modifier: Modifier = Modifier
@@ -2094,14 +2482,14 @@ internal fun CardOrderEditorCard(
             Text(
                 UiText.get(
                     context,
-                    "Настройте удобную последовательность карточек в каждом разделе («Обзор», «Звук», «Сеть», «Настройки»). Можно менять здесь или включить кнопки ↑ / ↓ прямо на карточках.",
-                    "Customize card order in each tab (Overview, Audio, Network, Settings). Reorder below or enable inline ↑ / ↓ buttons on every card."
+                    "Меняйте порядок карточек (↑ / ↓) в любом разделе и переносите модульные карточки между «Обзором», «Звуком» и «Сетью» кнопкой ⇄.",
+                    "Reorder cards (↑ / ↓) in any tab and move module cards across Overview, Audio and Network using ⇄."
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             RowSwitch(
-                label = UiText.get(context, "Кнопки ↑ / ↓ прямо на карточках во всех меню", "Inline ↑ / ↓ buttons on cards in all tabs"),
+                label = UiText.get(context, "Кнопки ⇄ / ↑ / ↓ прямо на карточках во всех меню", "Inline ⇄ / ↑ / ↓ buttons on cards in all tabs"),
                 checked = config.showInlineReorderButtons,
                 onCheckedChange = onToggleInlineButtons
             )
@@ -2113,6 +2501,8 @@ internal fun CardOrderEditorCard(
             )
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 cards.forEachIndexed { idx, cardId ->
+                    val targets = config.movableTargetsFor(selectedTab, cardId)
+                    var moveMenuOpen by remember(selectedTab, cardId) { mutableStateOf(false) }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.small,
@@ -2134,6 +2524,38 @@ internal fun CardOrderEditorCard(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            if (targets.isNotEmpty()) {
+                                Box {
+                                    OutlinedButton(
+                                        onClick = { moveMenuOpen = true },
+                                        modifier = Modifier.heightIn(min = 40.dp)
+                                    ) {
+                                        Text("⇄")
+                                    }
+                                    DropdownMenu(
+                                        expanded = moveMenuOpen,
+                                        onDismissRequest = { moveMenuOpen = false }
+                                    ) {
+                                        for (dest in targets) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        UiText.get(
+                                                            context,
+                                                            "Перенести в «${dest.label(true)}»",
+                                                            "Move to ${dest.label(false)}"
+                                                        )
+                                                    )
+                                                },
+                                                onClick = {
+                                                    moveMenuOpen = false
+                                                    onMoveToTab(selectedTab, dest, cardId)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             OutlinedButton(
                                 onClick = { onMoveUp(selectedTab, cardId) },
                                 enabled = idx > 0,
