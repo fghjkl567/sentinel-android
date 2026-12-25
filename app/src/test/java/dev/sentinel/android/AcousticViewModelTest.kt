@@ -158,7 +158,7 @@ class AcousticViewModelTest {
         assertTrue(viewModel.uiState.value.waterfallHistory.isEmpty())
 
         // Late sample callback after lock is ignored
-        emitter?.invoke(sample(dbfs = -15.0))
+        emitter.invoke(sample(dbfs = -15.0))
         idleMainLooper()
         assertNull(viewModel.uiState.value.dbfs)
 
@@ -250,9 +250,10 @@ class AcousticViewModelTest {
             (kotlin.math.sin(2.0 * kotlin.math.PI * 19_000.0 * i / 48_000.0) * 0.05 * Short.MAX_VALUE).toInt().toShort()
         }
         val frame19k = SpectrumAnalyzer.analyzeFrame(pcm19k, 48_000)
-        emitter!!.invoke(sample(dbfs = -52.0, normalized = frame19k.normalized))
+        val emit = requireNotNull(emitter)
+        emit.invoke(sample(dbfs = -52.0, normalized = frame19k.normalized))
         now = 11_000L
-        emitter!!.invoke(sample(dbfs = -48.0, normalized = frame19k.normalized))
+        emit.invoke(sample(dbfs = -48.0, normalized = frame19k.normalized))
         idleMainLooper()
 
         assertFalse(viewModel.uiState.value.noiseFloor.isCalibrating)

@@ -2,7 +2,7 @@
 
 <h1 align="center">Your conversation is your business.</h1>
 
-<p align="center"><strong>Sentinel (Skewy) — local-first modular audio, cellular and privacy diagnostics for Android.</strong><br>Inspect what your microphone picks up, review exposed mobile-network metadata and app permissions, and toggle off modules you do not need in one tap.</p>
+<p align="center"><strong>Sentinel — local-first modular audio, cellular and privacy diagnostics for Android.</strong><br>Inspect what your microphone picks up, review exposed mobile-network metadata and app permissions, and toggle off modules you do not need in one tap.</p>
 
 <p align="center">
   <a href="https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml"><img src="https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml/badge.svg" alt="Android CI"></a>

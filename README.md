@@ -2,7 +2,7 @@
 
 <h1 align="center">Ваш разговор — ваше дело.</h1>
 
-<p align="center"><strong>Sentinel (Skewy) — локальная модульная диагностика звука, сети и приватности Android.</strong><br>Узнавайте, что улавливает микрофон, что известно о мобильной сети, какие разрешения есть у приложения — и отключайте ненужные модули в один тап.</p>
+<p align="center"><strong>Sentinel — локальная модульная диагностика звука, сети и приватности Android.</strong><br>Узнавайте, что улавливает микрофон, что известно о мобильной сети, какие разрешения есть у приложения — и отключайте ненужные модули в один тап.</p>
 
 <p align="center">
   <a href="https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml"><img src="https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml/badge.svg" alt="Android CI"></a>

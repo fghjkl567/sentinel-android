@@ -107,6 +107,7 @@ internal class AndroidDevicePlaybackMonitor(
     }
 
     companion object {
+        @Suppress("DEPRECATION")
         internal fun usageToCategoryMask(usage: Int): Int = when (usage) {
             AudioAttributes.USAGE_NOTIFICATION,
             AudioAttributes.USAGE_NOTIFICATION_EVENT,

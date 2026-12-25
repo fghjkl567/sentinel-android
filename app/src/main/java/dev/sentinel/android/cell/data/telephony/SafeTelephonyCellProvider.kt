@@ -131,7 +131,7 @@ class SafeTelephonyCellProvider(
 
     @RequiresApi(29)
     private fun toTdscdmaTower(info: CellInfoTdscdma): CellTower? {
-        val id = info.cellIdentity as? CellIdentityTdscdma ?: return null
+        val id = info.cellIdentity
         val mcc = id.mccString?.toIntOrNull()?.takeIf { it in 1..999 } ?: return null
         val mnc = id.mncString?.toIntOrNull()?.takeIf { it in 0..999 } ?: return null
         val lac = validNonNegativeInt(id.lac) ?: return null

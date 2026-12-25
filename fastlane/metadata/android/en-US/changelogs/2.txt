@@ -1,0 +1,6 @@
+• Auto-Adaptive Environment Profile with full trigger auto-tuning (US, peak, bark, USB/BS) and Max Shield mode
+• 3 switchable Overview header styles (Tactical bar, Minimal, Compact row) and 1-tap Noise Mask toggle
+• Color-coded waterfall spectrogram showing white Sentinel masking bands over threat streaks + Journal transition logging
+• Zero-permission phone notification & self-audio filter with configurable post-sound echo grace window
+• Physical security (USB/Juice-Jacking, Anti-Tamper, µT radar), inline Journal maps, Dual-SIM on Wi-Fi, and Wi-Fi router classification
+• API key retention across updates, portable encrypted .skeys backup, and ART Baseline Profile startup acceleration

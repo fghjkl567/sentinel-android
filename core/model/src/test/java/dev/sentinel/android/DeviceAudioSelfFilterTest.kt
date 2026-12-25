@@ -109,7 +109,7 @@ class DeviceAudioSelfFilterTest {
         )
         assertTrue(masked.uiEntryAdded?.maskingActive == true)
         assertTrue(masked.journalEntryToLog?.maskingActive == true)
-        assertTrue(masked.journalEntryToLog!!.toJournalMessage(isRussian = true).contains("Маскировка активна"))
+        assertTrue(masked.journalEntryToLog?.toJournalMessage(isRussian = true)?.contains("Маскировка активна") == true)
 
         // Masking stops -> immediate transition entry capturing post-masking calm state
         val afterMask = tracker.observe(
@@ -120,7 +120,8 @@ class DeviceAudioSelfFilterTest {
             background = true,
             maskingActive = false
         )
-        assertTrue(afterMask.uiEntryAdded != null && !afterMask.uiEntryAdded!!.maskingActive)
+        val afterUi = afterMask.uiEntryAdded
+        assertTrue(afterUi != null && !afterUi.maskingActive)
         assertTrue(afterMask.journalEntryToLog != null)
     }
 }
