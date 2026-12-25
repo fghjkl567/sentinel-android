@@ -18,11 +18,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +74,14 @@ internal fun DashboardScreen(
     tiles: List<DashboardTileItem>,
     onToggleDetailed: () -> Unit,
     onOpenSettings: () -> Unit,
+    activeProfileId: String? = null,
+    autoProfileConfig: AutoProfileConfig = AutoProfileConfig.Defaults,
+    customProfiles: List<AppEnvironmentProfile> = emptyList(),
+    profileStatusHint: String? = null,
+    onApplyProfile: (AppEnvironmentProfile) -> Unit = {},
+    onToggleAutoProfile: (Boolean) -> Unit = {},
+    onCalibrateAutoProfileNow: () -> Unit = {},
+    onOpenProfileSettings: () -> Unit = onOpenSettings,
     onOpenPrivacyDashboard: () -> Unit = {},
     onOpenAppAudit: () -> Unit = {},
     onAcousticPrimaryAction: () -> Unit,
@@ -143,6 +157,109 @@ internal fun DashboardScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+
+                // Quick Environment & Auto-Profile control bar right at top of Overview
+                val allProfiles = remember(customProfiles) {
+                    AppEnvironmentProfileCatalog.builtIns + customProfiles
+                }
+                val currentProfile = allProfiles.firstOrNull { it.id == activeProfileId }
+                var profileMenuOpen by remember { mutableStateOf(false) }
+                val activeProfileLabel = when {
+                    autoProfileConfig.enabled && currentProfile != null ->
+                        UiText.get(context, "Авто · ${currentProfile.nameRu}", "Auto · ${currentProfile.nameEn}")
+                    autoProfileConfig.enabled ->
+                        UiText.get(context, "Авто-профиль (ВКЛ)", "Auto profile (ON)")
+                    currentProfile != null ->
+                        UiText.get(context, "Профиль: ${currentProfile.nameRu}", "Profile: ${currentProfile.nameEn}")
+                    else ->
+                        UiText.get(context, "Профиль: Выбрать", "Profile: Choose")
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { profileMenuOpen = true },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                        ) {
+                            Text(
+                                text = "$activeProfileLabel ▾",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = profileMenuOpen,
+                            onDismissRequest = { profileMenuOpen = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (autoProfileConfig.enabled) {
+                                            UiText.get(context, "✓ Авто-профиль (выключить)", "✓ Auto profile (turn off)")
+                                        } else {
+                                            UiText.get(context, "Авто-профиль (умная подстройка)", "Auto profile (smart adapt)")
+                                        },
+                                        color = if (autoProfileConfig.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    profileMenuOpen = false
+                                    onToggleAutoProfile(!autoProfileConfig.enabled)
+                                }
+                            )
+                            for (p in allProfiles) {
+                                val selected = !autoProfileConfig.enabled && p.id == activeProfileId
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = if (selected) "✓ ${p.displayName(isRussian)}" else p.displayName(isRussian),
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    },
+                                    onClick = {
+                                        profileMenuOpen = false
+                                        if (autoProfileConfig.enabled) onToggleAutoProfile(false)
+                                        onApplyProfile(p)
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        UiText.get(context, "Настроить профили и калибровку →", "Configure profiles & calibration →"),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                onClick = {
+                                    profileMenuOpen = false
+                                    onOpenProfileSettings()
+                                }
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = onCalibrateAutoProfileNow,
+                        modifier = Modifier.heightIn(min = 46.dp)
+                    ) {
+                        Text(
+                            UiText.get(context, "Калибр.", "Adapt"),
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (!profileStatusHint.isNullOrBlank()) {
+                    Text(
+                        text = profileStatusHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

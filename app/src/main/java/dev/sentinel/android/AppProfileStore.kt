@@ -11,6 +11,35 @@ internal class AppProfileStore(context: Context) {
         prefs.edit().putString(KEY_ACTIVE_ID, id.orEmpty()).apply()
     }
 
+    fun loadAutoConfig(): AutoProfileConfig = AutoProfileConfig(
+        enabled = prefs.getBoolean(KEY_AUTO_ENABLED, false),
+        applyMode = AutoProfileApplyMode.entries.firstOrNull {
+            it.name == prefs.getString(KEY_AUTO_MODE, AutoProfileApplyMode.AUTO_APPLY.name)
+        } ?: AutoProfileApplyMode.AUTO_APPLY,
+        autoCalibrateNoiseThreshold = prefs.getBoolean(KEY_AUTO_CALIB_NOISE, true),
+        adaptCellularAndTravelRules = prefs.getBoolean(KEY_AUTO_ADAPT_CELL, true),
+        keepDiscreetUntouched = prefs.getBoolean(KEY_AUTO_KEEP_DISCREET, true),
+        respectNightQuietHours = prefs.getBoolean(KEY_AUTO_NIGHT, true),
+        switchCooldownMinutes = prefs.getInt(KEY_AUTO_COOLDOWN_MIN, AutoProfileConfig.DEFAULT_COOLDOWN_MINUTES)
+            .coerceIn(AutoProfileConfig.MIN_COOLDOWN_MINUTES, AutoProfileConfig.MAX_COOLDOWN_MINUTES),
+        lastAutoSwitchEpochMs = prefs.getLong(KEY_AUTO_LAST_TS, 0L),
+        lastDetectedProfileId = prefs.getString(KEY_AUTO_LAST_ID, null)?.takeIf { it.isNotBlank() }
+    )
+
+    fun saveAutoConfig(config: AutoProfileConfig) {
+        prefs.edit()
+            .putBoolean(KEY_AUTO_ENABLED, config.enabled)
+            .putString(KEY_AUTO_MODE, config.applyMode.name)
+            .putBoolean(KEY_AUTO_CALIB_NOISE, config.autoCalibrateNoiseThreshold)
+            .putBoolean(KEY_AUTO_ADAPT_CELL, config.adaptCellularAndTravelRules)
+            .putBoolean(KEY_AUTO_KEEP_DISCREET, config.keepDiscreetUntouched)
+            .putBoolean(KEY_AUTO_NIGHT, config.respectNightQuietHours)
+            .putInt(KEY_AUTO_COOLDOWN_MIN, config.safeCooldownMinutes)
+            .putLong(KEY_AUTO_LAST_TS, config.lastAutoSwitchEpochMs)
+            .putString(KEY_AUTO_LAST_ID, config.lastDetectedProfileId.orEmpty())
+            .apply()
+    }
+
     fun loadCustomProfiles(): List<AppEnvironmentProfile> =
         AppEnvironmentProfileCatalog.deserializeCustom(prefs.getString(KEY_CUSTOM_PROFILES, null))
 
@@ -35,13 +64,33 @@ internal class AppProfileStore(context: Context) {
     }
 
     fun resetDefaults() {
-        prefs.edit().remove(KEY_ACTIVE_ID).apply()
+        prefs.edit()
+            .remove(KEY_ACTIVE_ID)
+            .remove(KEY_AUTO_ENABLED)
+            .remove(KEY_AUTO_MODE)
+            .remove(KEY_AUTO_CALIB_NOISE)
+            .remove(KEY_AUTO_ADAPT_CELL)
+            .remove(KEY_AUTO_KEEP_DISCREET)
+            .remove(KEY_AUTO_NIGHT)
+            .remove(KEY_AUTO_COOLDOWN_MIN)
+            .remove(KEY_AUTO_LAST_TS)
+            .remove(KEY_AUTO_LAST_ID)
+            .apply()
     }
 
     companion object {
         private const val FILE = "sentinel_app_profiles"
         private const val KEY_ACTIVE_ID = "active_profile_id"
         private const val KEY_CUSTOM_PROFILES = "custom_profiles_v1"
+        private const val KEY_AUTO_ENABLED = "auto_profile_enabled"
+        private const val KEY_AUTO_MODE = "auto_profile_mode"
+        private const val KEY_AUTO_CALIB_NOISE = "auto_profile_calib_noise"
+        private const val KEY_AUTO_ADAPT_CELL = "auto_profile_adapt_cell"
+        private const val KEY_AUTO_KEEP_DISCREET = "auto_profile_keep_discreet"
+        private const val KEY_AUTO_NIGHT = "auto_profile_night"
+        private const val KEY_AUTO_COOLDOWN_MIN = "auto_profile_cooldown_min"
+        private const val KEY_AUTO_LAST_TS = "auto_profile_last_ts"
+        private const val KEY_AUTO_LAST_ID = "auto_profile_last_id"
         private const val MAX_CUSTOM_PROFILES = 16
     }
 }

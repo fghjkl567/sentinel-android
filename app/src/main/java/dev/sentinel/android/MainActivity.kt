@@ -503,6 +503,7 @@ private fun SentinelApp(
     var offlineStorageConfig by remember(offlineStorageStore) { mutableStateOf(offlineStorageStore.load()) }
     var activeProfileId by remember(appProfileStore) { mutableStateOf(appProfileStore.loadActiveProfileId()) }
     var customProfiles by remember(appProfileStore) { mutableStateOf(appProfileStore.loadCustomProfiles()) }
+    var autoProfileConfig by remember(appProfileStore) { mutableStateOf(appProfileStore.loadAutoConfig()) }
     var profileApplyStatus by remember { mutableStateOf<String?>(null) }
     var offlineCacheStats by remember { mutableStateOf(OfflineCacheStats()) }
     var offlineStorageStatus by remember { mutableStateOf<String?>(null) }
@@ -2071,6 +2072,112 @@ private fun SentinelApp(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
+                        fun applyEnvironmentProfile(prof: AppEnvironmentProfile, customBanner: String? = null) {
+                            val isRu = UiText.isRussian(context)
+                            val nextMon = prof.applyToMonitor(monitorConfig)
+                            monitorConfig = nextMon
+                            monitorConfigStore.saveMonitor(nextMon)
+                            val nextTrig = triggerConfig.copy(thresholdDbfs = prof.peakTriggerThresholdDbfs)
+                            triggerConfig = nextTrig
+                            monitorConfigStore.saveTrigger(nextTrig)
+                            val nextOff = prof.applyToOfflineStorage(offlineStorageConfig)
+                            offlineStorageConfig = nextOff
+                            offlineStorageStore.save(nextOff)
+                            val nextDis = prof.applyToDiscreet(discreetConfig)
+                            discreetConfig = nextDis
+                            discreetModeStore.save(nextDis)
+                            cellularHandle.ifInitialized { c ->
+                                c.updateAutoVerifyConfig(prof.applyToAutoVerify(c.uiState.value.autoVerifyConfig))
+                                c.updateBlacklistRules(prof.applyToBlacklist(c.uiState.value.blacklistRules))
+                            }
+                            activeProfileId = prof.id
+                            appProfileStore.saveActiveProfileId(prof.id)
+                            profileApplyStatus = customBanner ?: UiText.get(
+                                isRu,
+                                "Применён профиль «${prof.displayName(true)}».",
+                                "Applied profile “${prof.displayName(false)}”."
+                            )
+                            recordEvent(
+                                "PROFILE",
+                                customBanner ?: UiText.get(
+                                    isRu,
+                                    "Активирован профиль среды: ${prof.displayName(true)}",
+                                    "Activated environment profile: ${prof.displayName(false)}"
+                                )
+                            )
+                        }
+
+                        fun sampleEnvironmentContext(): EnvironmentContextSnapshot {
+                            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                            var onWifi = false
+                            var onCell = false
+                            if (cm != null && android.os.Build.VERSION.SDK_INT >= 23) {
+                                val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull()
+                                if (caps != null) {
+                                    onWifi = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                                    onCell = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)
+                                }
+                            }
+                            val openWifi = wirelessState?.snapshot?.wifiNetworks?.any { ap ->
+                                val cap = ap.capabilities.uppercase(Locale.US)
+                                cap.isNotBlank() && !cap.contains("WPA") && !cap.contains("RSN") && !cap.contains("SAE") && !cap.contains("WEP")
+                            } == true
+                            val ambientDbfs = acousticState?.dbfs ?: monitorServiceState.lastDbfs
+                            val cellChanges = cellularState?.timeline?.size ?: 0
+                            val hour24 = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                            return EnvironmentContextSnapshot(
+                                onWifi = onWifi,
+                                openOrUnsecuredWifi = openWifi,
+                                onCellularData = onCell,
+                                ambientDbfs = ambientDbfs,
+                                recentCellChanges = cellChanges,
+                                hourOfDay24 = hour24
+                            )
+                        }
+
+                        fun runAutoProfileCalibration(forceApply: Boolean) {
+                            val isRu = UiText.isRussian(context)
+                            val nowMs = System.currentTimeMillis()
+                            val rec = AutoAdaptiveProfileEngine.evaluate(
+                                context = sampleEnvironmentContext(),
+                                config = autoProfileConfig,
+                                currentDiscreet = discreetConfig,
+                                nowEpochMs = nowMs
+                            )
+                            val reason = if (isRu) rec.reasonRu else rec.reasonEn
+                            if (!forceApply && rec.cooldownActive) return
+                            if (forceApply || autoProfileConfig.applyMode == AutoProfileApplyMode.AUTO_APPLY) {
+                                val updatedAuto = autoProfileConfig.copy(
+                                    lastAutoSwitchEpochMs = nowMs,
+                                    lastDetectedProfileId = rec.baseProfile.id
+                                )
+                                autoProfileConfig = updatedAuto
+                                appProfileStore.saveAutoConfig(updatedAuto)
+                                applyEnvironmentProfile(
+                                    prof = rec.calibratedProfile,
+                                    customBanner = UiText.get(isRu, "Авто-профиль → $reason", "Auto profile → $reason")
+                                )
+                            } else {
+                                profileApplyStatus = UiText.get(
+                                    isRu,
+                                    "Рекомендация авто-профиля: $reason",
+                                    "Auto profile suggestion: $reason"
+                                )
+                            }
+                        }
+
+                        LaunchedEffect(
+                            unlocked,
+                            deferredModulesReady,
+                            autoProfileConfig.enabled,
+                            autoProfileConfig.applyMode,
+                            cellularState?.timeline?.size
+                        ) {
+                            if (unlocked && deferredModulesReady && autoProfileConfig.enabled) {
+                                runAutoProfileCalibration(forceApply = false)
+                            }
+                        }
+
                         when (activeTab) {
                             SentinelTab.OVERVIEW -> {
                                 val hygieneEval = hygieneState?.snapshot?.let { DeviceHygieneEvaluator.evaluate(it, isRussianNow) }
@@ -2282,6 +2389,31 @@ private fun SentinelApp(
                                     tiles = tiles,
                                     onToggleDetailed = toggleDetail,
                                     onOpenSettings = { navigateTo(SentinelTab.SETTINGS) },
+                                    activeProfileId = activeProfileId,
+                                    autoProfileConfig = autoProfileConfig,
+                                    customProfiles = customProfiles,
+                                    profileStatusHint = profileApplyStatus,
+                                    onApplyProfile = { prof -> applyEnvironmentProfile(prof) },
+                                    onToggleAutoProfile = { enabled ->
+                                        val next = autoProfileConfig.copy(enabled = enabled)
+                                        autoProfileConfig = next
+                                        appProfileStore.saveAutoConfig(next)
+                                        if (enabled) {
+                                            runAutoProfileCalibration(forceApply = true)
+                                        } else {
+                                            profileApplyStatus = UiText.get(
+                                                context,
+                                                "Авто-профиль выключен (ручное управление).",
+                                                "Auto profile disabled (manual mode)."
+                                            )
+                                        }
+                                    },
+                                    onCalibrateAutoProfileNow = {
+                                        runAutoProfileCalibration(forceApply = true)
+                                    },
+                                    onOpenProfileSettings = {
+                                        navigateTo(SentinelTab.SETTINGS, "app_profiles")
+                                    },
                                     onOpenPrivacyDashboard = { AppPermissionAuditInspector.openPrivacyDashboard(context) },
                                     onOpenAppAudit = {
                                         navigateTo(SentinelTab.SETTINGS, if (moduleConfig.appAuditEnabled) "app_audit" else "modules")
@@ -2999,33 +3131,26 @@ private fun SentinelApp(
                                             "app_profiles" -> AppProfilesCard(
                                                 activeProfileId = activeProfileId,
                                                 customProfiles = customProfiles,
+                                                autoProfileConfig = autoProfileConfig,
                                                 statusMessage = profileApplyStatus,
                                                 onApplyProfile = { prof ->
-                                                    val isRu = UiText.isRussian(context)
-                                                    val nextMon = prof.applyToMonitor(monitorConfig)
-                                                    monitorConfig = nextMon
-                                                    monitorConfigStore.saveMonitor(nextMon)
-                                                    val nextOff = prof.applyToOfflineStorage(offlineStorageConfig)
-                                                    offlineStorageConfig = nextOff
-                                                    offlineStorageStore.save(nextOff)
-                                                    val nextDis = prof.applyToDiscreet(discreetConfig)
-                                                    discreetConfig = nextDis
-                                                    discreetModeStore.save(nextDis)
-                                                    cellularHandle.ifInitialized { c ->
-                                                        c.updateAutoVerifyConfig(prof.applyToAutoVerify(c.uiState.value.autoVerifyConfig))
-                                                        c.updateBlacklistRules(prof.applyToBlacklist(c.uiState.value.blacklistRules))
+                                                    if (autoProfileConfig.enabled) {
+                                                        val disabled = autoProfileConfig.copy(enabled = false)
+                                                        autoProfileConfig = disabled
+                                                        appProfileStore.saveAutoConfig(disabled)
                                                     }
-                                                    activeProfileId = prof.id
-                                                    appProfileStore.saveActiveProfileId(prof.id)
-                                                    profileApplyStatus = UiText.get(
-                                                        isRu,
-                                                        "Применён профиль «${prof.displayName(true)}».",
-                                                        "Applied profile “${prof.displayName(false)}”."
-                                                    )
-                                                    recordEvent(
-                                                        "PROFILE",
-                                                        UiText.get(isRu, "Активирован профиль среды: ${prof.displayName(true)}", "Environment profile activated: ${prof.displayName(false)}")
-                                                    )
+                                                    applyEnvironmentProfile(prof)
+                                                },
+                                                onUpdateAutoProfileConfig = { next ->
+                                                    val wasEnabled = autoProfileConfig.enabled
+                                                    autoProfileConfig = next
+                                                    appProfileStore.saveAutoConfig(next)
+                                                    if (!wasEnabled && next.enabled) {
+                                                        runAutoProfileCalibration(forceApply = true)
+                                                    }
+                                                },
+                                                onCalibrateAutoProfileNow = {
+                                                    runAutoProfileCalibration(forceApply = true)
                                                 },
                                                 onSaveCustomProfile = { customName ->
                                                     val isRu = UiText.isRussian(context)
@@ -3735,6 +3860,7 @@ private fun SentinelApp(
                                                     offlineStorageConfig = offlineStorageStore.resetDefaults()
                                                     appProfileStore.resetDefaults()
                                                     activeProfileId = null
+                                                    autoProfileConfig = AutoProfileConfig.Defaults
                                                     selectedSettingsCategory = null
                                                     journalCategory = JournalCategoryFilter.ALL
                                                     journalWindow = JournalRetentionWindow.ALL

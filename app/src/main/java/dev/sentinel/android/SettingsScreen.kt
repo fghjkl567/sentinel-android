@@ -1340,8 +1340,11 @@ internal fun CellVerificationAndBlacklistCard(
 internal fun AppProfilesCard(
     activeProfileId: String?,
     customProfiles: List<AppEnvironmentProfile>,
+    autoProfileConfig: AutoProfileConfig = AutoProfileConfig.Defaults,
     statusMessage: String? = null,
     onApplyProfile: (AppEnvironmentProfile) -> Unit,
+    onUpdateAutoProfileConfig: (AutoProfileConfig) -> Unit = {},
+    onCalibrateAutoProfileNow: () -> Unit = {},
     onSaveCustomProfile: (String) -> Unit,
     onDeleteCustomProfile: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -1375,6 +1378,99 @@ internal fun AppProfilesCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            // Auto-Adaptive Profile section
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(
+                    1.dp,
+                    if (autoProfileConfig.enabled) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                )
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            UiText.get(context, "Авто-профиль (самокалибровка)", "Auto-Adaptive Profile"),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        StatusPill(
+                            text = if (autoProfileConfig.enabled) UiText.get(context, "Активен", "Active") else UiText.get(context, "Выкл", "Off"),
+                            tone = if (autoProfileConfig.enabled) StatusTone.OK else StatusTone.NEUTRAL
+                        )
+                    }
+                    Text(
+                        UiText.get(
+                            context,
+                            "Локально анализирует Wi-Fi (защищённый/открытый/улица), текущий шумовой фон (dBFS), смену БС и ночные часы — сам подбирает профиль и калибрует порог звука.",
+                            "Locally evaluates Wi-Fi (secured/open/mobile), live ambient dBFS floor, cell handovers and night hours to pick the best profile and calibrate trigger thresholds."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    RowSwitch(
+                        label = UiText.get(context, "Включить Авто-профиль", "Enable Auto-Adaptive Profile"),
+                        checked = autoProfileConfig.enabled,
+                        onCheckedChange = { onUpdateAutoProfileConfig(autoProfileConfig.copy(enabled = it)) }
+                    )
+                    if (autoProfileConfig.enabled) {
+                        RowSwitch(
+                            label = UiText.get(context, "Применять автоматически (иначе только подсказка)", "Auto-apply switches (otherwise suggest only)"),
+                            checked = autoProfileConfig.applyMode == AutoProfileApplyMode.AUTO_APPLY,
+                            onCheckedChange = {
+                                onUpdateAutoProfileConfig(
+                                    autoProfileConfig.copy(
+                                        applyMode = if (it) AutoProfileApplyMode.AUTO_APPLY else AutoProfileApplyMode.SUGGEST_ONLY
+                                    )
+                                )
+                            }
+                        )
+                        RowSwitch(
+                            label = UiText.get(context, "Автокалибровать порог звука под текущий фон", "Auto-calibrate acoustic threshold to room floor"),
+                            checked = autoProfileConfig.autoCalibrateNoiseThreshold,
+                            onCheckedChange = { onUpdateAutoProfileConfig(autoProfileConfig.copy(autoCalibrateNoiseThreshold = it)) }
+                        )
+                        RowSwitch(
+                            label = UiText.get(context, "Не менять маскировку/ярлык (Discreet) автоматически", "Keep Discreet Mode / launcher icon untouched"),
+                            checked = autoProfileConfig.keepDiscreetUntouched,
+                            onCheckedChange = { onUpdateAutoProfileConfig(autoProfileConfig.copy(keepDiscreetUntouched = it)) }
+                        )
+                        RowSwitch(
+                            label = UiText.get(context, "Ночной тихий режим (23:00–07:00)", "Night quiet hours (23:00–07:00)"),
+                            checked = autoProfileConfig.respectNightQuietHours,
+                            onCheckedChange = { onUpdateAutoProfileConfig(autoProfileConfig.copy(respectNightQuietHours = it)) }
+                        )
+                        Text(
+                            UiText.get(
+                                context,
+                                "Пауза (кулдаун) между автопереключениями: ${autoProfileConfig.safeCooldownMinutes} мин",
+                                "Cooldown between auto switches: ${autoProfileConfig.safeCooldownMinutes} min"
+                            ),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Slider(
+                            value = autoProfileConfig.safeCooldownMinutes.toFloat(),
+                            onValueChange = {
+                                onUpdateAutoProfileConfig(autoProfileConfig.copy(switchCooldownMinutes = it.roundToInt()))
+                            },
+                            valueRange = AutoProfileConfig.MIN_COOLDOWN_MINUTES.toFloat()..AutoProfileConfig.MAX_COOLDOWN_MINUTES.toFloat()
+                        )
+                    }
+                    Button(
+                        onClick = onCalibrateAutoProfileNow,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                    ) {
+                        Text(UiText.get(context, "Откалибровать и подобрать сейчас", "Calibrate & adapt now"))
+                    }
+                }
+            }
             for (profile in allProfiles) {
                 val selected = profile.id == activeProfileId
                 Surface(
