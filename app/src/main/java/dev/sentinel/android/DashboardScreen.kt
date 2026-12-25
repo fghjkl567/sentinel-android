@@ -160,8 +160,8 @@ internal fun DashboardScreen(
                 Text(
                     UiText.get(
                         context,
-                        "Локальная диагностика приватности · FLAG_SECURE",
-                        "Local privacy diagnostics · FLAG_SECURE"
+                        "v${BuildConfig.VERSION_NAME} · Локальная диагностика · FLAG_SECURE",
+                        "v${BuildConfig.VERSION_NAME} · Local privacy · FLAG_SECURE"
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -2033,6 +2033,39 @@ internal fun SettingsCategoryDirectory(
                     }
                 }
             }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Sentinel ${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = UiText.get(
+                                context,
+                                "Сборка ${BuildConfig.VERSION_CODE} · FLAG_SECURE · The Unlicense",
+                                "Build ${BuildConfig.VERSION_CODE} · FLAG_SECURE · The Unlicense"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    StatusPill(
+                        text = if (BuildConfig.OFFLINE_ONLY) "Offline" else "Full",
+                        tone = StatusTone.OK
+                    )
+                }
+            }
         }
     }
 }

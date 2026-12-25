@@ -273,8 +273,8 @@ internal object MapTileLoader {
                 connectTimeout = 5_000
                 readTimeout = 5_000
                 val ua = when (source) {
-                    MapTileSource.OSM_STANDARD -> "SentinelAndroid/0.1.0 (+https://github.com/fghjkl567/sentinel-android)"
-                    else -> "Mozilla/5.0 (Linux; Android 14) SentinelAndroid/0.1.0"
+                    MapTileSource.OSM_STANDARD -> "Sentinel/${BuildConfig.VERSION_NAME} (+https://github.com/fghjkl567/sentinel-android)"
+                    else -> "Mozilla/5.0 (Linux; Android 14) Sentinel/${BuildConfig.VERSION_NAME}"
                 }
                 setRequestProperty("User-Agent", ua)
                 if (source == MapTileSource.OSM_STANDARD) {
