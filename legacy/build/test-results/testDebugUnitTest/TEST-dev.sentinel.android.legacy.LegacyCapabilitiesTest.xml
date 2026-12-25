@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="dev.sentinel.android.legacy.LegacyCapabilitiesTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-25T07:56:08" hostname="vmveny" time="0.132">
-  <properties/>
-  <testcase name="boundaryDescriptionHonorsApi14And19SecurityCaveats" classname="dev.sentinel.android.legacy.LegacyCapabilitiesTest" time="0.059"/>
-  <testcase name="sharedCoreModelDspWorksInLegacyModule" classname="dev.sentinel.android.legacy.LegacyCapabilitiesTest" time="0.072"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>
