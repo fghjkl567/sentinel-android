@@ -45,6 +45,8 @@ internal class CellularViewModel(
     private val limitsProvider: () -> StorageLimitsConfig = { StorageLimitsConfig.Defaults },
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val persistApiKeys: Boolean = false,
+    private val shouldPersistApiKeys: () -> Boolean = { persistApiKeys },
+    private val shouldClearRamOnLock: () -> Boolean = { true },
     private val loadSavedApiKeys: () -> StoredApiKeys = { StoredApiKeys() },
     private val saveApiKeys: (StoredApiKeys) -> Unit = {},
     private val offlineOnly: Boolean = BuildConfig.OFFLINE_ONLY,
@@ -112,7 +114,7 @@ internal class CellularViewModel(
     private var lastIsRussian: Boolean = true
 
     init {
-        if (persistApiKeys) {
+        if (shouldPersistApiKeys()) {
             val saved = runCatching { loadSavedApiKeys() }.getOrDefault(StoredApiKeys())
             state.value = state.value.copy(
                 openCellIdKey = saved.openCellIdKey,
@@ -272,7 +274,7 @@ internal class CellularViewModel(
 
     @MainThread
     fun reloadSavedApiKeys() {
-        if (!persistApiKeys) return
+        if (!shouldPersistApiKeys()) return
         val saved = runCatching { loadSavedApiKeys() }.getOrDefault(StoredApiKeys())
         state.value = state.value.copy(
             openCellIdKey = saved.openCellIdKey,
@@ -281,12 +283,30 @@ internal class CellularViewModel(
     }
 
     @MainThread
+    fun applySavedApiKeys(saved: StoredApiKeys) {
+        val normalized = saved.normalized()
+        state.value = state.value.copy(
+            openCellIdKey = normalized.openCellIdKey,
+            unwiredLabsToken = normalized.unwiredLabsToken
+        )
+        if (shouldPersistApiKeys()) {
+            val current = runCatching { loadSavedApiKeys() }.getOrDefault(StoredApiKeys())
+            saveApiKeys(
+                current.copy(
+                    openCellIdKey = normalized.openCellIdKey,
+                    unwiredLabsToken = normalized.unwiredLabsToken
+                )
+            )
+        }
+    }
+
+    @MainThread
     fun clearSavedApiKeys() {
         state.value = state.value.copy(
             openCellIdKey = "",
             unwiredLabsToken = ""
         )
-        if (persistApiKeys) {
+        if (shouldPersistApiKeys()) {
             val current = runCatching { loadSavedApiKeys() }.getOrDefault(StoredApiKeys())
             saveApiKeys(current.copy(openCellIdKey = "", unwiredLabsToken = ""))
         }
@@ -308,7 +328,7 @@ internal class CellularViewModel(
         if (state.value.isVerifyingHybrid) return
         val trimmed = value.take(MAX_API_KEY_LENGTH)
         state.value = state.value.copy(unwiredLabsToken = trimmed)
-        if (persistApiKeys) {
+        if (shouldPersistApiKeys()) {
             val current = runCatching { loadSavedApiKeys() }.getOrDefault(StoredApiKeys())
             saveApiKeys(current.copy(openCellIdKey = state.value.openCellIdKey, unwiredLabsToken = trimmed))
         }
@@ -326,7 +346,7 @@ internal class CellularViewModel(
         if (state.value.isLookingUpOpenCellId) return
         val trimmed = value.take(MAX_API_KEY_LENGTH)
         state.value = state.value.copy(openCellIdKey = trimmed)
-        if (persistApiKeys) {
+        if (shouldPersistApiKeys()) {
             val current = runCatching { loadSavedApiKeys() }.getOrDefault(StoredApiKeys())
             saveApiKeys(current.copy(openCellIdKey = trimmed, unwiredLabsToken = state.value.unwiredLabsToken))
         }
@@ -1023,7 +1043,7 @@ internal class CellularViewModel(
         val submittedKey = current.openCellIdKey
         lastIsRussian = isRussian
         state.value = current.copy(
-            openCellIdKey = if (persistApiKeys) current.openCellIdKey else "",
+            openCellIdKey = if (shouldPersistApiKeys()) current.openCellIdKey else "",
             isLookingUpOpenCellId = true,
             openCellIdStatus = UiText.get(isRussian, "Запрос отправляется в OpenCellID…", "Sending request to OpenCellID…")
         )
@@ -1172,7 +1192,7 @@ internal class CellularViewModel(
         state.value = current.copy(
             snapshot = CellSnapshot(current.snapshot.cells),
             findings = recomputedFindings,
-            openCellIdKey = if (persistApiKeys) current.openCellIdKey else "",
+            openCellIdKey = if (shouldPersistApiKeys()) current.openCellIdKey else "",
             openCellIdStatus = null,
             isLookingUpOpenCellId = false,
             isBatchVerifyingCells = false
@@ -1208,7 +1228,7 @@ internal class CellularViewModel(
         val policy = current.autoVerifyConfig.effectiveForOffline(offlineOnly)
         lastIsRussian = isRussian
         state.value = current.copy(
-            unwiredLabsToken = if (persistApiKeys) current.unwiredLabsToken else "",
+            unwiredLabsToken = if (shouldPersistApiKeys()) current.unwiredLabsToken else "",
             isVerifyingHybrid = true,
             hybridStatus = UiText.get(
                 isRussian,
@@ -1405,8 +1425,11 @@ internal class CellularViewModel(
         previousSnapshotCells = emptyList()
         changeTimeline.clear()
         clearLookupCache()
+        val keepKeysInRam = !shouldClearRamOnLock()
         state.value = CellularUiState(
             permissionGranted = state.value.permissionGranted,
+            openCellIdKey = if (keepKeysInRam) state.value.openCellIdKey else "",
+            unwiredLabsToken = if (keepKeysInRam) state.value.unwiredLabsToken else "",
             cachedTowerCount = state.value.cachedTowerCount,
             trackedBaselineCount = baselineTracker.size,
             autoVerifyConfig = state.value.autoVerifyConfig,

@@ -660,6 +660,7 @@ internal fun StartupPermissionsDialog(
 
 @Composable
 internal fun GlobalResetCard(
+    preserveApiKeysOnReset: Boolean = true,
     onConfirmResetAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -673,11 +674,19 @@ internal fun GlobalResetCard(
                 helpTopicId = "reset_all"
             )
             Text(
-                UiText.get(
-                    context,
-                    "Вернёт тему (AMOLED Кобальт), модули, карту, спойлер сот, триггеры, маскирование, квоты и фильтры журнала к значениям по умолчанию. PIN и зашифрованный журнал не удаляются.",
-                    "Restores theme (AMOLED Cobalt), modules, map, cell spoiler, triggers, masking, quotas and journal filters to defaults. PIN and encrypted journal are preserved."
-                ),
+                if (preserveApiKeysOnReset) {
+                    UiText.get(
+                        context,
+                        "Вернёт тему (AMOLED Кобальт), модули, карту, спойлер сот, триггеры, маскирование, квоты и фильтры журнала к значениям по умолчанию. PIN, зашифрованный журнал и API-ключи сохранятся.",
+                        "Restores theme (AMOLED Cobalt), modules, map, cell spoiler, triggers, masking, quotas and journal filters to defaults. PIN, encrypted journal and API keys are preserved."
+                    )
+                } else {
+                    UiText.get(
+                        context,
+                        "Вернёт все настройки к значениям по умолчанию и также очистит сохранённые API-ключи (по вашей настройке). PIN и зашифрованный журнал не удаляются.",
+                        "Restores all settings to defaults and also clears saved API keys (per your retention policy). PIN and encrypted journal are preserved."
+                    )
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -698,11 +707,19 @@ internal fun GlobalResetCard(
             title = { Text(UiText.get(context, "Сбросить все настройки?", "Reset all settings?")) },
             text = {
                 Text(
-                    UiText.get(
-                        context,
-                        "Все настройки интерфейса, модулей, карт, триггеров, реакций и лимитов вернутся по умолчанию. PIN-защита и зашифрованный журнал останутся нетронутыми.",
-                        "All UI, module, map, trigger, reaction and quota settings will return to defaults. Your PIN and encrypted journal will remain untouched."
-                    )
+                    if (preserveApiKeysOnReset) {
+                        UiText.get(
+                            context,
+                            "Все настройки интерфейса, модулей, карт, триггеров, реакций и лимитов вернутся по умолчанию. PIN-защита, зашифрованный журнал и сохранённые API-ключи останутся нетронутыми.",
+                            "All UI, module, map, trigger, reaction and quota settings will return to defaults. Your PIN, encrypted journal and saved API keys will remain untouched."
+                        )
+                    } else {
+                        UiText.get(
+                            context,
+                            "Все настройки и сохранённые API-ключи будут сброшены. PIN-защита и зашифрованный журнал останутся нетронутыми.",
+                            "All settings and saved API keys will be cleared. Your PIN and encrypted journal will remain untouched."
+                        )
+                    }
                 )
             },
             confirmButton = {
@@ -730,35 +747,81 @@ internal fun ProviderKeysCard(
     unwiredLabsToken: String,
     mapProviderApiKey: String = "",
     openCellIdEnabled: Boolean,
+    retentionConfig: ApiKeyRetentionConfig = ApiKeyRetentionConfig.Defaults,
+    loadStatus: ApiKeyLoadStatus = ApiKeyLoadStatus.EMPTY,
+    backupStatus: String? = null,
     onOpenCellIdKeyChanged: (String) -> Unit,
     onUnwiredLabsTokenChanged: (String) -> Unit,
     onMapProviderApiKeyChanged: (String) -> Unit = {},
+    onRetentionConfigChanged: (ApiKeyRetentionConfig) -> Unit = {},
+    onRequestExportBackup: (CharArray) -> Unit = {},
+    onRequestImportBackup: () -> Unit = {},
     onClearSavedKeys: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val hasAnyKey = openCellIdKey.isNotBlank() || unwiredLabsToken.isNotBlank() || mapProviderApiKey.isNotBlank()
+    var showExportDialog by remember { mutableStateOf(false) }
+    var exportPass by remember { mutableStateOf("") }
+    var exportConfirm by remember { mutableStateOf("") }
+    var exportError by remember { mutableStateOf<String?>(null) }
+
+    val statusPillText = when {
+        loadStatus == ApiKeyLoadStatus.KEYSTORE_UNAVAILABLE -> UiText.get(context, "Keystore недоступен", "Keystore unavailable")
+        !hasAnyKey -> UiText.get(context, "Не заданы", "Empty")
+        retentionConfig.persistAcrossUpdates -> "AES-256-GCM"
+        else -> UiText.get(context, "Только ОЗУ", "RAM only")
+    }
+    val statusPillTone = when {
+        loadStatus == ApiKeyLoadStatus.KEYSTORE_UNAVAILABLE -> StatusTone.WARN
+        !hasAnyKey -> StatusTone.NEUTRAL
+        retentionConfig.persistAcrossUpdates -> StatusTone.OK
+        else -> StatusTone.WARN
+    }
+
     Card(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CardHeadingRow(
                 title = UiText.get(context, "API-ключи провайдеров", "Provider API keys"),
                 helpTopicId = "api_keys",
                 trailing = {
-                    StatusPill(
-                        text = if (hasAnyKey) "AES-256-GCM" else UiText.get(context, "Не заданы", "Empty"),
-                        tone = if (hasAnyKey) StatusTone.OK else StatusTone.NEUTRAL
-                    )
+                    StatusPill(text = statusPillText, tone = statusPillTone)
                 }
             )
             Text(
-                UiText.get(
-                    context,
-                    "Ключи сохраняются постоянно в зашифрованном хранилище (AES-256-GCM / Android Keystore, без облачного бэкапа) и выгружаются из ОЗУ при блокировке.",
-                    "Keys are persisted encrypted on-device (AES-256-GCM / Android Keystore, excluded from cloud backup) and cleared from RAM when locked."
-                ),
+                if (retentionConfig.persistAcrossUpdates) {
+                    UiText.get(
+                        context,
+                        "Ключи сохраняются постоянно (AES-256-GCM / Android Keystore, без облака) и автоматически переживают обновления приложения поверх текущей версии. Для переустановки с нуля или смены подписи APK используйте зашифрованный экспорт (.skeys).",
+                        "Keys persist encrypted (AES-256-GCM / Android Keystore, no cloud) and survive in-place app updates automatically. For clean reinstalls or signing switches, use encrypted export (.skeys)."
+                    )
+                } else {
+                    UiText.get(
+                        context,
+                        "Режим «Только ОЗУ»: ключи не записываются на диск и стираются при закрытии приложения.",
+                        "RAM-only mode: keys are not written to disk and vanish when the app exits."
+                    )
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (loadStatus == ApiKeyLoadStatus.KEYSTORE_UNAVAILABLE) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Text(
+                        UiText.get(
+                            context,
+                            "На диске найден зашифрованный файл ключей, но системный Android Keystore не вернул ключ (например, после обновления прошивки). Восстановите ключи из файла .skeys или нажмите «Очистить».",
+                            "Encrypted key vault found on disk, but Android Keystore could not read the key (e.g. after a firmware update). Restore from a .skeys backup or tap Clear."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
             OutlinedTextField(
                 value = openCellIdKey,
                 onValueChange = onOpenCellIdKeyChanged,
@@ -784,7 +847,103 @@ internal fun ProviderKeysCard(
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth()
             )
-            if (hasAnyKey) {
+
+            Text(
+                UiText.get(context, "Политика сохранения ключей", "Key retention policy"),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Сохранять ключи при обновлениях и перезапуске (AES-256-GCM)",
+                    "Keep keys across app updates & restarts (AES-256-GCM)"
+                ),
+                checked = retentionConfig.persistAcrossUpdates,
+                onCheckedChange = { onRetentionConfigChanged(retentionConfig.copy(persistAcrossUpdates = it)) }
+            )
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Не удалять ключи при общем сбросе настроек",
+                    "Preserve keys on 'Reset ALL settings'"
+                ),
+                checked = retentionConfig.preserveOnSettingsReset,
+                onCheckedChange = { onRetentionConfigChanged(retentionConfig.copy(preserveOnSettingsReset = it)) }
+            )
+            RowSwitch(
+                label = UiText.get(
+                    context,
+                    "Очищать ключи из ОЗУ при блокировке экрана",
+                    "Clear keys from RAM when screen locks"
+                ),
+                checked = retentionConfig.clearFromRamOnLock,
+                onCheckedChange = { onRetentionConfigChanged(retentionConfig.copy(clearFromRamOnLock = it)) }
+            )
+
+            Text(
+                UiText.get(
+                    context,
+                    "Переносимый зашифрованный бэкап (переживает переустановку и смену подписи APK)",
+                    "Portable encrypted backup (survives clean reinstalls & signature switches)"
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        exportPass = ""
+                        exportConfirm = ""
+                        exportError = null
+                        showExportDialog = true
+                    },
+                    enabled = hasAnyKey,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        UiText.get(context, "Экспорт (.skeys)", "Export (.skeys)"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = onRequestImportBackup,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        UiText.get(context, "Импорт (.skeys)", "Import (.skeys)"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (retentionConfig.lastEncryptedBackupEpochMs != null) {
+                val formatted = remember(retentionConfig.lastEncryptedBackupEpochMs) {
+                    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                        .format(java.util.Date(retentionConfig.lastEncryptedBackupEpochMs!!))
+                }
+                Text(
+                    UiText.get(
+                        context,
+                        "Последний зашифрованный экспорт: $formatted",
+                        "Last encrypted backup: $formatted"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (!backupStatus.isNullOrBlank()) {
+                Text(
+                    backupStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (hasAnyKey || loadStatus == ApiKeyLoadStatus.KEYSTORE_UNAVAILABLE) {
                 OutlinedButton(
                     onClick = onClearSavedKeys,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -796,6 +955,153 @@ internal fun ProviderKeysCard(
             }
         }
     }
+
+    if (showExportDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                exportPass = ""
+                exportConfirm = ""
+                showExportDialog = false
+            },
+            title = { Text(UiText.get(context, "Зашифрованный экспорт ключей (.skeys)", "Encrypted key export (.skeys)")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        UiText.get(
+                            context,
+                            "Задайте пароль (минимум ${ApiKeyRetentionConfig.MIN_BACKUP_PASSPHRASE_LENGTH} символов). Файл шифруется PBKDF2-HMAC-SHA256 (310 000 итераций) + AES-256-GCM и не зависит от Android Keystore.",
+                            "Choose a passphrase (at least ${ApiKeyRetentionConfig.MIN_BACKUP_PASSPHRASE_LENGTH} characters). Encrypted with PBKDF2-HMAC-SHA256 (310,000 iterations) + AES-256-GCM, independent of Android Keystore."
+                        ),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = exportPass,
+                        onValueChange = { exportPass = it; exportError = null },
+                        label = { Text(UiText.get(context, "Пароль бэкапа", "Backup passphrase")) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = exportConfirm,
+                        onValueChange = { exportConfirm = it; exportError = null },
+                        label = { Text(UiText.get(context, "Повторите пароль", "Confirm passphrase")) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (exportError != null) {
+                        Text(
+                            exportError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        when {
+                            exportPass.length < ApiKeyRetentionConfig.MIN_BACKUP_PASSPHRASE_LENGTH ->
+                                exportError = UiText.get(
+                                    context,
+                                    "Минимум ${ApiKeyRetentionConfig.MIN_BACKUP_PASSPHRASE_LENGTH} символов.",
+                                    "At least ${ApiKeyRetentionConfig.MIN_BACKUP_PASSPHRASE_LENGTH} characters required."
+                                )
+                            exportPass != exportConfirm ->
+                                exportError = UiText.get(context, "Пароли не совпадают.", "Passphrases do not match.")
+                            else -> {
+                                val chars = exportPass.toCharArray()
+                                exportPass = ""
+                                exportConfirm = ""
+                                showExportDialog = false
+                                onRequestExportBackup(chars)
+                            }
+                        }
+                    }
+                ) {
+                    Text(UiText.get(context, "Сохранить файл", "Save file"))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        exportPass = ""
+                        exportConfirm = ""
+                        showExportDialog = false
+                    }
+                ) {
+                    Text(UiText.get(context, "Отмена", "Cancel"))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+internal fun ImportApiKeyBackupDialog(
+    errorText: String?,
+    onConfirm: (CharArray) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var pass by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = {
+            pass = ""
+            onDismiss()
+        },
+        title = { Text(UiText.get(context, "Импорт API-ключей (.skeys)", "Import API keys (.skeys)")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    UiText.get(
+                        context,
+                        "Введите пароль, который использовался при экспорте файла .skeys.",
+                        "Enter the passphrase used when exporting this .skeys file."
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it },
+                    label = { Text(UiText.get(context, "Пароль бэкапа", "Backup passphrase")) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!errorText.isNullOrBlank()) {
+                    Text(
+                        errorText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val chars = pass.toCharArray()
+                    pass = ""
+                    onConfirm(chars)
+                }
+            ) {
+                Text(UiText.get(context, "Восстановить", "Restore"))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    pass = ""
+                    onDismiss()
+                }
+            ) {
+                Text(UiText.get(context, "Отмена", "Cancel"))
+            }
+        }
+    )
 }
 
 @Composable

@@ -89,7 +89,7 @@ jobs:
           if [[ -f "$notes" ]]; then
             cp "$notes" release-assets/RELEASE_NOTES.md
           else
-            printf '# Sentinel Android %s\n\nVerified signed APK, AAB and SHA256SUMS.txt.\n' "$GITHUB_REF_NAME" > release-assets/RELEASE_NOTES.md
+            printf '# Sentinel %s\n\nVerified signed APK, AAB and SHA256SUMS.txt.\n' "${GITHUB_REF_NAME#v}" > release-assets/RELEASE_NOTES.md
           fi
           test -s release-assets/RELEASE_NOTES.md
 
@@ -133,10 +133,15 @@ jobs:
           test -s RELEASE_NOTES.md
           sha256sum --check --strict SHA256SUMS.txt
 
+      - name: Format release title
+        id: meta
+        shell: bash
+        run: echo "title=Sentinel ${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          name: Sentinel Android ${{ github.ref_name }}
+          name: ${{ steps.meta.outputs.title }}
           body_path: release-assets/RELEASE_NOTES.md
           generate_release_notes: false
           fail_on_unmatched_files: true

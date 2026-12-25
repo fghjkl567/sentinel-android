@@ -10,9 +10,11 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.security.GeneralSecurityException
+import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import org.json.JSONObject
 
 internal data class StoredApiKeys(
@@ -34,9 +36,232 @@ internal data class StoredApiKeys(
     }
 }
 
+internal enum class ApiKeyLoadStatus {
+    LOADED,
+    EMPTY,
+    KEYSTORE_UNAVAILABLE,
+    CORRUPTED
+}
+
+internal data class ApiKeyLoadResult(
+    val keys: StoredApiKeys,
+    val status: ApiKeyLoadStatus
+)
+
+/**
+ * Persists user-configurable retention settings for provider API keys inside private SharedPreferences
+ * (survives in-place app updates automatically; never stores actual secret keys).
+ */
+internal class ApiKeyRetentionStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun load(): ApiKeyRetentionConfig {
+        val lastBackup = prefs.getLong(KEY_LAST_BACKUP_MS, -1L).takeIf { it > 0L }
+        return ApiKeyRetentionConfig(
+            persistAcrossUpdates = prefs.getBoolean(KEY_PERSIST_UPDATES, true),
+            preserveOnSettingsReset = prefs.getBoolean(KEY_PRESERVE_ON_RESET, true),
+            clearFromRamOnLock = prefs.getBoolean(KEY_CLEAR_RAM_ON_LOCK, true),
+            lastEncryptedBackupEpochMs = lastBackup
+        )
+    }
+
+    fun save(config: ApiKeyRetentionConfig) {
+        prefs.edit()
+            .putBoolean(KEY_PERSIST_UPDATES, config.persistAcrossUpdates)
+            .putBoolean(KEY_PRESERVE_ON_RESET, config.preserveOnSettingsReset)
+            .putBoolean(KEY_CLEAR_RAM_ON_LOCK, config.clearFromRamOnLock)
+            .putLong(KEY_LAST_BACKUP_MS, config.lastEncryptedBackupEpochMs ?: -1L)
+            .apply()
+    }
+
+    fun recordBackupTimestamp(epochMs: Long): ApiKeyRetentionConfig {
+        val updated = load().copy(lastEncryptedBackupEpochMs = epochMs)
+        save(updated)
+        return updated
+    }
+
+    fun resetDefaults(): ApiKeyRetentionConfig {
+        val preservedBackupTs = load().lastEncryptedBackupEpochMs
+        val defaults = ApiKeyRetentionConfig.Defaults.copy(lastEncryptedBackupEpochMs = preservedBackupTs)
+        save(defaults)
+        return defaults
+    }
+
+    companion object {
+        internal const val FILE = "sentinel_api_key_retention"
+        private const val KEY_PERSIST_UPDATES = "persist_across_updates"
+        private const val KEY_PRESERVE_ON_RESET = "preserve_on_settings_reset"
+        private const val KEY_CLEAR_RAM_ON_LOCK = "clear_from_ram_on_lock"
+        private const val KEY_LAST_BACKUP_MS = "last_encrypted_backup_ms"
+    }
+}
+
+/**
+ * Portable passphrase-encrypted backup container (.skeys) using PBKDF2-HMAC-SHA256 + AES-256-GCM.
+ * Independent of Android Keystore so users can preserve API keys across clean reinstalls,
+ * debug/release signing switches, OEM Keystore resets, or device migrations without plaintext files.
+ */
+internal object ApiKeyBackupCrypto {
+    private val MAGIC = "SNKB".toByteArray(Charsets.US_ASCII)
+    private const val FORMAT_VERSION = 1
+    internal const val DEFAULT_ITERATIONS = 310_000
+    private const val MIN_ITERATIONS = 10_000
+    private const val MAX_ITERATIONS = 2_000_000
+    private const val SALT_BYTES = 16
+    private const val NONCE_BYTES = 12
+    private const val KEY_BYTES = 32
+    private const val GCM_TAG_BITS = 128
+    private const val GCM_TAG_BYTES = 16
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
+    private const val MAX_PLAINTEXT_BYTES = 16 * 1024
+    private const val MAX_ENVELOPE_BYTES = MAX_PLAINTEXT_BYTES + 256
+    private const val FIELD_OPEN_CELL_ID = "open_cell_id"
+    private const val FIELD_UNWIRED_LABS = "unwired_labs"
+    private const val FIELD_MAP_PROVIDER = "map_provider"
+
+    @Throws(GeneralSecurityException::class, IOException::class)
+    fun encrypt(
+        keys: StoredApiKeys,
+        passphrase: CharArray,
+        iterations: Int = DEFAULT_ITERATIONS,
+        random: SecureRandom = SecureRandom()
+    ): ByteArray {
+        require(passphrase.size >= ApiKeyRetentionConfig.MIN_BACKUP_PASSPHRASE_LENGTH) {
+            "Backup passphrase must be at least ${ApiKeyRetentionConfig.MIN_BACKUP_PASSPHRASE_LENGTH} characters"
+        }
+        require(iterations in MIN_ITERATIONS..MAX_ITERATIONS) { "Unsupported KDF iteration count" }
+        val normalized = keys.normalized()
+        require(!normalized.isEmpty) { "No API keys to export" }
+
+        val plaintext = JSONObject().apply {
+            put(FIELD_OPEN_CELL_ID, normalized.openCellIdKey)
+            put(FIELD_UNWIRED_LABS, normalized.unwiredLabsToken)
+            put(FIELD_MAP_PROVIDER, normalized.mapProviderApiKey)
+        }.toString().toByteArray(Charsets.UTF_8)
+
+        val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
+        val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
+        var derivedKey: ByteArray? = null
+        var aad: ByteArray? = null
+        var ciphertext: ByteArray? = null
+        try {
+            require(plaintext.size <= MAX_PLAINTEXT_BYTES) { "API key payload is too large" }
+            derivedKey = Pbkdf2HmacSha256.derive(passphrase, salt, iterations, KEY_BYTES)
+            aad = buildAad(iterations, salt)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(
+                Cipher.ENCRYPT_MODE,
+                SecretKeySpec(derivedKey, "AES"),
+                GCMParameterSpec(GCM_TAG_BITS, nonce)
+            )
+            cipher.updateAAD(aad)
+            ciphertext = cipher.doFinal(plaintext)
+
+            val out = ByteArrayOutputStream(aad.size + 1 + nonce.size + 4 + ciphertext.size)
+            DataOutputStream(out).use { stream ->
+                stream.write(aad)
+                stream.writeByte(nonce.size)
+                stream.write(nonce)
+                stream.writeInt(ciphertext.size)
+                stream.write(ciphertext)
+            }
+            return out.toByteArray()
+        } finally {
+            plaintext.fill(0)
+            salt.fill(0)
+            nonce.fill(0)
+            derivedKey?.fill(0)
+            aad?.fill(0)
+            ciphertext?.fill(0)
+        }
+    }
+
+    @Throws(GeneralSecurityException::class, IOException::class)
+    fun decrypt(
+        envelope: ByteArray,
+        passphrase: CharArray
+    ): StoredApiKeys {
+        require(passphrase.isNotEmpty()) { "Backup passphrase is required" }
+        if (envelope.size > MAX_ENVELOPE_BYTES) throw IOException("Backup file is too large")
+
+        var salt: ByteArray? = null
+        var nonce: ByteArray? = null
+        var ciphertext: ByteArray? = null
+        var derivedKey: ByteArray? = null
+        var aad: ByteArray? = null
+        var plaintext: ByteArray? = null
+        try {
+            DataInputStream(ByteArrayInputStream(envelope)).use { input ->
+                val magic = ByteArray(MAGIC.size)
+                input.readFully(magic)
+                if (!magic.contentEquals(MAGIC)) throw IOException("Invalid Sentinel key backup header")
+                val version = input.readUnsignedByte()
+                if (version != FORMAT_VERSION) throw IOException("Unsupported backup version: $version")
+                val iterations = input.readInt()
+                if (iterations !in MIN_ITERATIONS..MAX_ITERATIONS) throw IOException("Invalid KDF iterations")
+                val saltLen = input.readUnsignedByte()
+                if (saltLen != SALT_BYTES) throw IOException("Invalid salt length")
+                salt = ByteArray(saltLen).also(input::readFully)
+                val nonceLen = input.readUnsignedByte()
+                if (nonceLen != NONCE_BYTES) throw IOException("Invalid nonce length")
+                nonce = ByteArray(nonceLen).also(input::readFully)
+                val cipherLen = input.readInt()
+                if (cipherLen < GCM_TAG_BYTES || cipherLen > MAX_ENVELOPE_BYTES || cipherLen != input.available()) {
+                    throw IOException("Invalid ciphertext length")
+                }
+                ciphertext = ByteArray(cipherLen).also(input::readFully)
+
+                val s = salt!!
+                val n = nonce!!
+                val c = ciphertext!!
+                derivedKey = Pbkdf2HmacSha256.derive(passphrase, s, iterations, KEY_BYTES)
+                aad = buildAad(iterations, s)
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(
+                    Cipher.DECRYPT_MODE,
+                    SecretKeySpec(derivedKey, "AES"),
+                    GCMParameterSpec(GCM_TAG_BITS, n)
+                )
+                cipher.updateAAD(aad)
+                val decrypted = cipher.doFinal(c)
+                plaintext = decrypted
+                val json = JSONObject(String(decrypted, Charsets.UTF_8))
+                return StoredApiKeys(
+                    openCellIdKey = json.optString(FIELD_OPEN_CELL_ID, ""),
+                    unwiredLabsToken = json.optString(FIELD_UNWIRED_LABS, ""),
+                    mapProviderApiKey = json.optString(FIELD_MAP_PROVIDER, "")
+                ).normalized()
+            }
+        } finally {
+            salt?.fill(0)
+            nonce?.fill(0)
+            ciphertext?.fill(0)
+            derivedKey?.fill(0)
+            aad?.fill(0)
+            plaintext?.fill(0)
+        }
+    }
+
+    private fun buildAad(iterations: Int, salt: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(MAGIC.size + 1 + 4 + 1 + salt.size)
+        DataOutputStream(out).use { stream ->
+            stream.write(MAGIC)
+            stream.writeByte(FORMAT_VERSION)
+            stream.writeInt(iterations)
+            stream.writeByte(salt.size)
+            stream.write(salt)
+        }
+        return out.toByteArray()
+    }
+}
+
 /**
  * Encrypts user-provided API keys (OpenCellID, Unwired Labs, optional map provider key) at rest
  * with AES-256-GCM backed by a dedicated Android Keystore key inside noBackupFilesDir.
+ *
+ * Keys persist across in-place app updates and restarts as long as the APK signing key stays consistent.
+ * If Android Keystore ever fails to return the key while ciphertext exists on disk, loadDetailed()
+ * reports KEYSTORE_UNAVAILABLE rather than silently overwriting the ciphertext on partial updates.
  */
 internal class EncryptedApiKeyStore internal constructor(
     context: Context,
@@ -47,20 +272,52 @@ internal class EncryptedApiKeyStore internal constructor(
     private val atomicFile = AtomicFile(File(context.noBackupFilesDir, KEYS_FILE))
     private val destructionMarker = VaultDestructionMarker(context)
 
-    fun load(): StoredApiKeys = synchronized(LOCK) {
-        if (destructionMarker.present) return@synchronized StoredApiKeys()
-        val plaintext = runCatching { readPlaintext() }.getOrNull() ?: return@synchronized StoredApiKeys()
+    fun load(): StoredApiKeys = loadDetailed().keys
+
+    fun loadDetailed(): ApiKeyLoadResult = synchronized(LOCK) {
+        if (destructionMarker.present) {
+            return@synchronized ApiKeyLoadResult(StoredApiKeys(), ApiKeyLoadStatus.EMPTY)
+        }
+        if (!hasStoredCiphertext()) {
+            return@synchronized ApiKeyLoadResult(StoredApiKeys(), ApiKeyLoadStatus.EMPTY)
+        }
+        val plaintext = try {
+            readPlaintext()
+        } catch (_: GeneralSecurityException) {
+            return@synchronized ApiKeyLoadResult(StoredApiKeys(), ApiKeyLoadStatus.KEYSTORE_UNAVAILABLE)
+        } catch (_: IOException) {
+            return@synchronized ApiKeyLoadResult(StoredApiKeys(), ApiKeyLoadStatus.CORRUPTED)
+        } catch (_: Exception) {
+            return@synchronized ApiKeyLoadResult(StoredApiKeys(), ApiKeyLoadStatus.CORRUPTED)
+        } ?: return@synchronized ApiKeyLoadResult(StoredApiKeys(), ApiKeyLoadStatus.EMPTY)
+
         try {
             val json = runCatching { JSONObject(String(plaintext, Charsets.UTF_8)) }.getOrNull()
-                ?: return@synchronized StoredApiKeys()
-            StoredApiKeys(
+                ?: return@synchronized ApiKeyLoadResult(StoredApiKeys(), ApiKeyLoadStatus.CORRUPTED)
+            val parsed = StoredApiKeys(
                 openCellIdKey = json.optString(FIELD_OPEN_CELL_ID, ""),
                 unwiredLabsToken = json.optString(FIELD_UNWIRED_LABS, ""),
                 mapProviderApiKey = json.optString(FIELD_MAP_PROVIDER, "")
             ).normalized()
+            ApiKeyLoadResult(
+                keys = parsed,
+                status = if (parsed.isEmpty) ApiKeyLoadStatus.EMPTY else ApiKeyLoadStatus.LOADED
+            )
         } finally {
             plaintext.fill(0)
         }
+    }
+
+    /**
+     * Safely updates one or more stored keys without silently clobbering existing ciphertext
+     * if Android Keystore is transiently unavailable.
+     */
+    fun update(transform: (StoredApiKeys) -> StoredApiKeys): Boolean = synchronized(LOCK) {
+        val current = loadDetailed()
+        if (current.status == ApiKeyLoadStatus.KEYSTORE_UNAVAILABLE && hasStoredCiphertext()) {
+            return@synchronized false
+        }
+        save(transform(current.keys))
     }
 
     fun save(values: StoredApiKeys): Boolean = synchronized(LOCK) {

@@ -16,12 +16,14 @@ internal class MapLayerViewModel(
     private val loadRoomTowers: suspend (Int?) -> List<MapPin> = { emptyList() },
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val persistApiKeys: Boolean = false,
+    private val shouldPersistApiKeys: () -> Boolean = { persistApiKeys },
+    private val shouldClearRamOnLock: () -> Boolean = { true },
     private val loadSavedApiKeys: () -> StoredApiKeys = { StoredApiKeys() },
     private val saveApiKeys: (StoredApiKeys) -> Unit = {}
 ) : ViewModel() {
     private val state = MutableStateFlow(
         MapLayerUiState(
-            userProviderApiKey = if (persistApiKeys) {
+            userProviderApiKey = if (shouldPersistApiKeys()) {
                 runCatching { loadSavedApiKeys().mapProviderApiKey }.getOrDefault("")
             } else ""
         )
@@ -32,16 +34,26 @@ internal class MapLayerViewModel(
 
     @MainThread
     fun reloadSavedApiKey() {
-        if (!persistApiKeys) return
+        if (!shouldPersistApiKeys()) return
         val key = runCatching { loadSavedApiKeys().mapProviderApiKey }.getOrDefault("")
         state.value = state.value.copy(userProviderApiKey = key)
+    }
+
+    @MainThread
+    fun applySavedApiKey(value: String) {
+        val trimmed = value.trim().take(256)
+        state.value = state.value.copy(userProviderApiKey = trimmed)
+        if (shouldPersistApiKeys()) {
+            val current = runCatching { loadSavedApiKeys() }.getOrDefault(StoredApiKeys())
+            saveApiKeys(current.copy(mapProviderApiKey = trimmed))
+        }
     }
 
     @MainThread
     fun selectProvider(provider: MapProvider) {
         state.value = state.value.copy(
             provider = provider,
-            userProviderApiKey = if (persistApiKeys) state.value.userProviderApiKey else ""
+            userProviderApiKey = if (shouldPersistApiKeys()) state.value.userProviderApiKey else ""
         )
     }
 
@@ -54,7 +66,7 @@ internal class MapLayerViewModel(
     fun onUserProviderApiKeyChanged(value: String) {
         val trimmed = value.take(256)
         state.value = state.value.copy(userProviderApiKey = trimmed)
-        if (persistApiKeys) {
+        if (shouldPersistApiKeys()) {
             val current = runCatching { loadSavedApiKeys() }.getOrDefault(StoredApiKeys())
             saveApiKeys(current.copy(mapProviderApiKey = trimmed))
         }
@@ -260,7 +272,7 @@ internal class MapLayerViewModel(
         fixJob = null
         MapTileLoader.clearCache()
         state.value = MapLayerUiState(
-            userProviderApiKey = if (persistApiKeys) state.value.userProviderApiKey else "",
+            userProviderApiKey = if (shouldPersistApiKeys()) state.value.userProviderApiKey else "",
             status = UiText.get(isRussian, "Настройки карты сброшены по умолчанию.", "Map settings reset to defaults.")
         )
     }
@@ -272,7 +284,7 @@ internal class MapLayerViewModel(
         fixJob = null
         state.value = state.value.copy(
             currentLocationPin = null,
-            userProviderApiKey = "",
+            userProviderApiKey = if (shouldClearRamOnLock()) "" else state.value.userProviderApiKey,
             isRequestingFix = false,
             status = null
         )

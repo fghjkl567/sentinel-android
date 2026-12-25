@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.viewModels
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -122,6 +123,7 @@ class MainActivity : ComponentActivity() {
         val baselinePrefs = app.getSharedPreferences("sentinel_cell_baseline", Context.MODE_PRIVATE)
         val limitsStore = StorageLimitsStore(app)
         val apiKeyStore = EncryptedApiKeyStore(app)
+        val keyRetentionStore = ApiKeyRetentionStore(app)
         val encryptedCellCache = EncryptedCellCacheStore(app)
         val cellPolicyStore = CellVerificationPolicyStore(app)
         val encryptedBlacklistStore = EncryptedCellBlacklistStore(app)
@@ -164,8 +166,10 @@ class MainActivity : ComponentActivity() {
                     saveBaseline = { serialized -> baselinePrefs.edit().putString("baseline_v1", serialized).apply() },
                     limitsProvider = { limitsStore.load() },
                     persistApiKeys = true,
+                    shouldPersistApiKeys = { keyRetentionStore.load().persistAcrossUpdates },
+                    shouldClearRamOnLock = { keyRetentionStore.load().clearFromRamOnLock },
                     loadSavedApiKeys = { apiKeyStore.load() },
-                    saveApiKeys = { updated -> apiKeyStore.save(updated) },
+                    saveApiKeys = { updated -> apiKeyStore.update { updated } },
                     offlineOnly = BuildConfig.OFFLINE_ONLY,
                     openCellIdModuleEnabled = { moduleCfgStore.load().isEffectivelyEnabled(SentinelModule.OPEN_CELL_ID) },
                     loadAutoVerifyPolicy = { cellPolicyStore.loadAutoVerify() },
@@ -235,6 +239,7 @@ class MainActivity : ComponentActivity() {
         val app = applicationContext
         val cellDb = CellTowerDatabase.create(app)
         val apiKeyStore = EncryptedApiKeyStore(app)
+        val keyRetentionStore = ApiKeyRetentionStore(app)
         val offlineStorageStore = OfflineStorageConfigStore(app)
         MapTileLoader.configure(app) { offlineStorageStore.load() }
         viewModelFactory {
@@ -334,8 +339,10 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     persistApiKeys = true,
+                    shouldPersistApiKeys = { keyRetentionStore.load().persistAcrossUpdates },
+                    shouldClearRamOnLock = { keyRetentionStore.load().clearFromRamOnLock },
                     loadSavedApiKeys = { apiKeyStore.load() },
-                    saveApiKeys = { updated -> apiKeyStore.save(updated) }
+                    saveApiKeys = { updated -> apiKeyStore.update { updated } }
                 )
             }
         }
@@ -468,6 +475,7 @@ private fun SentinelApp(
     val monitorConfigStore = remember(context) { MonitorConfigStore(context) }
     val cardOrderStore = remember(context) { CardOrderStore(context) }
     val apiKeyStore = remember(context) { EncryptedApiKeyStore(context) }
+    val apiKeyRetentionStore = remember(context) { ApiKeyRetentionStore(context) }
     val discreetModeStore = remember(context) { DiscreetModeStore(context) }
     val offlineStorageStore = remember(context) { OfflineStorageConfigStore(context) }
     val offlineTileStore = remember(context) { OfflineMapTileStore(context) }
@@ -478,6 +486,12 @@ private fun SentinelApp(
     var monitorConfig by remember(monitorConfigStore) { mutableStateOf(monitorConfigStore.loadMonitor()) }
     var triggerConfig by remember(monitorConfigStore) { mutableStateOf(monitorConfigStore.loadTrigger()) }
     var cardOrder by remember(cardOrderStore) { mutableStateOf(cardOrderStore.load()) }
+    var apiKeyRetention by remember(apiKeyRetentionStore) { mutableStateOf(apiKeyRetentionStore.load()) }
+    var apiKeyLoadStatus by remember(apiKeyStore) { mutableStateOf(apiKeyStore.loadDetailed().status) }
+    var apiKeyBackupStatus by remember { mutableStateOf<String?>(null) }
+    var pendingExportPassphrase by remember { mutableStateOf<CharArray?>(null) }
+    var pendingImportPayload by remember { mutableStateOf<ByteArray?>(null) }
+    var importPassphraseError by remember { mutableStateOf<String?>(null) }
     var discreetConfig by remember(discreetModeStore) { mutableStateOf(discreetModeStore.load()) }
     var offlineStorageConfig by remember(offlineStorageStore) { mutableStateOf(offlineStorageStore.load()) }
     var activeProfileId by remember(appProfileStore) { mutableStateOf(appProfileStore.loadActiveProfileId()) }
@@ -487,6 +501,89 @@ private fun SentinelApp(
     var offlineStorageStatus by remember { mutableStateOf<String?>(null) }
     var useCategorizedSettings by remember { mutableStateOf(true) }
     var selectedSettingsCategory by remember { mutableStateOf<SettingsCategory?>(null) }
+    val keyBackupExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val pass = pendingExportPassphrase
+        pendingExportPassphrase = null
+        if (uri == null || pass == null) {
+            pass?.fill('\u0000')
+            return@rememberLauncherForActivityResult
+        }
+        val persistedKeys = apiKeyStore.load()
+        var curOcid = persistedKeys.openCellIdKey
+        var curUnwired = persistedKeys.unwiredLabsToken
+        var curMap = persistedKeys.mapProviderApiKey
+        cellularHandle.ifInitialized {
+            curOcid = it.uiState.value.openCellIdKey
+            curUnwired = it.uiState.value.unwiredLabsToken
+        }
+        mapHandle.ifInitialized {
+            curMap = it.uiState.value.userProviderApiKey
+        }
+        val currentKeys = StoredApiKeys(
+            openCellIdKey = curOcid,
+            unwiredLabsToken = curUnwired,
+            mapProviderApiKey = curMap
+        ).normalized()
+        scope.launch(Dispatchers.IO) {
+            val savedOk = try {
+                val encrypted = ApiKeyBackupCrypto.encrypt(currentKeys, pass)
+                try {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(encrypted)
+                        out.flush()
+                    } != null
+                } finally {
+                    encrypted.fill(0)
+                }
+            } catch (_: Exception) {
+                false
+            } finally {
+                pass.fill('\u0000')
+            }
+            val nowMs = System.currentTimeMillis()
+            val updatedRetention = if (savedOk) apiKeyRetentionStore.recordBackupTimestamp(nowMs) else apiKeyRetention
+            withContext(Dispatchers.Main) {
+                if (savedOk) {
+                    apiKeyRetention = updatedRetention
+                    apiKeyBackupStatus = UiText.get(
+                        context,
+                        "Зашифрованный бэкап (.skeys) сохранён. Теперь ключи можно восстановить после любой переустановки.",
+                        "Encrypted backup (.skeys) saved. You can now restore keys after any reinstall."
+                    )
+                } else {
+                    apiKeyBackupStatus = UiText.get(
+                        context,
+                        "Не удалось сохранить зашифрованный файл ключей.",
+                        "Could not save encrypted key backup."
+                    )
+                }
+            }
+        }
+    }
+    val keyBackupImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val payload = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = input.readBytes()
+                        if (bytes.size > 32 * 1024) null else bytes
+                    }
+                }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    if (payload == null || payload.isEmpty()) {
+                        apiKeyBackupStatus = UiText.get(
+                            context,
+                            "Файл пуст или слишком большой для бэкапа .skeys.",
+                            "File is empty or too large for a .skeys backup."
+                        )
+                    } else {
+                        pendingImportPayload = payload
+                        importPassphraseError = null
+                    }
+                }
+            }
+        }
+    }
     val mbtilesImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch(Dispatchers.IO) {
@@ -1185,6 +1282,12 @@ private fun SentinelApp(
                     onCancelEnroll = { enrollJournal = false; pin = ""; message = "" }
                 )
             } else if (setupMode) {
+                BackHandler(enabled = !busy) {
+                    setupMode = false
+                    pin = ""
+                    confirmation = ""
+                    message = ""
+                }
                 PinSetupScreen(
                     pin = pin,
                     confirmation = confirmation,
@@ -1303,6 +1406,29 @@ private fun SentinelApp(
                 LaunchedEffect(activeTab) {
                     if (pendingSection == null) {
                         scrollState.scrollTo(0)
+                    }
+                }
+                LaunchedEffect(selectedSettingsCategory) {
+                    if (activeTab == SentinelTab.SETTINGS && pendingSection == null) {
+                        scrollState.scrollTo(0)
+                    }
+                }
+                BackHandler(
+                    enabled = (activeTab == SentinelTab.SETTINGS && useCategorizedSettings && selectedSettingsCategory != null) ||
+                        activeTab != SentinelTab.OVERVIEW
+                ) {
+                    when {
+                        activeTab == SentinelTab.SETTINGS && useCategorizedSettings && selectedSettingsCategory != null -> {
+                            selectedSettingsCategory = null
+                            pendingSection = null
+                            scope.launch { scrollState.scrollTo(0) }
+                        }
+                        activeTab != SentinelTab.OVERVIEW -> {
+                            selectedSettingsCategory = null
+                            pendingSection = null
+                            sectionOffsets.clear()
+                            activeTab = SentinelTab.OVERVIEW
+                        }
                     }
                 }
                 LaunchedEffect(activeTab, pendingSection) {
@@ -1451,6 +1577,7 @@ private fun SentinelApp(
                 }
                 LaunchedEffect(unlocked) {
                     if (unlocked) {
+                        apiKeyLoadStatus = apiKeyStore.loadDetailed().status
                         cellularHandle.ifInitialized { it.reloadSavedApiKeys() }
                         mapHandle.ifInitialized { it.reloadSavedApiKey() }
                     }
@@ -1820,6 +1947,7 @@ private fun SentinelApp(
                         when (id) {
                             "map" -> if (moduleConfig.mapLayerEnabled) "map" to UiText.get(context, "Карта", "Map") else null
                             "cellular" -> if (moduleConfig.cellularEnabled) "cellular" to UiText.get(context, "Сотовая", "Cellular") else null
+                            "nearby_devices" -> if (moduleConfig.wirelessAuditEnabled) "nearby_devices" to UiText.get(context, "Рядом", "Nearby") else null
                             "network" -> if (moduleConfig.networkMetadataEnabled) "network" to UiText.get(context, "DNS/VPN", "DNS/VPN") else null
                             "wireless" -> if (moduleConfig.wirelessAuditEnabled) "wireless" to "Wi-Fi/BLE" else null
                             "radio" -> if (moduleConfig.radioPerimeterEnabled) "radio" to UiText.get(context, "Эфир", "Radio") else null
@@ -2414,6 +2542,7 @@ private fun SentinelApp(
                                     when (id) {
                                         "map" -> moduleConfig.mapLayerEnabled && mapState != null
                                         "cellular" -> moduleConfig.cellularEnabled && cellularState != null
+                                        "nearby_devices" -> moduleConfig.wirelessAuditEnabled
                                         "network" -> moduleConfig.networkMetadataEnabled && netState != null
                                         "wireless" -> moduleConfig.wirelessAuditEnabled && wirelessState != null
                                         "radio" -> moduleConfig.radioPerimeterEnabled && radioState != null
@@ -2746,7 +2875,7 @@ private fun SentinelApp(
                                 )
                                 val allVisibleSettings = cardOrder.forTab(ReorderableTab.SETTINGS).filter { id ->
                                     when (id) {
-                                        "api_keys" -> !BuildConfig.OFFLINE_ONLY && moduleConfig.cellularEnabled && cellularState != null
+                                        "api_keys" -> !BuildConfig.OFFLINE_ONLY
                                         "cell_blacklist" -> moduleConfig.cellularEnabled && cellularState != null
                                         "profile" -> moduleConfig.profileEnabled && profileState != null
                                         "hygiene" -> moduleConfig.hygieneEnabled && hygieneState != null
@@ -3054,27 +3183,92 @@ private fun SentinelApp(
                                         monitorConfigStore.saveMonitor(next)
                                     }
                                 )
-                                            "api_keys" -> if (!BuildConfig.OFFLINE_ONLY && moduleConfig.cellularEnabled && cellularState != null) {
-                                                val cellular = cellularHandle.get()
+                                            "api_keys" -> if (!BuildConfig.OFFLINE_ONLY) {
+                                                val storedFallback = remember(apiKeyLoadStatus, apiKeyBackupStatus, cellularState?.openCellIdKey, mapState?.userProviderApiKey) {
+                                                    apiKeyStore.load()
+                                                }
+                                                val activeOcidKey = cellularState?.openCellIdKey ?: storedFallback.openCellIdKey
+                                                val activeUnwiredKey = cellularState?.unwiredLabsToken ?: storedFallback.unwiredLabsToken
+                                                val activeMapKey = mapState?.userProviderApiKey ?: storedFallback.mapProviderApiKey
                                                 ProviderKeysCard(
-                                                    openCellIdKey = cellularState.openCellIdKey,
-                                                    unwiredLabsToken = cellularState.unwiredLabsToken,
-                                                    mapProviderApiKey = mapState?.userProviderApiKey ?: "",
+                                                    openCellIdKey = activeOcidKey,
+                                                    unwiredLabsToken = activeUnwiredKey,
+                                                    mapProviderApiKey = activeMapKey,
                                                     openCellIdEnabled = moduleConfig.isEffectivelyEnabled(SentinelModule.OPEN_CELL_ID),
-                                                    onOpenCellIdKeyChanged = cellular::onOpenCellIdKeyChanged,
-                                                    onUnwiredLabsTokenChanged = cellular::onUnwiredLabsTokenChanged,
+                                                    retentionConfig = apiKeyRetention,
+                                                    loadStatus = apiKeyLoadStatus,
+                                                    backupStatus = apiKeyBackupStatus,
+                                                    onOpenCellIdKeyChanged = { key ->
+                                                        if (moduleConfig.cellularEnabled && cellularState != null) {
+                                                            cellularHandle.get().onOpenCellIdKeyChanged(key)
+                                                        } else if (apiKeyRetention.persistAcrossUpdates) {
+                                                            apiKeyStore.update { it.copy(openCellIdKey = key) }
+                                                        }
+                                                        apiKeyLoadStatus = apiKeyStore.loadDetailed().status
+                                                    },
+                                                    onUnwiredLabsTokenChanged = { token ->
+                                                        if (moduleConfig.cellularEnabled && cellularState != null) {
+                                                            cellularHandle.get().onUnwiredLabsTokenChanged(token)
+                                                        } else if (apiKeyRetention.persistAcrossUpdates) {
+                                                            apiKeyStore.update { it.copy(unwiredLabsToken = token) }
+                                                        }
+                                                        apiKeyLoadStatus = apiKeyStore.loadDetailed().status
+                                                    },
                                                     onMapProviderApiKeyChanged = { key ->
                                                         if (moduleConfig.mapLayerEnabled) {
                                                             mapHandle.get().onUserProviderApiKeyChanged(key)
-                                                        } else {
-                                                            val cur = apiKeyStore.load()
-                                                            apiKeyStore.save(cur.copy(mapProviderApiKey = key))
+                                                        } else if (apiKeyRetention.persistAcrossUpdates) {
+                                                            apiKeyStore.update { it.copy(mapProviderApiKey = key) }
                                                         }
+                                                        apiKeyLoadStatus = apiKeyStore.loadDetailed().status
+                                                    },
+                                                    onRetentionConfigChanged = { updated ->
+                                                        val wasPersist = apiKeyRetention.persistAcrossUpdates
+                                                        apiKeyRetention = updated
+                                                        apiKeyRetentionStore.save(updated)
+                                                        if (wasPersist && !updated.persistAcrossUpdates) {
+                                                            apiKeyStore.clear()
+                                                            apiKeyLoadStatus = ApiKeyLoadStatus.EMPTY
+                                                            apiKeyBackupStatus = UiText.get(
+                                                                context,
+                                                                "Хранение на диске отключено: зашифрованный файл удалён, ключи только в ОЗУ.",
+                                                                "Disk persistence disabled: encrypted file cleared, keys remain in RAM only."
+                                                            )
+                                                        } else if (!wasPersist && updated.persistAcrossUpdates) {
+                                                            val snapshot = StoredApiKeys(
+                                                                openCellIdKey = activeOcidKey,
+                                                                unwiredLabsToken = activeUnwiredKey,
+                                                                mapProviderApiKey = activeMapKey
+                                                            )
+                                                            if (!snapshot.isEmpty) {
+                                                                apiKeyStore.save(snapshot)
+                                                            }
+                                                            apiKeyLoadStatus = apiKeyStore.loadDetailed().status
+                                                            apiKeyBackupStatus = UiText.get(
+                                                                context,
+                                                                "Сохранение при обновлениях включено (AES-256-GCM).",
+                                                                "Persistence across updates enabled (AES-256-GCM)."
+                                                            )
+                                                        }
+                                                    },
+                                                    onRequestExportBackup = { passChars ->
+                                                        pendingExportPassphrase?.fill('\u0000')
+                                                        pendingExportPassphrase = passChars
+                                                        keyBackupExporter.launch("sentinel-api-keys.skeys")
+                                                    },
+                                                    onRequestImportBackup = {
+                                                        keyBackupImporter.launch(arrayOf("*/*"))
                                                     },
                                                     onClearSavedKeys = {
                                                         apiKeyStore.clear()
-                                                        cellular.clearSavedApiKeys()
+                                                        cellularHandle.ifInitialized { it.clearSavedApiKeys() }
                                                         mapHandle.ifInitialized { it.onUserProviderApiKeyChanged("") }
+                                                        apiKeyLoadStatus = ApiKeyLoadStatus.EMPTY
+                                                        apiKeyBackupStatus = UiText.get(
+                                                            context,
+                                                            "Сохранённые API-ключи очищены.",
+                                                            "Saved API keys cleared."
+                                                        )
                                                     }
                                                 )
                                             }
@@ -3423,8 +3617,10 @@ private fun SentinelApp(
                                         }
                                     )
                                             "reset_all" -> GlobalResetCard(
+                                                preserveApiKeysOnReset = apiKeyRetention.preserveOnSettingsReset,
                                                 onConfirmResetAll = {
                                                     val isRu = UiText.isRussian(context)
+                                                    val shouldKeepApiKeys = apiKeyRetention.preserveOnSettingsReset
                                                     SentinelMonitorService.stop(context)
                                                     MapTileLoader.clearCache()
                                                     selectThemeMode(SentinelThemeMode.SYSTEM)
@@ -3447,6 +3643,13 @@ private fun SentinelApp(
                                                     maskingHandle.ifInitialized { it.resetDefaults(isRu) }
                                                     mapHandle.ifInitialized { it.resetDefaults(isRu) }
                                                     cellularHandle.ifInitialized { it.resetVerificationAndBlacklistPolicies() }
+                                                    if (!shouldKeepApiKeys) {
+                                                        apiKeyStore.clear()
+                                                        cellularHandle.ifInitialized { it.clearSavedApiKeys() }
+                                                        mapHandle.ifInitialized { it.applySavedApiKey("") }
+                                                        apiKeyLoadStatus = ApiKeyLoadStatus.EMPTY
+                                                    }
+                                                    apiKeyRetention = apiKeyRetentionStore.resetDefaults()
                                                 }
                                             )
                                         }
@@ -3464,6 +3667,58 @@ private fun SentinelApp(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         }
+                    }
+                    if (pendingImportPayload != null) {
+                        ImportApiKeyBackupDialog(
+                            errorText = importPassphraseError,
+                            onConfirm = { passChars ->
+                                val bytes = pendingImportPayload
+                                if (bytes == null || passChars.isEmpty()) {
+                                    passChars.fill('\u0000')
+                                    importPassphraseError = UiText.get(context, "Введите пароль.", "Enter passphrase.")
+                                } else {
+                                    scope.launch(Dispatchers.IO) {
+                                        val restored = try {
+                                            ApiKeyBackupCrypto.decrypt(bytes, passChars)
+                                        } catch (_: Exception) {
+                                            null
+                                        } finally {
+                                            passChars.fill('\u0000')
+                                        }
+                                        if (restored != null && apiKeyRetention.persistAcrossUpdates) {
+                                            apiKeyStore.save(restored)
+                                        }
+                                        val newStatus = apiKeyStore.loadDetailed().status
+                                        withContext(Dispatchers.Main) {
+                                            if (restored == null) {
+                                                importPassphraseError = UiText.get(
+                                                    context,
+                                                    "Неверный пароль или повреждённый файл .skeys.",
+                                                    "Wrong passphrase or corrupted .skeys file."
+                                                )
+                                            } else {
+                                                bytes.fill(0)
+                                                pendingImportPayload = null
+                                                importPassphraseError = null
+                                                apiKeyLoadStatus = newStatus
+                                                cellularHandle.ifInitialized { it.applySavedApiKeys(restored) }
+                                                mapHandle.ifInitialized { it.applySavedApiKey(restored.mapProviderApiKey) }
+                                                apiKeyBackupStatus = UiText.get(
+                                                    context,
+                                                    "API-ключи успешно восстановлены из зашифрованного файла.",
+                                                    "API keys restored from encrypted backup."
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            onDismiss = {
+                                pendingImportPayload?.fill(0)
+                                pendingImportPayload = null
+                                importPassphraseError = null
+                            }
+                        )
                     }
                     if (showStartupPermDialog && missingStartupPerms.isNotEmpty()) {
                         StartupPermissionsDialog(

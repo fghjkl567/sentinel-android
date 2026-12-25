@@ -757,23 +757,23 @@ object SentinelHelpCatalog {
             title = t(isRussian, "Зашифрованные API-ключи", "Encrypted provider API keys"),
             whatItIs = t(
                 isRussian,
-                "Хранилище ваших личных ключей для необязательных внешних сервисов: OpenCellID, Unwired Labs и карт-провайдера.",
-                "Storage for your personal keys used by optional external lookups: OpenCellID, Unwired Labs and custom map providers."
+                "Хранилище ваших личных ключей для необязательных внешних сервисов: OpenCellID, Unwired Labs и карт-провайдера — с настраиваемым сохранением при обновлениях и шифрованным бэкапом.",
+                "Storage for your personal keys used by optional external lookups: OpenCellID, Unwired Labs and custom map providers, with configurable update retention and encrypted backup."
             ),
             whyNeeded = t(
                 isRussian,
-                "Чтобы не вводить ключи заново после каждого запуска или запроса, но при этом не хранить их в открытом виде на диске.",
-                "Avoids re-typing keys after every lookup or restart while keeping them encrypted on disk."
+                "Чтобы ключи не слетали при обновлении или перезапуске приложения, не требовали повторного ввода и никогда не хранились в открытом виде на диске.",
+                "Prevents keys from being lost across app updates or restarts without ever storing them in plaintext on disk."
             ),
             howToUse = t(
                 isRussian,
-                "Просто вставьте ключ в нужное поле — он автоматически зашифруется (AES-256-GCM через Android Keystore) и сохранится локально без облачного бэкапа. При желании нажмите «Очистить сохранённые ключи».",
-                "Paste a key into its field to auto-save encrypted (AES-256-GCM via Android Keystore, no cloud backup). Tap Clear saved API keys anytime."
+                "Вставьте ключ в нужное поле — при включённом тумблере «Сохранять при обновлениях» он шифруется (AES-256-GCM / Android Keystore) и переживает обычные обновления поверх установленной версии. Для переноса на другой телефон или переустановки с нуля используйте «Экспорт (.skeys)» и «Импорт (.skeys)» с паролем (PBKDF2-HMAC-SHA256 + AES-256-GCM).",
+                "Paste a key into its field — with 'Keep across updates' ON it is encrypted (AES-256-GCM / Android Keystore) and survives in-place updates. For clean reinstalls, signature changes, or device migration, use password-protected 'Export (.skeys)' and 'Import (.skeys)' (PBKDF2-HMAC-SHA256 + AES-256-GCM)."
             ),
             importantNote = t(
                 isRussian,
-                "При блокировке Sentinel ключи очищаются из оперативной памяти и снова подгружаются только после разблокировки. При Duress-уничтожении ключи стираются навсегда.",
-                "Keys are wiped from RAM when locked and permanently destroyed if Duress wipe is triggered."
+                "При обычном обновлении поверх той же подписи APK ключи сохраняются автоматически. Удаление приложения очищает Android Keystore — на этот случай сделайте файл .skeys. При Duress-уничтожении ключи стираются навсегда независимо от настроек.",
+                "In-place updates signed with the same key preserve stored keys automatically. Uninstalling clears Android Keystore — keep an encrypted .skeys backup for clean reinstalls. Duress wipe always destroys keys permanently."
             )
         )
 
