@@ -2485,8 +2485,8 @@ internal fun CardOrderEditorCard(
             Text(
                 UiText.get(
                     context,
-                    "Меняйте порядок карточек (↑ / ↓) в любом разделе и переносите модульные карточки между «Обзором», «Звуком» и «Сетью» кнопкой ⇄.",
-                    "Reorder cards (↑ / ↓) in any tab and move module cards across Overview, Audio and Network using ⇄."
+                    "Меняйте порядок карточек (↑ / ↓), сворачивайте любую плитку (▴ / ▾) и переносите модульные карточки между «Обзором», «Звуком» и «Сетью» кнопкой ⇄.",
+                    "Reorder cards (↑ / ↓), collapse any card (▴ / ▾), and move module cards across Overview, Audio and Network using ⇄."
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

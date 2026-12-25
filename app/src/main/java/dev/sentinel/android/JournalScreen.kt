@@ -218,7 +218,8 @@ internal fun JournalScreen(
                     Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
 
-                val hasActiveFilters = categoryFilter != JournalCategoryFilter.ALL ||
+                val hasActiveFilters = searchQuery.isNotBlank() ||
+                    categoryFilter != JournalCategoryFilter.ALL ||
                     retentionWindow != JournalRetentionWindow.ALL ||
                     journalPrefs.safeHiddenCategories.isNotEmpty()
                 if (hasActiveFilters || events.isNotEmpty()) {
@@ -228,7 +229,10 @@ internal fun JournalScreen(
                     ) {
                         if (hasActiveFilters) {
                             OutlinedButton(
-                                onClick = onResetJournalFilters,
+                                onClick = {
+                                    searchQuery = ""
+                                    onResetJournalFilters()
+                                },
                                 modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 44.dp)
                             ) {
                                 Text(UiText.get(context, "Сбросить фильтр", "Reset filter"), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -252,11 +256,19 @@ internal fun JournalScreen(
         if (filtered.isEmpty()) {
             Card(Modifier.fillMaxWidth()) {
                 Text(
-                    UiText.get(
-                        context,
-                        "Записей по выбранному фильтру пока нет. События диагностики, проверок и триггеров появятся здесь автоматически.",
-                        "No entries match the current filter yet. Diagnostic, scan and trigger events will appear here automatically."
-                    ),
+                    if (searchQuery.isNotBlank()) {
+                        UiText.get(
+                            context,
+                            "По запросу «${searchQuery.trim()}» записей в журнале не найдено.",
+                            "No journal entries match \"${searchQuery.trim()}\"."
+                        )
+                    } else {
+                        UiText.get(
+                            context,
+                            "Записей по выбранному фильтру пока нет. События диагностики, проверок и триггеров появятся здесь автоматически.",
+                            "No entries match the current filter yet. Diagnostic, scan and trigger events will appear here automatically."
+                        )
+                    },
                     modifier = Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

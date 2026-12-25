@@ -2075,6 +2075,13 @@ private fun SentinelApp(
                     var overviewSearchQuery by remember { mutableStateOf("") }
                     var audioSearchQuery by remember { mutableStateOf("") }
                     var networkSearchQuery by remember { mutableStateOf("") }
+                    LaunchedEffect(unlocked) {
+                        if (!unlocked) {
+                            overviewSearchQuery = ""
+                            audioSearchQuery = ""
+                            networkSearchQuery = ""
+                        }
+                    }
                     val jumpToSearchHit: (CrossTabSearchHit) -> Unit = { hit ->
                         overviewSearchQuery = ""
                         audioSearchQuery = ""

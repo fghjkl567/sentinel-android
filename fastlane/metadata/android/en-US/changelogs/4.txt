@@ -1,0 +1,6 @@
+• Redesigned Material 3 Settings IA: live search across all cards & help topics, 2 clear visual groups, and 6 clean categories with quick-jump tabs
+• Persistent collapsible cards (▴ / ▾) in every tab with auto-expand on deep-link navigation and Collapse/Expand All controls
+• Live text search in every menu (Overview, Audio, Network, Journal, Settings) with cross-tab jump suggestions
+• Cross-tab card moving (Overview ↔ Audio ↔ Network) via ⇄ and Spectrogram waterfall positioned above Equalizer
+• Auto-Profile ambient noise floor recalibration (0–60 min interval + drift trigger) and configurable Network Map initial focus (defaults to last BS)
+• Persistent journal filter preferences and cleaner UI subtitles without raw FLAG_SECURE text (window protection remains enforced)

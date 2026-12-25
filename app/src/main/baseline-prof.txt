@@ -5,8 +5,8 @@ Ldev/sentinel/android/MainActivityKt;
 HSPLdev/sentinel/android/MainActivityKt;->**(**)**
 Ldev/sentinel/android/SentinelThemeKt;
 HSPLdev/sentinel/android/SentinelThemeKt;->**(**)**
-Ldev/sentinel/android/OverviewScreenKt;
-HSPLdev/sentinel/android/OverviewScreenKt;->**(**)**
+Ldev/sentinel/android/DashboardScreenKt;
+HSPLdev/sentinel/android/DashboardScreenKt;->**(**)**
 Ldev/sentinel/android/AcousticScreenKt;
 HSPLdev/sentinel/android/AcousticScreenKt;->**(**)**
 Ldev/sentinel/android/JournalScreenKt;
@@ -33,6 +33,10 @@ Ldev/sentinel/android/MonitorConfigStore;
 HSPLdev/sentinel/android/MonitorConfigStore;->**(**)**
 Ldev/sentinel/android/CardOrderStore;
 HSPLdev/sentinel/android/CardOrderStore;->**(**)**
+Ldev/sentinel/android/JournalPreferencesStore;
+HSPLdev/sentinel/android/JournalPreferencesStore;->**(**)**
+Ldev/sentinel/android/TabSearchEngine;
+HSPLdev/sentinel/android/TabSearchEngine;->**(**)**
 Ldev/sentinel/android/AppLockStore;
 HSPLdev/sentinel/android/AppLockStore;->**(**)**
 Ldev/sentinel/android/EncryptedVaultStore;

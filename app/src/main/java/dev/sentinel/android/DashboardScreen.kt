@@ -776,7 +776,9 @@ internal fun DashboardScreen(
                 }
             }
                     }
-                    "tiles" -> if (filteredTiles.isNotEmpty()) {
+                    "tiles" -> {
+                        val displayTiles = if (searchQuery.isBlank() || filteredTiles.isNotEmpty()) filteredTiles else tiles
+                        if (displayTiles.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -801,7 +803,7 @@ internal fun DashboardScreen(
                             }
                             if (stackLayout) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                    for (tile in filteredTiles) {
+                                    for (tile in displayTiles) {
                                         BentoTile(
                                             title = tile.title,
                                             metric = tile.metric,
@@ -815,7 +817,7 @@ internal fun DashboardScreen(
                                 }
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                    for (row in filteredTiles.chunked(2)) {
+                                    for (row in displayTiles.chunked(2)) {
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)
@@ -846,6 +848,7 @@ internal fun DashboardScreen(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                     else -> extraCardContent(cardId)
