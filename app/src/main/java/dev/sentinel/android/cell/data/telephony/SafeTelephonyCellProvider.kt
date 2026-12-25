@@ -48,12 +48,12 @@ class SafeTelephonyCellProvider(
             ?: return@withContext TelephonyCellSnapshot(null, emptyList(), "telephony_unavailable")
 
         try {
-            val raw = telephony.allCellInfo.orEmpty()
+            val raw = dev.sentinel.android.CellularDiagnostics.queryAllCellInfoMultiSim(app, telephony)
             val mapped = raw.mapNotNull { info ->
                 toCellTower(info)?.let { tower -> info.isRegistered to tower }
-            }
+            }.distinctBy { (reg, t) -> "${reg}:${t.radioType}:${t.mcc}/${t.mnc}/${t.lac}/${t.cid}" }
             val serving = mapped.firstOrNull { it.first }?.second
-            val neighbors = mapped.filterNot { it.first && it.second == serving }.map { it.second }
+            val neighbors = mapped.filterNot { it.first && it.second == serving }.map { it.second }.distinct()
             TelephonyCellSnapshot(serving = serving, neighbors = neighbors)
         } catch (_: SecurityException) {
             TelephonyCellSnapshot(null, emptyList(), "security_exception")
