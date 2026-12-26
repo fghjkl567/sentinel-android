@@ -1,6 +1,6 @@
 # Sentinel User Guide
 
-[Русский](USER_GUIDE.md) · [Product overview](../README.md) · [Changelog](CHANGELOG.md) · [Documentation hub](README.en.md)
+[Русский](USER_GUIDE.md) · [Product overview](../README.en.md) · [Changelog](CHANGELOG.md) · [Documentation hub](README.en.md)
 
 ![Sentinel](assets/readme/sentinel-hero.svg)
 
