@@ -63,3 +63,9 @@ Ldev/sentinel/android/JournalEventContextCodec;
 HSPLdev/sentinel/android/JournalEventContextCodec;->**(**)**
 Ldev/sentinel/android/PrivacyTrafficLightEvaluator;
 HSPLdev/sentinel/android/PrivacyTrafficLightEvaluator;->**(**)**
+Ldev/sentinel/android/AutoAdaptiveProfileEngine;
+HSPLdev/sentinel/android/AutoAdaptiveProfileEngine;->**(**)**
+Ldev/sentinel/android/ConnectedWifiInspector;
+HSPLdev/sentinel/android/ConnectedWifiInspector;->**(**)**
+Ldev/sentinel/android/TriggerSelfTestRunner;
+HSPLdev/sentinel/android/TriggerSelfTestRunner;->**(**)**

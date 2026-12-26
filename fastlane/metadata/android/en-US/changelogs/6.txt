@@ -1,0 +1,5 @@
+• Upgraded Auto-Profile: background evaluation inside the monitor service, fixed false Travel switches from neighbor Wi-Fi APs and stale cell history (15-min window)
+• White-noise ultrasonic masking default, configurable Wi-Fi bark policy, manual reaction lock, custom night hours and 1-hour quick pause
+• Zero-PII Trusted Wi-Fi zones (Home/Office) stored strictly as local SHA-256 hashes
+• Notification-shade Quiet/Shield toggle and 1-tap room interference ignore rules in beacon_rules
+• Built-in Trigger Self-Test (Dry-Run: FSK, PSU hum, bark, Doze) and AES-256-GCM encrypted profiles & rules backup (.sprofile)
