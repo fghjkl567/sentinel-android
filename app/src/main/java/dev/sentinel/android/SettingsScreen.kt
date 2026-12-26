@@ -2152,34 +2152,52 @@ internal fun AppProfilesCard(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                     Text(
-                        UiText.get(context, "Доверенные Wi-Fi зоны (SHA-256, без имён сетей)", "Trusted Wi-Fi zones (SHA-256 only, zero plaintext)"),
+                        UiText.get(context, "Zero-Trust Wi-Fi (нулевое доверие сетям)", "Zero-Trust Wi-Fi (never trust any network)"),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
                         UiText.get(
                             context,
-                            "Пометьте текущий Wi-Fi как «Дом» или «Офис», чтобы Авто-профиль точно отличал его от чужих сетей. Хранится только локальный хэш.",
-                            "Tag your current Wi-Fi as Home or Office so Auto-Profile distinguishes it from public/other networks. Only a local SHA-256 hash is stored."
+                            "По умолчанию Sentinel не доверяет ни одному Wi-Fi (даже WPA2/WPA3): ЧС БС остаётся строгим (1 пропуск), а УЗ/USB-защита не ослабляется.",
+                            "By default Sentinel never trusts any Wi-Fi (even WPA2/WPA3): BS blacklist stays strict (1 miss) and US/USB defense never relaxes."
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { onMarkCurrentWifiZone(TrustedWifiZone.HOME) },
-                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
-                        ) {
-                            Text(UiText.get(context, "Wi-Fi → Дом", "Wi-Fi → Home"), maxLines = 1)
+                    RowSwitch(
+                        label = UiText.get(context, "Режим Zero-Trust Wi-Fi (не доверять сетям)", "Zero-Trust Wi-Fi mode (trust no networks)"),
+                        checked = autoProfileConfig.zeroTrustWifi,
+                        onCheckedChange = {
+                            onUpdateAutoProfileConfig(autoProfileConfig.copy(zeroTrustWifi = it))
                         }
-                        OutlinedButton(
-                            onClick = { onMarkCurrentWifiZone(TrustedWifiZone.OFFICE) },
-                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                    )
+                    if (!autoProfileConfig.zeroTrustWifi) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Опциональные акустические зоны (SHA-256, без имён сетей): только подсказка акустики помещения.",
+                                "Optional acoustic room zones (SHA-256 only, zero plaintext): room acoustics hint only."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(UiText.get(context, "Wi-Fi → Офис", "Wi-Fi → Office"), maxLines = 1)
+                            OutlinedButton(
+                                onClick = { onMarkCurrentWifiZone(TrustedWifiZone.HOME) },
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                            ) {
+                                Text(UiText.get(context, "Зона → Дом", "Zone → Home"), maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { onMarkCurrentWifiZone(TrustedWifiZone.OFFICE) },
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                            ) {
+                                Text(UiText.get(context, "Зона → Офис", "Zone → Office"), maxLines = 1)
+                            }
                         }
                     }
                     for (entry in autoProfileConfig.trustedWifiZones) {
@@ -2189,7 +2207,7 @@ internal fun AppProfilesCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${entry.zone.label(isRussian)} · ${entry.shortTag}",
+                                text = "${entry.zone.label(isRussian)} · ${entry.shortTag}" + if (autoProfileConfig.zeroTrustWifi) UiText.get(context, " (игнор: Zero-Trust)", " (ignored: Zero-Trust)") else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )

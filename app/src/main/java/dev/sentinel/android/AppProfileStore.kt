@@ -70,6 +70,7 @@ internal class AppProfileStore(context: Context) {
         preserveManualReactionTuning = prefs.getBoolean(KEY_AUTO_PRESERVE_MANUAL, false),
         adaptUltrasonicQualification = prefs.getBoolean(KEY_AUTO_ADAPT_US_QUAL, true),
         autoAntiSpamLiftEnabled = prefs.getBoolean(KEY_AUTO_ANTI_SPAM, true),
+        zeroTrustWifi = prefs.getBoolean(KEY_AUTO_ZERO_TRUST_WIFI, true),
         adaptCellularAndTravelRules = prefs.getBoolean(KEY_AUTO_ADAPT_CELL, true),
         keepDiscreetUntouched = prefs.getBoolean(KEY_AUTO_KEEP_DISCREET, true),
         respectNightQuietHours = prefs.getBoolean(KEY_AUTO_NIGHT, true),
@@ -123,6 +124,7 @@ internal class AppProfileStore(context: Context) {
             .putBoolean(KEY_AUTO_PRESERVE_MANUAL, config.preserveManualReactionTuning)
             .putBoolean(KEY_AUTO_ADAPT_US_QUAL, config.adaptUltrasonicQualification)
             .putBoolean(KEY_AUTO_ANTI_SPAM, config.autoAntiSpamLiftEnabled)
+            .putBoolean(KEY_AUTO_ZERO_TRUST_WIFI, config.zeroTrustWifi)
             .putBoolean(KEY_AUTO_ADAPT_CELL, config.adaptCellularAndTravelRules)
             .putBoolean(KEY_AUTO_KEEP_DISCREET, config.keepDiscreetUntouched)
             .putBoolean(KEY_AUTO_NIGHT, config.respectNightQuietHours)
@@ -213,6 +215,7 @@ internal class AppProfileStore(context: Context) {
             .remove(KEY_AUTO_PRESERVE_MANUAL)
             .remove(KEY_AUTO_ADAPT_US_QUAL)
             .remove(KEY_AUTO_ANTI_SPAM)
+            .remove(KEY_AUTO_ZERO_TRUST_WIFI)
             .remove(KEY_AUTO_ADAPT_CELL)
             .remove(KEY_AUTO_KEEP_DISCREET)
             .remove(KEY_AUTO_NIGHT)
@@ -257,6 +260,7 @@ internal class AppProfileStore(context: Context) {
         private const val KEY_AUTO_PRESERVE_MANUAL = "auto_profile_preserve_manual"
         private const val KEY_AUTO_ADAPT_US_QUAL = "auto_profile_adapt_us_qual"
         private const val KEY_AUTO_ANTI_SPAM = "auto_profile_anti_spam_lift"
+        private const val KEY_AUTO_ZERO_TRUST_WIFI = "auto_profile_zero_trust_wifi"
         private const val KEY_AUTO_ADAPT_CELL = "auto_profile_adapt_cell"
         private const val KEY_AUTO_KEEP_DISCREET = "auto_profile_keep_discreet"
         private const val KEY_AUTO_NIGHT = "auto_profile_night"

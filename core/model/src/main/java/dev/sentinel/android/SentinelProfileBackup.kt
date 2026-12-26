@@ -34,6 +34,7 @@ object SentinelProfileBackupCodec {
         lines += "auto_preserve_manual=${auto.preserveManualReactionTuning}"
         lines += "auto_adapt_us_qual=${auto.adaptUltrasonicQualification}"
         lines += "auto_anti_spam=${auto.autoAntiSpamLiftEnabled}"
+        lines += "auto_zero_trust_wifi=${auto.zeroTrustWifi}"
         lines += "auto_adapt_cell=${auto.adaptCellularAndTravelRules}"
         lines += "auto_keep_discreet=${auto.keepDiscreetUntouched}"
         lines += "auto_night_enabled=${auto.respectNightQuietHours}"
@@ -93,6 +94,7 @@ object SentinelProfileBackupCodec {
             preserveManualReactionTuning = kv["auto_preserve_manual"]?.toBooleanStrictOrNull() ?: false,
             adaptUltrasonicQualification = kv["auto_adapt_us_qual"]?.toBooleanStrictOrNull() ?: true,
             autoAntiSpamLiftEnabled = kv["auto_anti_spam"]?.toBooleanStrictOrNull() ?: true,
+            zeroTrustWifi = kv["auto_zero_trust_wifi"]?.toBooleanStrictOrNull() ?: true,
             adaptCellularAndTravelRules = kv["auto_adapt_cell"]?.toBooleanStrictOrNull() ?: true,
             keepDiscreetUntouched = kv["auto_keep_discreet"]?.toBooleanStrictOrNull() ?: true,
             respectNightQuietHours = kv["auto_night_enabled"]?.toBooleanStrictOrNull() ?: true,

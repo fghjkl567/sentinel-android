@@ -147,7 +147,7 @@ object UltrasonicSignalClassifier {
             if (f < minF) minF = f
             if (f > maxF) maxF = f
             sumSnr += snrsDb[i]
-            if (i > 0 && abs(f - frequenciesHz[i - 1]) >= 35.0) {
+            if (i > 0 && abs(f - frequenciesHz[i - 1]) >= 55.0) {
                 hopCount++
             }
         }
@@ -160,10 +160,23 @@ object UltrasonicSignalClassifier {
         }
         val snrStd = sqrt(varSum / n)
 
+        // Check whether the most recent tail (last 3+ frames) settled onto a steady carrier (<= 2 FFT bins @ 48k/2048 = 47 Hz)
+        var tailMin = Double.POSITIVE_INFINITY
+        var tailMax = Double.NEGATIVE_INFINITY
+        val tailStart = (n - 3).coerceAtLeast(0)
+        for (i in tailStart until n) {
+            val f = frequenciesHz[i]
+            if (f < tailMin) tailMin = f
+            if (f > tailMax) tailMax = f
+        }
+        val tailDriftHz = (tailMax - tailMin).coerceAtLeast(0.0)
+
         return when {
-            signalKindHint == BeaconSignalKind.MODULATED_BEACON || (driftHz >= 45.0 && hopCount >= 2) ->
+            (driftHz >= 120.0 && hopCount >= 2) || (driftHz >= 65.0 && hopCount >= 2 && tailDriftHz > 50.0) ->
                 UltrasonicClassification.MODULATED_FSK_BEACON
-            driftHz <= 20.0 && snrStd <= 2.8 && n >= 4 ->
+            signalKindHint == BeaconSignalKind.MODULATED_BEACON && driftHz >= 120.0 && tailDriftHz > 50.0 ->
+                UltrasonicClassification.MODULATED_FSK_BEACON
+            n >= 4 && ((driftHz <= 55.0 && snrStd <= 6.5) || (tailDriftHz <= 50.0 && hopCount <= 1)) ->
                 UltrasonicClassification.PSU_OR_DISPLAY_INTERFERENCE
             else -> UltrasonicClassification.UNDETERMINED
         }

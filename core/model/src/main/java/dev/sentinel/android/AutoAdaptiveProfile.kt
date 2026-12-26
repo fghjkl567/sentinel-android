@@ -233,6 +233,8 @@ data class AutoProfileConfig(
     val preserveManualReactionTuning: Boolean = false,
     val adaptUltrasonicQualification: Boolean = true,
     val autoAntiSpamLiftEnabled: Boolean = true,
+    /** Zero-Trust: never treat any Wi-Fi (including WPA2/WPA3) as trusted for security relaxation. */
+    val zeroTrustWifi: Boolean = true,
     val adaptCellularAndTravelRules: Boolean = true,
     val keepDiscreetUntouched: Boolean = true,
     val respectNightQuietHours: Boolean = true,
@@ -509,7 +511,7 @@ object AutoAdaptiveProfileEngine {
         val hfFloor = context.hfFloorDbfs?.takeIf { it.isFinite() && it in -120.0..0.0 }
         val hfSpread = context.hfSpreadDb?.takeIf { it.isFinite() && it >= 0.0 }
         val connectedOpenWifi = context.onWifi && context.openOrUnsecuredWifi
-        val matchedZone = if (context.onWifi && !connectedOpenWifi) {
+        val matchedZone = if (!config.zeroTrustWifi && context.onWifi && !connectedOpenWifi) {
             config.matchTrustedWifiZone(context.connectedWifiHash)
         } else null
         val highThreat = context.liveUltrasonicDetected || context.cellAnomalyActive || connectedOpenWifi
@@ -527,17 +529,16 @@ object AutoAdaptiveProfileEngine {
             // No Wi-Fi (outdoors / mobile) -> Outdoors
             !context.onWifi ->
                 AppEnvironmentProfileCatalog.OUTDOOR
-            // Explicitly marked Trusted Office Wi-Fi -> Office (or Stealth at night without live US attack)
+            // Optional acoustic-only zone hints (strictly disabled in Zero-Trust mode)
             matchedZone == TrustedWifiZone.OFFICE && (!isNight || context.liveUltrasonicDetected) ->
                 AppEnvironmentProfileCatalog.OFFICE
-            // Explicitly marked Trusted Home Wi-Fi -> Stealth at night (unless live US attack), otherwise Indoor
             matchedZone == TrustedWifiZone.HOME ->
                 if (isNight && !context.liveUltrasonicDetected) AppEnvironmentProfileCatalog.STEALTH
                 else AppEnvironmentProfileCatalog.INDOOR
-            // Unmarked secured Wi-Fi + nearby mic devices or moderate speech ambient during daytime -> Office / Meeting
+            // Wi-Fi + nearby mic devices or moderate speech ambient during daytime -> Office / Meeting
             context.onWifi && !isNight && (context.nearbyMicDevicesCount >= 2 || (ambient != null && ambient in -46.0..-28.0)) ->
                 AppEnvironmentProfileCatalog.OFFICE
-            // Secured Wi-Fi + quiet night (unless live ultrasonic attack active) -> Stealth
+            // Wi-Fi + quiet night (unless live ultrasonic attack active) -> Stealth
             context.onWifi && isNight && !context.liveUltrasonicDetected ->
                 AppEnvironmentProfileCatalog.STEALTH
             else ->
@@ -556,7 +557,9 @@ object AutoAdaptiveProfileEngine {
             (chosen.peakTriggerThresholdDbfs + effectivePeakLift).coerceIn(-45.0, -10.0)
         }
 
-        val strictBlacklist = config.defenseLevel == AutoTriggerDefenseLevel.MAX_SHIELD ||
+        // In Zero-Trust mode, NEVER relax BS blacklist strictness (always minMisses = 1) even on Wi-Fi
+        val strictBlacklist = config.zeroTrustWifi ||
+            config.defenseLevel == AutoTriggerDefenseLevel.MAX_SHIELD ||
             highThreat ||
             chosen.id in setOf(
                 AppEnvironmentProfileCatalog.TRAVEL.id,
@@ -597,17 +600,21 @@ object AutoAdaptiveProfileEngine {
                 reasonsRu += "подключён открытый Wi-Fi"
                 reasonsEn += "connected to open Wi-Fi"
             }
+            config.zeroTrustWifi && context.onWifi -> {
+                reasonsRu += "Wi-Fi (Zero-Trust)"
+                reasonsEn += "Wi-Fi (Zero-Trust)"
+            }
             matchedZone == TrustedWifiZone.HOME -> {
-                reasonsRu += "доверенный Wi-Fi (Дом)"
-                reasonsEn += "trusted Wi-Fi (Home)"
+                reasonsRu += "акустическая зона (Дом)"
+                reasonsEn += "acoustic zone (Home)"
             }
             matchedZone == TrustedWifiZone.OFFICE -> {
-                reasonsRu += "доверенный Wi-Fi (Офис)"
-                reasonsEn += "trusted Wi-Fi (Office)"
+                reasonsRu += "акустическая зона (Офис)"
+                reasonsEn += "acoustic zone (Office)"
             }
             context.onWifi -> {
-                reasonsRu += "защищённый Wi-Fi"
-                reasonsEn += "secured Wi-Fi"
+                reasonsRu += "Wi-Fi (недоверенный)"
+                reasonsEn += "Wi-Fi (untrusted)"
             }
             else -> {
                 reasonsRu += "вне Wi-Fi (улица/мобильная)"
@@ -715,6 +722,7 @@ object AutoAdaptiveProfileEngine {
         // 1. Ultrasonic / HF Surveillance trigger (never hijacks screen into Airplane Settings)
         val usCooldown = when {
             highThreat || level == AutoTriggerDefenseLevel.MAX_SHIELD -> 5
+            config.zeroTrustWifi -> 8
             isOffice || isStealth -> 15
             else -> 10
         }

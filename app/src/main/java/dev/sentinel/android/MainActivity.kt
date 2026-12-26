@@ -3729,6 +3729,7 @@ private fun SentinelApp(
                                                                 prev.preserveManualReactionTuning != next.preserveManualReactionTuning ||
                                                                 prev.adaptUltrasonicQualification != next.adaptUltrasonicQualification ||
                                                                 prev.autoAntiSpamLiftEnabled != next.autoAntiSpamLiftEnabled ||
+                                                                prev.zeroTrustWifi != next.zeroTrustWifi ||
                                                                 prev.nightStartHour != next.nightStartHour ||
                                                                 prev.nightEndHour != next.nightEndHour ||
                                                                 prev.nightReactionMode != next.nightReactionMode

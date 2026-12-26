@@ -281,7 +281,15 @@ class UltrasonicTriggerQualificationGate {
         }
 
         if (config.ignoreSteadyElectronicsHum) {
-            if (d.kind == BeaconSignalKind.MODULATED_BEACON) {
+            // Fast-path ONLY when the observed window shows genuine repeated FSK frequency modulation
+            // (not a 1-bin FFT jitter or single turn-on transient on a steady PSU/display carrier).
+            val quickClass = UltrasonicSignalClassifier.classifyArrays(
+                frequenciesHz = freqs,
+                snrsDb = snrs,
+                count = sampleCount,
+                signalKindHint = null
+            )
+            if (quickClass == UltrasonicClassification.MODULATED_FSK_BEACON) {
                 inElectronicsSuppressedEpisode = false
                 return UltrasonicQualificationDecision(
                     qualified = true,
@@ -298,13 +306,7 @@ class UltrasonicTriggerQualificationGate {
                     suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
                 )
             }
-            val classification = UltrasonicSignalClassifier.classifyArrays(
-                frequenciesHz = freqs,
-                snrsDb = snrs,
-                count = sampleCount,
-                signalKindHint = d.kind
-            )
-            if (classification == UltrasonicClassification.PSU_OR_DISPLAY_INTERFERENCE) {
+            if (quickClass == UltrasonicClassification.PSU_OR_DISPLAY_INTERFERENCE) {
                 if (!inElectronicsSuppressedEpisode) {
                     suppressedElectronicsEpisodes += 1
                     inElectronicsSuppressedEpisode = true

@@ -209,8 +209,29 @@ class AutoAdaptiveProfileTest {
         val restoredZones = TrustedWifiEntry.deserialize(TrustedWifiEntry.serialize(zones))
         assertEquals(zones, restoredZones)
 
+        // Zero-Trust Wi-Fi is ON by default: never trusts any Wi-Fi, keeps strict blacklist (1 miss) and ignores zone hints
+        val zeroTrustCfg = AutoProfileConfig(
+            enabled = true,
+            trustedWifiZones = restoredZones
+        )
+        assertTrue(zeroTrustCfg.zeroTrustWifi)
+        val zeroTrustRec = AutoAdaptiveProfileEngine.evaluate(
+            context = EnvironmentContextSnapshot(
+                onWifi = true,
+                connectedWifiHash = homeHash,
+                ambientDbfs = -56.0,
+                hourOfDay24 = 14
+            ),
+            config = zeroTrustCfg
+        )
+        assertNull(zeroTrustRec.matchedTrustedWifiZone)
+        assertEquals(1, zeroTrustRec.calibratedProfile.blacklistMinMisses)
+        assertTrue(zeroTrustRec.reasonEn.contains("Zero-Trust"))
+
+        // Explicit opt-out (zeroTrustWifi = false) enables optional acoustic room hints
         val cfg = AutoProfileConfig(
             enabled = true,
+            zeroTrustWifi = false,
             trustedWifiZones = restoredZones
         )
         // Even with noisy daytime ambient, Trusted HOME Wi-Fi stays INDOOR instead of flipping to OFFICE

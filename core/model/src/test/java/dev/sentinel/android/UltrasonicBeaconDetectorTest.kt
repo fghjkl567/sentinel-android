@@ -137,5 +137,21 @@ class UltrasonicBeaconDetectorTest {
         assertTrue(gate.evaluate(scan(18_850.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg).pendingConfirmation)
         val fsk = gate.evaluate(scan(18_410.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg)
         assertTrue(fsk.qualified && !fsk.suppressedAsElectronicsHum)
+
+        // 6. Real-world steady PSU hum with 1-bin FFT jitter (23.44 Hz @ 48k/2048) and room SNR variation is suppressed
+        gate.resetStreak()
+        assertTrue(gate.evaluate(scan(18_492.0, snrDb = 22.0), strictCfg).pendingConfirmation)
+        assertTrue(gate.evaluate(scan(18_515.6, snrDb = 27.5), strictCfg).pendingConfirmation)
+        assertTrue(gate.evaluate(scan(18_492.0, snrDb = 19.0), strictCfg).pendingConfirmation)
+        val binJitterPsu = gate.evaluate(scan(18_515.6, snrDb = 24.0), strictCfg)
+        assertTrue(!binJitterPsu.qualified && binJitterPsu.suppressedAsElectronicsHum)
+
+        // 7. Steady PSU hum with a 1-frame startup click (even if detector hinted MODULATED_BEACON) is still suppressed
+        gate.resetStreak()
+        assertTrue(gate.evaluate(scan(18_950.0, kind = BeaconSignalKind.STEADY_TONE), strictCfg).pendingConfirmation)
+        assertTrue(gate.evaluate(scan(18_500.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg).pendingConfirmation)
+        assertTrue(gate.evaluate(scan(18_515.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg).pendingConfirmation)
+        val startupClickPsu = gate.evaluate(scan(18_500.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg)
+        assertTrue(!startupClickPsu.qualified && startupClickPsu.suppressedAsElectronicsHum)
     }
 }
