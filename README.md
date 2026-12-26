@@ -1,189 +1,124 @@
 <p align="center"><img src="docs/assets/readme/sentinel-hero.svg" alt="Sentinel — смартфон, звуковые волны и символ приватности" width="100%"></p>
 
+<p align="center"><sub>Локальный щит приватности для Android · без root</sub></p>
+
 <h1 align="center">Ваш разговор — ваше дело.</h1>
 
-<p align="center"><strong>Sentinel — локальная модульная диагностика звука, сотовой сети и приватности Android.</strong><br>Узнавайте, что улавливает микрофон, что известно о мобильной сети, какие разрешения активны — и управляйте защитой без скрытой телеметрии и root.</p>
+<p align="center">Узнайте, что слышит микрофон, к какой вышке подключён телефон и какие разрешения работают в фоне.<br>Анализ звука, сотовой сети и приватности проходит прямо на устройстве.</p>
 
 <p align="center">
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/latest"><img src="https://img.shields.io/badge/Release-0.2.5-006859" alt="Release 0.2.5"></a>
-  <img src="https://img.shields.io/badge/Android-6.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 6.0+">
-  <img src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin Compose">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Unlicense-blue.svg" alt="The Unlicense"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/latest"><img src="https://img.shields.io/badge/Скачать_Sentinel_0.2.5-APK-006859?style=for-the-badge&logo=android&logoColor=white" alt="Скачать Sentinel 0.2.5 APK"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/latest"><img src="https://img.shields.io/badge/Offline_сборка-без_сети-1E3A5F?style=for-the-badge" alt="Скачать Offline APK"></a>
+  <a href="docs/obtainium.json"><img src="https://img.shields.io/badge/Obtainium-автообновление-4A5568?style=for-the-badge" alt="Obtainium"></a>
 </p>
 
 <p align="center">
   <a href="README.en.md">English</a> ·
-  <a href="#установка-и-сборки">Установка</a> ·
-  <a href="#скриншоты">Скриншоты</a> ·
-  <a href="#модули-под-ваш-сценарий">Модули</a> ·
   <a href="docs/USER_GUIDE.md">Руководство</a> ·
-  <a href="docs/README.md">Документация</a> ·
-  <a href="docs/CHANGELOG.md">История изменений</a> ·
-  <a href="docs/THREAT_MODEL_AND_HARDENING.md">Модель угроз</a>
+  <a href="docs/CHANGELOG.md">Что нового в 0.2.5</a> ·
+  <a href="docs/README.md">Вся документация</a> ·
+  <a href="LICENSE">The Unlicense</a>
 </p>
 
-**Android 6.0+ (API 23–35) · Без root · Zero-Trust Wi-Fi по умолчанию · Локально · `The Unlicense`**
+---
 
-Телефон постоянно рядом — дома, в дороге и во время личных разговоров. Sentinel делает его акустическое окружение, доступные сигналы сотовой сети и поверхность приватности прозрачными — **без скрытой записи аудио на диск, без трекеров и без обязательного выхода в интернет**.
+<p align="center">
+  <img src="docs/screenshots/home.png" width="250" alt="Главный экран Обзор в теме AMOLED Кобальт">
+  <img src="docs/screenshots/map.png" width="250" alt="Карта базовых станций и фильтры угроз">
+  <img src="docs/screenshots/hacker.png" width="250" alt="Тема Хакерская и живой статус защиты">
+</p>
 
-## Возможности Sentinel 0.2.5
+<details>
+<summary><strong>Ещё скриншоты: спектр звука, триггеры, сотовая сеть, журнал, модули и 8 тем</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/acoustic.png" width="240" alt="Спектр звука и RMS">
+  <img src="docs/screenshots/triggers.png" width="240" alt="Гибкие настройки триггеров">
+  <img src="docs/screenshots/cellular.png" width="240" alt="Безопасность сотовой сети">
+</p>
+<p align="center">
+  <img src="docs/screenshots/journal.png" width="240" alt="Зашифрованный журнал событий">
+  <img src="docs/screenshots/modules.png" width="240" alt="Управление 12 модулями">
+  <img src="docs/screenshots/settings.png" width="240" alt="8 цветовых палитр и оформление">
+</p>
+</details>
+
+## Что Sentinel делает для вас
 
 <table>
-<tr><td width="46%"><img src="docs/assets/readme/audio.svg" alt="Микрофон и спектр частот" width="100%"></td><td>
+<tr><td width="40%"><img src="docs/assets/readme/audio.svg" alt="Акустическая защита и ультразвуковые маяки" width="100%"></td><td>
 
-### Акустика, УЗ-маяки и маскирование
+<sub>Акустика и УЗ-маяки</sub>
+### Слышьте то, что скрыто в фоне
 
-- **Живой FFT-спектроанализатор:** RMS в dBFS, 3-полосный фон (широкополосный, `300–2500 Гц`, ВЧ-пол `17.5–21.5 кГц`), окна FFT (`HANN`/`HAMMING`/`BLACKMAN`/`RECTANGULAR`), *Peak Hold* и цветная история спектрограммы с отображением активной маскировки.
-- **Фоновые триггеры (УЗ-маяк, пик, лай):** модальный фильтр ровных ВЧ-наводок БП/дисплеев с иммунитетом к одиночному глитчу и fade-in, поддержка медленных FSK-маяков, правила игнорирования помех комнаты (`beacon_rules`, 1-тап ±150 Гц), фильтр системных уведомлений телефона (zero-permission) и оповещение о перехвате микрофона (`isClientSilenced` на Android 10+).
-- **Авто-профиль и 3-полосная автокалибровка:** фоновая автоподстройка всех трёх триггеров, **Мастер калибровки комнаты (10 с)**, анти-спам подъём порогов (`+2..+8 дБ` с возвратом в тишине и мгновенным сбросом при угрозе), встроенный **Самотест триггеров (Dry-Run)** и быстрая кнопка **«Тихо / Вкл Щит»** в шторке уведомлений.
-- **Отдельное маскирование звука:** белый (по умолчанию для УЗ), розовый и речеподобный шум + собственные аудиофайлы через Android SAF без копирования; все фоновые триггеры по умолчанию используют неинвазивную реакцию `NOTIFY_ONLY`.
+Микрофон показывает живой спектр и ловит ультразвуковые маяки, отсекая ровный гул блоков питания и уведомления телефона.
+
+**Мастер за 10 секунд** калибрует комнату по трём полосам, а при угрозе Sentinel предупредит в шторке или включит маскирующий шум. Сырой звук остаётся в памяти и никогда не пишется на диск.
 
 </td></tr>
 <tr><td>
 
-### Сотовая сеть, Zero-Trust и карта БС
+<sub>Сотовая сеть и Zero-Trust</sub>
+### Проверяйте вышки, а не верьте им на слово
 
-- **Локальная диагностика сот (Dual-SIM):** serving и neighbor cells (включая активную SIM во 2-м слоте при включённом Wi-Fi, без `READ_PHONE_STATE`), возраст кэша, декодер каналов 3GPP (`ARFCN`/`UARFCN`/`EARFCN`/`NR-ARFCN`), классификация **«Знакомая / Новая сота»** и оценка шифрования (`A5/0–A5/4` + 3-уровневая справка).
-- **Zero-Trust Wi-Fi и строгий ЧС БС:** по умолчанию Sentinel не доверяет ни одной Wi-Fi сети, сохраняет строгий ЧС базовых станций (1 пропуск) и проверяет каждую БС по цепочке **Room → BeaconDB → OpenCellID → Unwired Labs** с зашифрованным кэшем и ЧС (`AES-256-GCM`). В офлайн-сборке сетевые провайдеры и разрешение `INTERNET` полностью удалены.
-- **Карта и радиоаудит:** офлайн-холст + OSM/Google/Яндекс с фильтрами «Опасные / Неопасные БС» и экспортом GeoJSON, пассивный аудит BLE-трекеров и безопасности Wi-Fi, а также opt-in локальный DNS-VPN инспектор с экспортом JSON/PCAP.
+По умолчанию включён **Zero-Trust Wi-Fi**: Sentinel не снижает защиту в незнакомых сетях и ведёт строгий Чёрный список базовых станций.
 
-</td><td><img src="docs/assets/readme/cellular.svg" alt="Телефон и базовые станции" width="100%"></td></tr>
-<tr><td><img src="docs/assets/readme/privacy.svg" alt="Разрешения, PIN и зашифрованный журнал" width="100%"></td><td>
+На карте видны знакомые и подозрительные вышки, работает Dual-SIM, предупреждение о сбросе в 2G и пассивный аудит BLE/Wi-Fi. В сборке `sentinel-offline` разрешение `INTERNET` вырезано из манифеста целиком.
 
-### Приватность, шифрование и бэкапы
+</td><td><img src="docs/assets/readme/cellular.svg" alt="Карта базовых станций и сотовая диагностика" width="100%"></td></tr>
+<tr><td><img src="docs/assets/readme/privacy.svg" alt="PIN, Duress Mode и зашифрованный журнал" width="100%"></td><td>
 
-- **Хранилище `AES-256-GCM` + `AndroidKeyStore`:** защищённый локальный журнал событий, зашифрованное хранение API-ключей (fail-safe при сбоях Keystore), защита экрана от снимков, `allowBackup=false` и копирование с `EXTRA_IS_SENSITIVE` (Android 13+).
-- **PIN, Duress и Guest Mode:** `PBKDF2-HMAC-SHA256` (310 000 итераций), опциональный перенос ключа журнала под PIN, fail-closed **Duress Mode** (криптографическое стирание + офлайн-восстановление при старте) и опциональный гостевой PIN.
-- **Портативные зашифрованные бэкапы (SAF):** экспорт/импорт API-ключей (`.skeys`) и профилей/правил `beacon_rules`/хэшей Wi-Fi (`.sprofile`, PBKDF2-HMAC-SHA256 310k + AES-256-GCM, без сохранения SSID/MAC).
-- **Удобство и автономность:** 5 вкладок, 8 цветовых палитр (`AMOLED Кобальт` по умолчанию), перестановка и сворачивание карточек, поиск по каждой вкладке, компактный аккордеон «Профили и автозащита» и оптимизированный поток телеметрии (`latestSampleFlow`).
+<sub>Приватность и контроль</sub>
+### Всё под вашим ключом
+
+Журнал событий, ЧС вышек и API-ключи хранятся в `AES-256-GCM` через Android Keystore. Есть PIN-блокировка, код экстренного стирания (**Duress Mode**) и переносимые зашифрованные бэкапы (`.sprofile`, `.skeys`).
+
+Любой из **12 модулей** отключается в один тап — выключенный модуль сразу освобождает память и не расходует батарею.
 
 </td></tr>
 </table>
 
-## Установка и сборки
+## Попробуйте за минуту
 
-Готовые подписанные APK публикуются в [GitHub Releases](https://github.com/fghjkl567/sentinel-android/releases):
+1. **Установите APK** со страницы [релизов](https://github.com/fghjkl567/sentinel-android/releases/latest): `sentinel-0.2.5.apk` (полная версия) или `sentinel-offline-0.2.5.apk` (полный офлайн).
+2. **Нажмите «Мастер 10 с»** в разделе *Настройки → Профили и автозащита* — Авто-профиль сам подстроит пороги всех триггеров под ваше помещение.
+3. **Запустите «Самотест»** прямо там же, чтобы за секунду убедиться, что детектор маяков, фильтр помех и уведомления готовы к работе.
 
-| Артефакт | Назначение |
-|---|---|
-| **`sentinel-<version>.apk`** | Полная сборка (Full): включает опциональные онлайн-карты и проверку БС через BeaconDB / OpenCellID / Unwired Labs |
-| **`sentinel-offline-<version>.apk`** | Строго автономная сборка (`-Psentinel.offline=true`): разрешение `android.permission.INTERNET` полностью вырезано из манифеста |
-| **`SHA256SUMS.txt`** | Контрольные суммы SHA-256 для проверки целостности |
+> Обновляется поверх без потери PIN и ключей (SHA-256 сертификата подписи всех релизов: `f939981b73abab0e33b797c93358d5dbc5b160869c6d0b111f2459b142bccb90`).
 
-- **Автообновление через Obtainium:** импортируйте [docs/obtainium.json](docs/obtainium.json) (автоматически выбирает `sentinel-<version>.apk`).
-- **Проверка подписи APK:** сертификат SHA-256 всех официальных релизов (`0.1.0`–`0.2.5`) постоянен:
-  `f939981b73abab0e33b797c93358d5dbc5b160869c6d0b111f2459b142bccb90` — новые версии ставятся поверх без потери ключей, PIN и настроек.
+## Честные границы
 
-## Модули под ваш сценарий
+Sentinel работает в рамках прав обычного Android-приложения (`Android 6.0+`, API 23–35):
+- чувствительность к ультразвуку зависит от конкретного микрофона смартфона;
+- единичная сотовая аномалия — повод осмотреться, а не доказательство перехвата;
+- фоновые триггеры по умолчанию присылают только уведомление (`NOTIFY_ONLY`) и не перехватывают экран.
 
-По умолчанию включены все доступные модули (**12/12** в Full-сборке, **11/11** в Offline-сборке). В **Настройки → Модули** любой модуль выключается в один тап — отключённый модуль не создаёт ViewModel и сразу освобождает ресурсы.
+Подробный разбор угроз и ограничений: [Модель угроз](docs/THREAT_MODEL_AND_HARDENING.md) · [Приватность](docs/PRIVACY.md).
 
-| Модуль | Слой данных | По умолчанию | Что происходит при отключении |
-|---|---|---|---|
-| **Профиль устройства** | Локально | Включён | Карточка скрывается; фоновая проверка не запускается |
-| **Акустика (микрофон)** | Локально, в памяти | Включён | Мгновенно останавливает `AudioRecord` / Mic Hold и очищает спектр |
-| **Маскировка звука** | Локально, динамик | Включён | Мгновенно останавливает `AudioTrack` / SAF-треки и освобождает аудиофокус |
-| **Фоновые триггеры** | Локально, в памяти | Включён | Останавливает детекторы УЗ-маяка, пика и лая |
-| **Сотовая сеть, Room и ЧС БС** | Локально + проверка БС | Включён | Отменяет чтение/проверку сот и очищает снимки |
-| **Внешняя сверка OpenCellID** | Сеть (опционально) | Включён (вырезан в `offline`) | Отменяет запросы и очищает сеансовый кэш; локальные соты остаются |
-| **Гигиена и аудиомаршрут** | Локально, 0 новых прав | Включён | Карточка скрывается и очищает состояние аудита |
-| **Радио-периметр** | Локально, 0 новых прав | Включён | Карточка скрывается и очищает чек-лист приватной встречи |
-| **Аудит BLE и Wi-Fi** | Локально, пассивно | Включён | Карточка скрывается и очищает результаты осмотра |
-| **Аудит прав приложений** | Локально | Включён | Карточка скрывается и очищает список связок разрешений |
-| **Карта и геослой** | Офлайн-холст + OSM/Google/Яндекс | Включён | Очищает текущую точку и слой карты |
-| **Диагностика сети и DNS** | Локально + opt-in DNS VPN | Включён | Останавливает локальный DNS-VPN и очищает журнал метаданных |
-| **Ядро приватности, PIN и журнал** | Обязательное ядро | Всегда активен | Не отключается (блокировка, квоты, журнал AES-256-GCM и защита экрана) |
-
-```mermaid
-flowchart LR
-    Host["MainActivity · LockSession · 5 Tabs"]
-    Host --> Svc["SentinelMonitorService · latestSampleFlow"]
-    Host --> Mod["ModuleConfigStore · 12/12 (11/11 offline)"]
-    Mod -. lazy .-> A["Acoustic · FFT · 3-Band Calib · Triggers · Masking"]
-    Mod -. lazy .-> C["Cellular · Room · Zero-Trust · Blacklist · Map"]
-    Mod -. lazy .-> N["BLE/Wi-Fi · Hygiene · Radio Perimeter · DNS VPN"]
-    Host --> Core["Privacy · AppLockStore · AES-256-GCM Vault · .skeys/.sprofile"]
-```
-
-## Скриншоты
-
-Android 14 (чистый AOSP-эмулятор, `1080×2280`, без личных данных). Снимки сделаны на временной демосборке; в штатных релизах защита экрана от скриншотов всегда активна.
-
-<p align="center">
-  <img src="docs/screenshots/home.png" width="260" alt="Главный экран Обзор в теме AMOLED Кобальт">
-  <img src="docs/screenshots/map.png" width="260" alt="Вкладка Сеть: карта базовых станций и фильтры БС">
-  <img src="docs/screenshots/hacker.png" width="260" alt="Главный экран в теме Хакерская">
-</p>
-
-<details open>
-<summary><strong>Встроенная справка «?» простыми словами · 8 палитр тем и оформление</strong></summary>
-
-<p>
-  <img src="docs/screenshots/help.png" width="320" alt="Диалог встроенной справки">
-  <img src="docs/screenshots/settings.png" width="320" alt="Настройки оформления и 8 цветовых палитр">
-</p>
-</details>
+## Разработчикам и подробности
 
 <details>
-<summary><strong>Акустическая диагностика · Триггеры со слайдерами (фикс / От–До / ∞)</strong></summary>
+<summary><strong>Сборка из исходников, тесты (535/535) и карта документации</strong></summary>
 
-<p>
-  <img src="docs/screenshots/acoustic.png" width="320" alt="Вкладка Звук: живой спектр, RMS и удержание микрофона">
-  <img src="docs/screenshots/triggers.png" width="320" alt="Триггер УЗ-маяка и гибкие слайдеры пауз и уведомлений">
-</p>
-</details>
-
-<details>
-<summary><strong>Локальная безопасность сотовой сети · Зашифрованный журнал с фильтрами</strong></summary>
-
-<p>
-  <img src="docs/screenshots/cellular.png" width="320" alt="Локальная безопасность сотовой сети и статус шифрования">
-  <img src="docs/screenshots/journal.png" width="320" alt="Зашифрованный журнал AES-256-GCM с фильтрами по типам">
-</p>
-</details>
-
-<details>
-<summary><strong>Модули (12/12) и порядок карточек · Аудит связок прав и приватность</strong></summary>
-
-<p>
-  <img src="docs/screenshots/modules.png" width="260" alt="Модули диагностики, регион частот и порядок карточек">
-  <img src="docs/screenshots/hygiene.png" width="260" alt="Офлайн-аудит связок разрешений приложений">
-  <img src="docs/screenshots/privacy.png" width="260" alt="Проверка разрешений Sentinel и защита PIN">
-</p>
-</details>
-
-## Приватность и честные границы
-
-- **Обработка звука строго в памяти:** сырые PCM-данные не записываются на диск и никуда не отправляются.
-- **Никакой телеметрии и скрытых прав:** в манифесте нет лишних разрешений (`READ_PHONE_STATE`, `SEND_SMS`, `READ_CONTACTS`, `VIBRATE`); в `sentinel-offline-*.apk` отсутствует и `INTERNET`.
-- **Zero-PII зоны Wi-Fi:** при ручной привязке доверенного Wi-Fi сохраняется только локальный SHA-256 хэш, без SSID и MAC.
-- **Честные физические границы:** высокая частота дискретизации не гарантирует аппаратную чувствительность микрофона к ультразвуку, а единичная сотовая аномалия — повод проверить контекст, а не криптографическое доказательство IMSI-catcher. Подробнее — в [модели приватности](docs/PRIVACY.md) и [модели угроз](docs/THREAT_MODEL_AND_HARDENING.md).
-
-## Сборка и проверка
-
-- **Стек:** Android 6.0+ (`minSdk 23`, `targetSdk 35`), Kotlin, Jetpack Compose, чистое ядро `:core:model`, JDK 17, Gradle Wrapper 8.9 (с SHA-256 проверкой).
-- **Проверки качества (`0.2.5`):** `fastCheck` (`535` JVM-тестов: `:core:model:test` `172/172` + `:app:testDebugUnitTest` `363/363`, JaCoCo `98.0%` строк / `87.3%` ветвей на критических классах vault/PIN, Android Lint `0` ошибок) + инструментальный `AndroidKeyStoreIntegrationTest` на AOSP API 23 / 34 / 35.
+- **Стек:** Kotlin, Jetpack Compose, чистое ядро `:core:model`, JDK 17, Gradle Wrapper 8.9.
+- **Проверенный контур `0.2.5`:** `fastCheck` (`535` JVM-тестов, JaCoCo `98.0%` строк / `87.3%` ветвей на критичной криптографии, Android Lint `0` ошибок) + `AndroidKeyStoreIntegrationTest` на AOSP API 23 / 34 / 35.
 
 ```bash
-# Быстрый контур качества (тесты + JaCoCo >= 80%/80% + Android Lint)
 ./gradlew fastCheck
-
-# Сборка Debug / Offline APK
 ./gradlew assembleDebug
 ./gradlew -Psentinel.offline=true assembleDebug
 ```
 
-## Документация
+| Раздел | Документ |
+|---|---|
+| Пошаговое руководство | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) |
+| Полный список изменений | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
+| Индекс всей документации | [docs/README.md](docs/README.md) |
+| Архитектура и карта кода | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) |
+| Сборка и подписанный релиз | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [docs/RELEASING.ru.md](docs/RELEASING.ru.md) |
 
-| Раздел | Ссылка | Что внутри |
-|---|---|---|
-| Старт | [Руководство пользователя](docs/USER_GUIDE.md) | Первый запуск, Авто-профиль, 3-полосная калибровка, сеть, PIN и бэкапы |
-| Релизы | [История изменений](docs/CHANGELOG.md) | Хронология выпусков `0.1.0`–`0.2.5` |
-| Навигация | [Карта документации](docs/README.md) | Полный индекс для пользователей и разработчиков |
-| Архитектура | [Архитектура](docs/ARCHITECTURE.md) · [Карта кода](ARCHITECTURE_MAP.md) | Компоненты, модули, потоки данных и ADR |
-| Безопасность | [Приватность](docs/PRIVACY.md) · [Модель угроз](docs/THREAT_MODEL_AND_HARDENING.md) | Разрешения, криптозащита, Zero-Trust и честные границы |
-| Сборка и выпуск | [Разработка](docs/DEVELOPMENT.md) · [Подписанный релиз](docs/RELEASING.ru.md) | Локальный стенд, тесты и выпуск APK |
+</details>
 
-## Лицензия
+---
 
-Проект распространяется в общественное достояние под лицензией **[The Unlicense](LICENSE)** (SPDX: `Unlicense`). Сторонние наборы данных (OpenCellID — CC BY-SA 4.0, OpenStreetMap — ODbL) сохраняют собственные лицензии и требования атрибуции.
+<p align="center">Общественное достояние · <a href="LICENSE">The Unlicense</a></p>
