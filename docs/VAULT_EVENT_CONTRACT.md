@@ -1,6 +1,6 @@
 # Контракт журнала и защищённого хранилища — M23–M28
 
-[English](VAULT_EVENT_CONTRACT.en.md) · [Roadmap](ACOUSTIC_ROADMAP.md)
+[English](VAULT_EVENT_CONTRACT.en.md) · [Roadmap](ROADMAP.md)
 
 [ADDED] Проектный контракт реализации и приёмки; не реализация и не отметка о прохождении тестов. Перед изменением кода сверить фактический SHA.
 
@@ -54,5 +54,5 @@ e5bbb19: EventLogger использует EncryptedVaultStore (AES-256-GCM, Andr
 ## Существующие проектные документы
 
 - [APP_LOCK_SECURITY](APP_LOCK_SECURITY.md)
-- [DURESS_MODE_DESIGN](DURESS_MODE_DESIGN.ru.md)
-- [ANDROID_LOCK_SCREEN](ANDROID_LOCK_SCREEN.ru.md)
+- [DURESS_MODE_DESIGN](DURESS_MODE_DESIGN.md)
+- [ANDROID_LOCK_SCREEN](ANDROID_LOCK_SCREEN.md)

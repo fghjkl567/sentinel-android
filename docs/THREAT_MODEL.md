@@ -1,6 +1,6 @@
 # Модель угроз, реестр данных и рисков — M02/M38
 
-[English](THREAT_MODEL.en.md) · [Roadmap](ACOUSTIC_ROADMAP.md) · [Privacy](PRIVACY.md) · [Security acceptance](SECURITY_ACCEPTANCE.md)
+[English](THREAT_MODEL.en.md) · [Roadmap](ROADMAP.md) · [Privacy](PRIVACY.md) · [Security acceptance](SECURITY_ACCEPTANCE.md)
 
 Read-only ревью исходников 2026-12-18, база dev/0.2-diagnostics ef59ab6. Не пентест, юридическая оценка или аудит production. Draft #11/#12/#13 прошли CI, но не интегрированы; #4/#5/#6 покрывают существующие работы аудита. Документ определяет классификацию угроз/потоков, не статус реализации.
 

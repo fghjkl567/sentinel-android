@@ -1,6 +1,6 @@
 # Контракт диагностики устройства, сети и карт — M29–M36
 
-[English](DEVICE_NETWORK_CONTRACT.en.md) · [Roadmap](ACOUSTIC_ROADMAP.md)
+[English](DEVICE_NETWORK_CONTRACT.en.md) · [Roadmap](ROADMAP.md)
 
 [ADDED] Проектный контракт реализации и приёмки; не реализация и не отметка о прохождении тестов. Перед изменением кода сверить фактический SHA.
 

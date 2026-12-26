@@ -32,7 +32,7 @@ CI builds debug and instrumentation APKs once in `build` with `--build-cache --p
 
 - `main` is the repository default branch; release tags `vMAJOR.MINOR.PATCH` target the verified `main` tip.
 - `tools/verify_release_ref.py` validates the repository default branch (`main`, keeping `master` compatibility) before reading production signing secrets.
-- Physical-phone testing requires dedicated test data (see [RELEASING.en.md](RELEASING.en.md) and [QA_CHECKPOINT.md](QA_CHECKPOINT.md)).
+- Physical-phone testing requires dedicated test data (see [RELEASING.en.md](RELEASING.en.md)).
 
 ## Build output
 
@@ -60,7 +60,7 @@ The debug APK is created under `app/build/outputs/apk/debug/`. CI publishes it a
 - Test OpenCellID with invalid key, unknown cell, timeout and network failure.
 - Verify APK/AAB signing and in-place upgrade.
 
-See [RELEASING.md](RELEASING.md) for signing details.
+See [RELEASING.en.md](RELEASING.en.md) for signing details.
 
 ## Sentinel design
 

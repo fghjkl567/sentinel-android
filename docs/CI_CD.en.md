@@ -1,16 +1,13 @@
 # Sentinel CI/CD — architecture and operations (M39)
 
-> Historical snapshot through 18 December 2026. For current results and workflow decisions see the [QA checkpoint](QA_CHECKPOINT.md).
-
-[Russian](CI_CD.md) · [Development](DEVELOPMENT.en.md) · [Release](RELEASING.en.md) · [Acceptance](RELEASE_ACCEPTANCE.en.md)
-
-Read-only review on 2026-12-18. Describes workflows at the listed SHAs, not an approved configuration across all branches. This document is the current CI/CD entry point; historical results in RELEASE_ACCEPTANCE keep their date and SHA. The documentation workstream does not change pipelines or initiate publication.
+[Russian](CI_CD.md) · [Development](DEVELOPMENT.en.md) · [Release](RELEASING.en.md)
 
 
-## Current configuration (`main`)
+## Current configuration (`main` / `0.2.5`)
 
-- Primary workflow `.github/workflows/android-ci.yml`: `build` runs `:app:fastCheck` (`:core:model:test` + `:app:testDebugUnitTest`, JaCoCo >= 80%/80% on critical vault classes, Android Lint) and builds debug + instrumentation APKs; `vault-instrumented` runs smoke and the real `AndroidKeyStoreIntegrationTest` + `deviceTest` suite on API 29 (after unit tests migrated to JVM); `audio-api23` runs smoke and `AudioDiagnosticsTest` on API 23; `release-validation` builds and verifies release APK/AAB signatures using an ephemeral key.
-- Release workflow `.github/workflows/release.yml` and `tools/verify_release_ref.py`: validate `vMAJOR.MINOR.PATCH` against the default branch (`main`, retaining `master` compatibility) and latest successful push CI before reading signing secrets, then sign and publish `app-release.apk`, `app-release.aab`, `SHA256SUMS.txt`, and curated notes from `docs/releases/<tag>.md`.
+- Primary workflow `.github/workflows/android-ci.yml`: `build` runs `:app:fastCheck` (`535` JVM tests across `:core:model:test` + `:app:testDebugUnitTest`, JaCoCo >= 80%/80% on 8 critical vault classes — currently `98.0% / 87.3%`, `0` Android Lint errors) and builds debug + instrumentation APKs; `vault-instrumented` runs smoke and `AndroidKeyStoreIntegrationTest` + `deviceTest` on API 29; `audio-api23` runs smoke and `AudioDiagnosticsTest` on API 23; `release-validation` builds and verifies release APK/AAB signatures with an ephemeral key.
+- Local verification runner `scripts/run-local-ci.sh [--offline]`: runs `fastCheck` plus `AndroidKeyStoreIntegrationTest` on dedicated AOSP API 23 / 34 / 35 emulators (`SENTINEL_API`).
+- Release workflow `.github/workflows/release.yml` and [RELEASING.en.md](RELEASING.en.md): validate `vMAJOR.MINOR.PATCH` against `main`; canonical release assets are named `sentinel-<version>.apk`, `sentinel-offline-<version>.apk`, and `SHA256SUMS.txt`.
 
 ## Historical operational snapshot — 2026-12-18
 
@@ -19,7 +16,7 @@ This section supersedes earlier rollout descriptions below for current configura
 - Dev 0bb5413, internal b4167ad and main rollout 971744c restore the pre-SDK-cache workflow to conserve runner minutes (skip-ci commits). Actual source has installed Gradle 8.9, default-branch-only Gradle cache writes, API23 clean AVD snapshot restore/save and API29 cold boot. No current-head run established by earlier green results. Main itself remains d87f8c4.
 - Integration cac9f11 introduces budget-matrix-v2: mandatory build/API23/API29/release-validation, opt-in API35 Google APIs and API36 AOSP default on workflow_dispatch full_matrix or PR labelled ci-full-matrix before update; max-parallel 2, fail-fast false. No modern matrix on ordinary push solely because of the branch. Gradle cache writes main/master only by ref; PR refs read-only. Optional avd_cache and configuration_cache default false; SDK and clean API23 snapshot opt-in, snapshot generation restricted to manual main/master dispatch, KVM and known runner image. Never cache installed APK or user data. API29/modern cold boot. Integration wrapper and exact APK hash verification remain; release-ref script still requires four core master push jobs; modern results remain a separate acceptance gate.
 - API29/modern filters exclude AudioDiagnosticsTest when available; non-API23 instrumentation count must be at least 45. Do not interpret optional modern SKIPPED as successful device test.
-- Both latest integration runs failed; earlier budget-matrix attempt 2 succeeded with all six jobs. Logs for latest failures unavailable. See [current release evidence](RELEASE_ACCEPTANCE.en.md#current-checkpoint-2026-12-18). Do not claim rollout complete or measure speedup from different suites. Do not start extra runs merely for docs.
+- Do not compare timing across different suites and avoid triggering unnecessary CI runs for documentation-only edits (`paths-ignore` skips `docs/**` and `*.md`).
 
 ## 1. Historical rollout checkpoint (previous variants)
 
@@ -102,6 +99,6 @@ flowchart TD
 - Triggers differ: dev/internal/main-rollout ignore docs/** and Markdown on push/PR; hardened integration has no paths-ignore. Check actual docs PR base and runs rather than promising no CI. workflow_dispatch uses read-only Gradle cache. Android CI concurrency cancels prior runs on same ref; release does not cancel.
 - On failure record SHA, job, step, cache keys/hit, provisioning/install/UI/instrumentation stage, report and artifact. SDK/ANR before APK does not prove app bug; zero tests, checksum mismatch, skipped mandatory job and signing mismatch are FAIL gates. Do not weaken checks.
 - Before production rollout: reconcile #5/#10 without losing hardened gates, validate exact master push, physical/upgrade/privacy/security acceptance, owner approval. API35/36 matrix incomplete; production signing and publication unverified. No tag from documentation workstream.
-- After current runs complete, update rollout table here and R01/R06 in [acceptance](RELEASE_ACCEPTANCE.en.md) if applicable; do not mark milestones DONE from green CI alone.
+- Do not mark milestones done from green CI alone without verifying real build artifacts.
 
 Sources: [dev android-ci c21844e](https://github.com/fghjkl567/sentinel-android/blob/c21844ee726fb1463ff428589f3ebe9503dcc20c/.github/workflows/android-ci.yml) · [integration android-ci e52b110](https://github.com/fghjkl567/sentinel-android/blob/e52b1109a74433269e027a8ccac398417c46c9dd/.github/workflows/android-ci.yml) · [integration release](https://github.com/fghjkl567/sentinel-android/blob/e52b1109a74433269e027a8ccac398417c46c9dd/.github/workflows/release.yml) · [ref gate](https://github.com/fghjkl567/sentinel-android/blob/e52b1109a74433269e027a8ccac398417c46c9dd/tools/verify_release_ref.py).

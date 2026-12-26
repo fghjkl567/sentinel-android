@@ -1,6 +1,6 @@
 # DSP and ultrasonic observation contract — M11–M16
 
-[Russian](DSP_CONTRACT.md) · [Roadmap](ACOUSTIC_ROADMAP.en.md) · [M04–M09](AUDIO_SESSION_CONTRACT.en.md)
+[Russian](DSP_CONTRACT.md) · [Roadmap](ROADMAP.en.md) · [M04–M09](AUDIO_SESSION_CONTRACT.en.md)
 
 [ADDED] Design requirements, not implementation. Source review baseline: dev/0.2-diagnostics e5bbb19. Recheck current SHA, M04–M09, M23 and overlap with PR #5 before implementation. No version, API, Vault or CI changes in this docs PR.
 
@@ -86,6 +86,6 @@ M06: select UNPROCESSED only API24+ with support; fallback VOICE_RECOGNITION (An
 
 M13: offline PCM fixtures and passive spectrum first; explicit foreground self-test with ordinary audible limited-level test signal is a separate lab gate after M04–M09/M17, no background duplex. Relative loopback check (latency, gaps, clipping, repeatability) is not absolute calibration: speaker, room and microphone all affect the result. Absolute response/SPL requires external calibrated instrumentation; never infer from dBFS or volume percentage. No active high-frequency sweeps on user devices; M18 remains research-only. Reset on route change, Lock/Stop, errors and deadline.
 
-Implementation handoff status: #11 and #12 now exist with passing CI; #13 normalized spectrum core also has all three CI jobs PASS (50169597392). All remain unmerged drafts; see [current evidence and ownership](RELEASE_ACCEPTANCE.en.md#documentation-ownership-and-evidence-update-2026-12-18). Preserve existing fields/rate candidates and no new permissions/FGS/Vault changes for these scopes. Next implementation recommendations (not tasks executed by documentation workstream): verify source/route quality, workspace reuse and synthetic regression before live DSP.
+Implementation invariants: preserve existing fields and rate candidates, avoid extra permissions/FGS/Vault changes, reuse buffers with zero allocations inside the audio loop, and validate regressions with synthetic unit tests in `:core:model`.
 
 References: [AudioManager](https://developer.android.com/reference/android/media/AudioManager), [MediaRecorder overview](https://developer.android.com/media/platform/mediarecorder), [Android 16 CDD](https://source.android.com/docs/compatibility/16/android-16-cdd), [AOSP preprocessing](https://source.android.com/docs/core/audio/implement-pre-processing), [audio latency](https://developer.android.com/ndk/guides/audio/audio-latency).

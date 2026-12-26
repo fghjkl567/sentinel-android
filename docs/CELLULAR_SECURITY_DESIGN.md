@@ -1,49 +1,35 @@
-# Cellular Security — design and limits
+# Сотовая безопасность — проектирование и ограничения
 
-Sentinel will include a dedicated cellular-security module for observing the device's own serving and neighbour-cell metadata and identifying patterns that may be consistent with a rogue base station (including IMSI-catcher-style equipment).
+Sentinel использует публичные Android API для чтения доступных сведений о собственной обслуживающей и соседних сотах. Цель — показывать признаки, которые могут быть совместимы с rogue BTS или IMSI-catcher. Это не криминалистическое обнаружение.
 
-## Data sources
+## Источники данных
 
-Use public Android telephony APIs only, subject to Android version, device firmware, carrier and permission restrictions. Depending on the device, available fields may include:
-- MCC/MNC and country/network operator identifiers;
-- Cell ID, TAC/LAC, PCI and channel/band identifiers;
-- radio access technology (2G/3G/4G/5G) and registration state;
-- signal measurements and changes over time;
-- serving and neighbour-cell observations when the OS exposes them.
+В зависимости от версии Android, прошивки, оператора и разрешений могут быть доступны MCC/MNC, Cell ID, TAC/LAC, PCI, канал/диапазон, технология 2G/3G/4G/5G, состояние регистрации, уровень сигнала и соседние соты. Приложение объясняет недоступность отдельных полей; отсутствие поля не является признаком атаки.
 
-The app must explain which fields are unavailable and why. It must not imply that a missing field is evidence of an attack.
+## Внешние базы
 
-## Open cell databases
+Для OpenCellID необходимо соблюдать условия API и лицензию CC BY-SA 4.0. Используется endpoint `/cell/get` с MCC, MNC, LAC/TAC, Cell ID и типом радиосети. Тело ответа проверяется даже при HTTP 200. Следует соблюдать лимиты, использовать локальный rate limit и кэш, не хранить API-ключ в исходниках, APK или постоянных настройках, показывать возраст данных и географическую неопределённость.
 
-Plan adapters for OpenCellID and other databases whose terms permit the intended use. The implementation must:
-- comply with API terms, attribution and licensing; OpenCellID data is published under CC BY-SA 4.0 and requires attribution when shared or displayed;
-- use the documented `/cell/get` endpoint with MCC, MNC, LAC/TAC, Cell ID and radio type; parse the response body because a missing-cell response may still use HTTP 200;
-- respect the documented per-user request allowance and apply local rate limiting/cache;
-- keep API keys out of source control and APK constants;
-- use rate limits and a local cache;
-- show observation age, source and geographic uncertainty;
-- treat crowdsourced records as approximate, incomplete and potentially stale.
+Краудсорсинговые записи могут быть неполными, устаревшими или неточными. Несовпадение с базой — повод для проверки, но не доказательство rogue BTS.
 
-Database mismatch is an investigative clue, not proof of a rogue BTS. Cell databases can contain stale or imprecise observations, and legitimate networks can reconfigure cells.
+## Модель обнаружения
 
-## Detection model
+Используется объяснимая эвристическая оценка, а не вердикт «IMSI-catcher обнаружен». Возможные индикаторы: неожиданный переход на старую технологию, смена идентификатора соты, неправдоподобное перемещение, необычная картина соседних сот, резкие изменения сигнала или регистрации. Каждый индикатор учитывает контекст и сопровождается объяснением ограничений.
 
-Use a transparent, explainable heuristic score, not a binary "IMSI catcher detected" verdict. Candidate indicators may include unusual downgrade to older radio technologies, unexpected identity/location changes, implausible cell movement, unusual neighbour-cell patterns and abrupt signal/registration changes. Each indicator must be weighted by device/network context and accompanied by its limitations.
+Один признак — переход на 2G, новый Cell ID, слабая доступность шифрования или несовпадение с базой — не доказывает перехват. Современные Android и модемы ограничивают доступ к радиопараметрам; обычное приложение не обходит эти ограничения без системных привилегий.
 
-A single indicator—such as 2G fallback, a new Cell ID, weak encryption availability, or a database mismatch—does not establish interception. Modern Android versions and modem vendors restrict access to some radio details; the app cannot bypass those restrictions without privileged/system-level access.
+## Границы приватности
 
-## Privacy and safety boundaries
+- Наблюдать только метаданные собственного устройства, доступные через разрешённые API.
+- Не перехватывать звонки, SMS, сотовый трафик или идентификаторы других абонентов.
+- Не выполнять скрытое сканирование и автоматическую передачу данных.
+- Перед внешним запросом показывать отправляемые поля и получать явное действие пользователя.
+- Не обещать криминалистическую достоверность или универсальное обнаружение IMSI-catcher.
 
-- Observe only metadata exposed for the user's own device through permitted APIs.
-- Do not intercept calls, SMS, cellular traffic or other subscribers' identifiers.
-- Do not silently scan or transmit location/cell observations.
-- Make any remote database lookup explicit, disclose the fields sent, and offer local-only mode where feasible.
-- Do not promise forensic certainty or universal IMSI-catcher detection.
+## Этапы
 
-## Planned implementation stages
-
-1. Capability probe and permission explanation by Android API level.
-2. Local serving-cell snapshot and user-visible history.
-3. Optional OpenCellID lookup with caching and source attribution.
-4. Explainable anomaly indicators and confidence rationale.
-5. Device/OS compatibility tests and documented false-positive cases.
+1. Проверка возможностей устройства и объяснение разрешений по API level.
+2. Локальный снимок обслуживающей соты и история по запросу.
+3. Необязательный запрос OpenCellID с кэшированием и атрибуцией.
+4. Объяснимые индикаторы аномалий.
+5. Тестирование совместимости и документирование ложных срабатываний.

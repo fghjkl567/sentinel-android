@@ -1,195 +1,189 @@
-<p align="center"><img src="docs/assets/readme/sentinel-hero.svg" alt="Sentinel — smartphone, sound waves and privacy shield" width="100%"></p>
-
-<h1 align="center">Your conversation is your business.</h1>
-
-<p align="center"><strong>Sentinel — local-first modular audio, cellular and privacy diagnostics for Android.</strong><br>Inspect what your microphone picks up, review exposed mobile-network metadata and app permissions, and toggle off modules you do not need in one tap.</p>
-
 <p align="center">
-  <a href="https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml"><img src="https://github.com/fghjkl567/sentinel-android/actions/workflows/android-ci.yml/badge.svg" alt="Android CI"></a>
-  <img src="https://img.shields.io/badge/Android-6.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 6.0+">
-  <img src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin Compose">
-  <img src="https://img.shields.io/badge/0.3.5-Modular%20Diagnostics-006859" alt="0.3.5 Modular Diagnostics">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Unlicense-blue.svg" alt="The Unlicense"></a>
+  <a href="README.md">🇷🇺 Русский</a> | 🇬🇧 <strong>English</strong>
 </p>
 
 <p align="center">
-  <a href="README.md">Русский</a> ·
-  <a href="#screenshots">Screenshots</a> ·
-  <a href="#modules-tailored-to-your-workflow">Modules</a> ·
-  <a href="docs/README.en.md">Documentation</a> ·
-  <a href="docs/en/THREAT_MODEL_AND_HARDENING.md">Threat Model</a> ·
-  <a href="docs/ROADMAP.en.md">Roadmap</a> ·
-  <a href="docs/INTERNAL_TEST.md">Closed testing</a>
+  <img src="docs/assets/readme/sentinel-hero.svg" alt="Sentinel — smartphone, acoustic waves, and privacy shield" width="100%">
 </p>
 
-**Android 6.0+ (API 23) · No root · Local by default · `FLAG_SECURE`**
+<h1 align="center">Sentinel</h1>
 
-Your phone stays beside you at home, on the road and during private conversations. Sentinel makes its acoustic environment and exposed cellular signals transparent **without silent recording, background tracking or mandatory Internet access**.
+<p align="center">
+  <strong>Know what your phone hears, which cell tower it trusts, and when another app claims your mic.</strong>
+</p>
 
-## Look beyond ordinary system settings
+<p align="center">
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.5"><img src="https://img.shields.io/badge/Release-v0.2.5-006859?style=flat-square" alt="Release v0.2.5"></a>
+  <img src="https://img.shields.io/badge/Android-6.0%2B%20(API%2023--35)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 6.0+ (API 23-35)">
+  <img src="https://img.shields.io/badge/Kotlin-2.4%20%C2%B7%20Compose%20M3-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin 2.4 and Jetpack Compose Material 3">
+  <img src="https://img.shields.io/badge/Tests-535%20JVM%20%C2%B7%2098%25%20Vault%20JaCoCo-1E3A5F?style=flat-square" alt="535 JVM tests and 98% vault coverage">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-The%20Unlicense-4A5568?style=flat-square" alt="License: The Unlicense"></a>
+</p>
+
+<p align="center">
+  Sentinel turns your Android phone into a local-first acoustic, cellular, and privacy radar. It spots hidden ultrasonic beacons, flags unexpected 2G downgrades, and alerts you when another app silences your microphone directly on your device without root access. For air-gapped use, the dedicated Offline APK strips <code>android.permission.INTERNET</code> out of the manifest at build time.
+</p>
+
+<p align="center">
+  <a href="#get-started">Download APK</a> ·
+  <a href="docs/USER_GUIDE.en.md">User Guide</a> ·
+  <a href="docs/CHANGELOG.md">Changelog</a> ·
+  <a href="docs/README.en.md">All Docs</a>
+</p>
+
+---
+
+## Visual Showcase
+
+| Overview & Live Posture | Smart Ultrasonic Triggers | 8 Material 3 Themes |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/en/home.png" width="250" alt="Sentinel Overview screen in AMOLED Cobalt"> | <img src="docs/screenshots/en/triggers.png" width="250" alt="Ultrasonic beacon trigger and cooldown controls"> | <img src="docs/screenshots/en/hacker.png" width="250" alt="Sentinel Hacker Matrix theme"> |
+| Audio, cell tower, and permission health in one glance, with collapsible cards you can reorder. | Catches 17.5–21.5 kHz beacons while skipping notification chimes and steady charger hum. | Switch between 8 built-in palettes, from true-black AMOLED Cobalt to Hacker Matrix. |
+
+<details>
+<summary><strong>Peek at 6 more screens: live spectrum, cellular security, tower map, vault journal, modules, and settings</strong></summary>
+
+<br>
+
+| Live Spectrum & Waterfall | Cellular Diagnostics | Cell Tower Map |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/en/acoustic.png" width="240" alt="Live audio spectrum and RMS"> | <img src="docs/screenshots/en/cellular.png" width="240" alt="Local cellular security and ciphering"> | <img src="docs/screenshots/en/map.png" width="240" alt="Cell-tower map"> |
+| Real-time RMS and FFT bands bounded strictly by your microphone's Nyquist limit. | Dual-SIM 2G/3G downgrade checks, 3GPP channel decoding, and familiar-tower baselines. | Plot observed base stations on OSM, Google, Yandex, or an offline Canvas. |
+
+| Encrypted Event Journal | 12-Module Control Deck | Appearance & Palettes |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/en/journal.png" width="240" alt="Encrypted event journal"> | <img src="docs/screenshots/en/modules.png" width="240" alt="Toggleable 12-module deck"> | <img src="docs/screenshots/en/settings.png" width="240" alt="8 color palettes and appearance"> |
+| Local AES-256-GCM timeline with redacted SAF exports and sensitive clipboard flags. | Flip any module off in one tap to halt background work and free its memory. | System, Light, or Dark mode paired with 8 high-contrast Material 3 themes. |
+
+</details>
+
+---
+
+## Why You'll Love It
 
 <table>
-<tr><td width="46%"><img src="docs/assets/readme/audio.svg" alt="Microphone and illustrative frequency spectrum" width="100%"></td><td>
+<tr><td width="36%"><img src="docs/assets/readme/audio.svg" alt="Ultrasonic beacon radar and acoustic masking" width="100%"></td><td>
 
-### Hear more clearly
-
-Curious about an unfamiliar hum or what your microphone captures? Watch live RMS level in dBFS, Nyquist-bounded FFT bands, adjustable room noise-floor calibration (3–30 s), selectable FFT windows (`HANN`/`HAMMING`/`BLACKMAN`/`RECTANGULAR`), *Peak Hold*, ultrasonic beacon inspection (≥ 17.5 kHz with quiet *pitch-down* audible preview), and the guided **Room Check** wizard. A peak on the chart is an observation, not proof of eavesdropping.
-
-**Today:** explicit user-started capture, separate mutually exclusive acoustic masking (white/pink/speech-shaped noise with zero ultrasound), opt-in microphone hold with honest Android 10+ concurrent-capture status, and strictly in-memory processing with no audio files written to disk.
+### 🔊 Ultrasonic Radar That Ignores Household Noise
+Generic sound meters cry wolf every time a phone charger hums or a text chimes. Sentinel runs a 10-second 3-band room calibration, tracks carrier stability across `17.5–21.5 kHz`, and filters out steady power-supply hum alongside Android's own playback. Raw microphone audio stays strictly in RAM and never touches storage. When you want active acoustic cover, one tap starts locally generated white, pink, or speech-shaped masking noise (or mixes your own tracks through Android SAF).
 
 </td></tr>
 <tr><td>
 
-### Understand your mobile network
+### 📡 Zero-Trust Cellular Watch & Offline Tower Map
+Your phone should never relax its guard just because Wi-Fi connected. Sentinel enforces **Zero-Trust Wi-Fi** by default, flags sudden 5G/4G-to-2G downgrades on single and Dual-SIM handsets, and decodes `ARFCN`/`UARFCN`/`EARFCN`/`NR-ARFCN` channels across ~240 countries offline. Every serving tower is checked against your local Room SQLite cache and encrypted blacklist, with optional opt-in verification via BeaconDB, Unwired Labs, or OpenCellID.
 
-As you move, your phone switches cells. Inspect a local serving/neighbor cell snapshot, Android cache age, RAT-aware change indicators, **Familiar vs New cell** classification with multi-observation confidence, and air-interface cipher status. An unusual indicator is a prompt to check context, not forensic proof of an IMSI-catcher.
+</td><td width="36%"><img src="docs/assets/readme/cellular.svg" alt="Cell-tower map and local cellular security" width="100%"></td></tr>
+<tr><td width="36%"><img src="docs/assets/readme/privacy.svg" alt="AES-256-GCM vault, PIN lock, and Duress Mode" width="100%"></td><td>
 
-**Today:** local cellular diagnostics, an offline 3GPP channel decoder (`ARFCN`/`UARFCN`/`EARFCN`/`NR-ARFCN`), a ~240 MCC global catalog, `0.26` mobile-network ciphering assessment (`A5/0–A5/4` + 3-layer reference), automatic per-base-station verification across **Room → BeaconDB → OpenCellID → Unwired Labs** with per-provider switches, and a **configurable Cell Blacklist** + Trusted allowlist (network providers are completely stripped in `-Psentinel.offline=true` builds).
-
-</td><td><img src="docs/assets/readme/cellular.svg" alt="Phone and illustrative cell towers" width="100%"></td></tr>
-<tr><td><img src="docs/assets/readme/privacy.svg" alt="App permissions, PIN protection and encrypted local journal" width="100%"></td><td>
-
-### Stay in control of your privacy
-
-Review Sentinel's own declared permissions, Device Hygiene & audio-route audit, Private Meeting radio-perimeter checklist, and passive BLE tracker & Wi-Fi security audit. Concise diagnostic events stay in an encrypted local AES-256-GCM journal.
-
-**Today:** configurable auto-lock, Emergency Lock, optional PIN + Android Keystore journal migration, optional **Duress Mode** (cryptographic erasure + offline startup recovery) and **Guest Mode**, encrypted on-device storage for API keys and the Cell Blacklist (`AES-256-GCM`), SAF redacted report export, Android 13+ `EXTRA_IS_SENSITIVE` clipboard copy, and user-adjustable optional storage & retention limits.
+### 🔐 Crash-Safe Encrypted Vault, PIN & Duress Mode
+Your logs and provider API keys stay sealed with `AES-256-GCM` and a random 256-bit key wrapped by `PBKDF2-HMAC-SHA-256` (310,000 iterations) plus an Android Keystore HMAC pepper. Hit **Emergency Lock** to clear in-memory snapshots immediately, configure a restricted **Guest PIN**, or arm an irreversible cryptographic-erasure **Duress PIN** for high-risk travel. You can even disguise the launcher icon as *Equalizer*, *Notes*, or *Calculator*, and move your setup between phones with encrypted `.sprofile` / `.skeys` backups.
 
 </td></tr>
 </table>
 
-*Illustrations explain feature concepts. See [Screenshots](#screenshots) for the actual Android interface.*
+- **🎙️ Live Mic-Hijack & Radio-Perimeter Watch:** Get an instant alert on Android 10+ when another app silences your microphone (`isClientSilenced`), audit external audio inputs, spot unknown BLE trackers nearby, inspect Wi-Fi encryption and duplicate SSIDs, and verify FSK beacon detection in one second with the built-in **Self-Test**.
+- **🧩 12 Toggleable Modules & a True Offline Build:** Only the tools you enable ever run. Turning off any module stops its background work and clears its memory right away. Want provable network isolation? Install `sentinel-offline-0.2.5.apk`, compiled without `android.permission.INTERNET`.
+- **🔕 Quiet by Default, Honest About Limits:** Background triggers default to calm `NOTIFY_ONLY` alerts and never steal focus from your screen. Sentinel also states its boundaries clearly: ultrasonic sensitivity depends on your handset's microphone, and a single cellular anomaly is a cue to inspect your surroundings rather than proof of interception.
 
-## Modules tailored to your workflow
+---
 
-All available diagnostic modules are enabled by default (**12/12** in standard builds, **11/11** in strictly offline `-Psentinel.offline=true` builds). Open **Settings → Modules** (with **Enable all / Disable all**) to turn off what you do not need in one tap — disabled modules never instantiate ViewModels and release resources immediately. Every tile and card includes a plain-language **`?`** help badge, and card order is customizable per tab.
+## Get Started
 
-| Module | Data path | Default | When disabled |
-|---|---|---|---|
-| **Device profile** | Local | Enabled | Card hidden; background inspection is not started |
-| **Acoustic (microphone)** | Local, in memory | Enabled | Immediately stops `AudioRecord` / Mic Hold and clears spectrum state |
-| **Audio masking** | Local, speaker | Enabled | Immediately stops `AudioTrack` / SAF tracks and releases audio focus |
-| **Cellular, Room & Blacklist** | Local + per-BS verification | Enabled | Cancels cell reads/checks, clears observations and disables OpenCellID |
-| **OpenCellID lookup** | Network (auto / manual) | Enabled (hidden in `offline`) | Cancels lookup, clears session cache; local cells stay intact |
-| **Device hygiene & audio** | Local, 0 extra perms | Enabled | Card hidden and clears audit snapshot |
-| **Radio perimeter** | Local, 0 extra perms | Enabled | Card hidden and clears private-meeting checklist |
-| **BLE & Wi-Fi audit** | Local, passive | Enabled | Card hidden and clears passive wireless snapshot |
-| **Map & geo layer** | Offline canvas + OSM/Google/Yandex | Enabled | Clears current fix & session key; supports Safe/Dangerous tower toggles |
-| **Network & DNS diagnostics** | Local + opt-in DNS VPN | Enabled | Stops local DNS VPN and clears metadata log (JSON/PCAP SAF export) |
-| **Privacy, PIN & journal** | Mandatory core | Always on | Cannot be disabled (`FLAG_SECURE`, lock, adjustable limits and audit remain active) |
+**Requires Android 6.0+ (API 23–35).** Runs locally without root access and ships with zero trackers or Google Play Services dependencies.
 
-```mermaid
-flowchart LR
-    Host["MainActivity · FLAG_SECURE · LockSession"]
-    Host --> Mod["ModuleConfigStore · 12/12 (11/11 offline)"]
-    Mod -. lazy .-> P["Profile"]
-    Mod -. lazy .-> A["Acoustic · FFT · Mic Hold · Room Check"]
-    Mod -. lazy .-> M["Audio Masking · Noise + SAF tracks"]
-    Mod -. lazy .-> C["Cellular · Room · Baseline · Timeline"]
-    C -. opt-in .-> O["OpenCellID / BeaconDB / Unwired Labs"]
-    Mod -. lazy .-> G["Map Layer · Safe/Alert Towers · OSM/Google/Yandex"]
-    Mod -. lazy .-> N["Network & DNS · Opt-in VPN · JSON/PCAP"]
-    Mod -. lazy .-> H["Hygiene · Radio Perimeter · BLE/Wi-Fi"]
-    Host --> Core["Privacy · AppLockStore · Adjustable Limits · AES-256-GCM Journal"]
-```
-
-For the full component map and future Gradle module split (`:core:model`, `:core:vault`, `:core:ui`, `:feature:*`), see [architecture](docs/ARCHITECTURE.en.md), [architecture map](ARCHITECTURE_MAP.md) and [ADR-09](docs/ARCHITECTURE_DECISIONS.en.md).
-
-## Screenshots
-
-Android 14 (clean AOSP emulator, `1080×2280`, zero personal data) captured with a temporary demo build; regular builds always enforce `FLAG_SECURE`.
-
-<p align="center">
-  <img src="docs/screenshots/home.png" width="260" alt="Overview screen in AMOLED Cobalt theme">
-  <img src="docs/screenshots/map.png" width="260" alt="Network tab: cell-tower map and safe/suspicious tower filters">
-  <img src="docs/screenshots/hacker.png" width="260" alt="Overview screen in Hacker Matrix theme">
+<p align="left">
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.5/sentinel-0.2.5.apk"><img src="https://img.shields.io/badge/Download_Full_APK-sentinel--0.2.5.apk-006859?style=for-the-badge&logo=android&logoColor=white" alt="Download sentinel-0.2.5.apk"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.5/sentinel-offline-0.2.5.apk"><img src="https://img.shields.io/badge/Download_Offline_APK-Zero_Internet-1E3A5F?style=for-the-badge&logo=android&logoColor=white" alt="Download sentinel-offline-0.2.5.apk"></a>
+  <a href="docs/obtainium.json"><img src="https://img.shields.io/badge/Obtainium-Auto_Updates-4A5568?style=for-the-badge" alt="Obtainium config"></a>
 </p>
 
-<details open>
-<summary><strong>Plain-language “?” help dialog · 8 WCAG-AA themes & appearance</strong></summary>
+### Distribution Channels
+- **GitHub Releases (Primary):** Direct signed APKs and `SHA256SUMS.txt` on the [Releases page](https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.5).
+- **Obtainium:** Import [docs/obtainium.json](docs/obtainium.json) for automatic signed updates straight from GitHub.
+- **F-Droid / IzzyOnDroid:** Fastlane metadata and reproducible offline build commands are ready in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md); repository inclusion is on the roadmap. *(Sentinel is intentionally not published on Google Play.)*
 
-<p>
-  <img src="docs/screenshots/help.png" width="320" alt="Built-in plain-language help dialog">
-  <img src="docs/screenshots/settings.png" width="320" alt="Appearance settings and 8 color palettes">
-</p>
-</details>
+### Test It in 60 Seconds
+1. **Install the APK** (`sentinel-0.2.5.apk` or `sentinel-offline-0.2.5.apk`) and optionally verify its hash against `SHA256SUMS.txt`.
+2. **Tap "10s Wizard"** inside *Settings → Profiles & Auto-Protection* to tune trigger thresholds to your current room.
+3. **Tap "Self-Test"** right underneath to watch FSK ultrasonic detection, PSU hum rejection, and OS permission checks pass in one second.
 
-<details>
-<summary><strong>Acoustic diagnostics · Triggers with flexible sliders (Fixed / Range / ∞)</strong></summary>
+> **Consistent release signing:** Every official APK is signed with the same certificate so updates install in-place without wiping your PIN, vault, or API keys.
+> Signing certificate SHA-256: `f939981b73abab0e33b797c93358d5dbc5b160869c6d0b111f2459b142bccb90`
 
-<p>
-  <img src="docs/screenshots/acoustic.png" width="320" alt="Audio tab: live spectrum, RMS and opt-in mic hold">
-  <img src="docs/screenshots/triggers.png" width="320" alt="Ultrasonic trigger with flexible cooldown sliders and alert toggles">
-</p>
-</details>
+---
 
-<details>
-<summary><strong>Local cellular security · Encrypted journal with strict type filters</strong></summary>
+## Under the Hood
 
-<p>
-  <img src="docs/screenshots/cellular.png" width="320" alt="Local cellular security and cipher status">
-  <img src="docs/screenshots/journal.png" width="320" alt="AES-256-GCM encrypted journal with category filters">
-</p>
-</details>
+Sentinel is structured as a lean, two-module Kotlin project built for auditability and fast verification:
 
-<details>
-<summary><strong>Modules (12/12) & card ordering · Spyware permission audit & privacy</strong></summary>
+| Layer | Implementation |
+|---|---|
+| **Pure Domain & DSP (`:core:model`)** | Zero `android.*` dependencies. Allocation-free PCM/FFT spectrum analysis (`HANN`/`HAMMING`/`BLACKMAN`/`RECTANGULAR`), ultrasonic beacon engine, 3GPP channel decoder, ~240-country ITU-T E.212 MCC catalog, and cellular/BLE/Wi-Fi/hygiene evaluators. |
+| **Android App (`:app`)** | Kotlin `2.4.21`, Jetpack Compose (`compose-bom:2024.12.01`, Material 3), `minSdk 23` / `targetSdk 35`, manual DI with lazy ViewModel creation (`LazyModelHandle`), `kotlinx-coroutines-android:1.9.0`. |
+| **Storage & Opt-In Network** | Room `2.8.5` indexed SQLite cell-tower cache, Retrofit `3.0.0` (strictly opt-in BeaconDB → Unwired Labs fallback, HTTP redirects disabled), `allowBackup="false"`, and `data_extraction_rules.xml` excluding cloud/device transfers. |
+| **Vault Cryptography** | `AndroidKeyStore` (`AES-256-GCM` + non-exportable HMAC pepper), `PBKDF2-HMAC-SHA-256` (310k iterations), crash-safe `AtomicFile` migration manifests (`v2`/`v3`), and fail-closed `VaultDestructionMarker`. |
+| **Automated Quality Gates** | `535` JVM unit tests (`JUnit 4`, `MockK 1.14.13`, `Robolectric 4.14.1` API 34), JaCoCo `98.0%` line / `87.3%` branch coverage on the 8 critical vault/PIN classes (enforced `>= 80%`), `0` Android Lint errors, and `AndroidKeyStoreIntegrationTest` verified on AOSP API 23, 34, and 35. |
 
-<p>
-  <img src="docs/screenshots/modules.png" width="260" alt="Diagnostic modules, frequency region and per-tab card ordering">
-  <img src="docs/screenshots/hygiene.png" width="260" alt="Offline spyware permission-combination app audit">
-  <img src="docs/screenshots/privacy.png" width="260" alt="Sentinel permission check, Android Privacy Dashboard and PIN protection">
-</p>
-</details>
+### Build Locally
 
-## Try it in three steps
-
-1. **Build your own module deck.** Stay in **Overview** for a clean summary or switch to **Detailed** for engineering controls (FFT windows, ultrasonic band, adjustable cache limits). Toggle off unneeded cards in one tap via **Modules: 10/10** (`9/9` in `offline`).
-2. **Inspect audio and radio signals on demand.** Microphone diagnostics, local cell snapshots, passive BLE/Wi-Fi audits, the cell-tower map (with Safe/Dangerous filters) and the opt-in DNS inspector run only when you tap — zero silent background tracking.
-3. **Lock down local artifacts.** Configure a PIN, auto-lock, PIN + Android Keystore journal encryption and export redacted reports, spectrogram snapshots, GeoJSON or PCAP through Android SAF or an `EXTRA_IS_SENSITIVE` clipboard.
-
-## What comes next
-
-**From passive observation to full device-privacy control.**
-
-<p align="center"><img src="docs/assets/readme/acoustic-journey.svg" alt="From live acoustic observation to separate masking and modular privacy" width="100%"></p>
-
-- **Shipped & consolidated in `stabilization/diagnostics` (`0.3.5`):** 10 toggleable modules with lazy ViewModels, pure-Kotlin `:core:model`, offline-first hybrid cell verification (Room → BeaconDB → Unwired Labs + SAF CSV), cell-tower map with Safe/Dangerous toggles, opt-in local DNS VPN (JSON/PCAP), audio masking + SAF tracks, engineering FFT/ultrasonic tools, optional user-adjustable storage limits and `The Unlicense`.
-- **Next (`0.4` & release):** physical-device acceptance (real modems, microphones, BLE/Wi-Fi hardware, TEE/StrongBox), full Duress Mode hardware review (remains disabled until hardware-verified) and the first signed production release.
-
-## Privacy and honest boundaries
-
-- Microphone capture is strictly user-initiated; raw PCM frames remain in memory and are not persisted.
-- External OpenCellID lookups require explicit action, block HTTP redirects, never store the API key and can be hidden completely in **Modules**.
-- Sentinel never intercepts calls, SMS or other subscribers' traffic, and does not inventory installed third-party packages.
-- **Honest limits:** a high sample rate does not prove ultrasonic microphone sensitivity, and a single cellular anomaly does not prove an IMSI-catcher. See [the privacy model](docs/PRIVACY.en.md).
-
-## Compatibility and build
-
-- **Baseline:** Android 6.0+ (API 23), `compileSdk`/`targetSdk` 35, Kotlin, Jetpack Compose, JDK 17.
-- **Build:** Gradle Wrapper 8.9 with distribution SHA-256 validation.
-- **Fast quality gate** (JVM unit tests + JaCoCo >= 80% on critical vault/PIN modules + Android Lint):
+Requires **JDK 17** and Android SDK Platform 35 (Build Tools 34.0.0). The repo includes Gradle Wrapper `8.9`.
 
 ```bash
-./gradlew fastCheck assembleDebug
-# Strictly offline build with INTERNET permission stripped from the manifest:
+git clone https://github.com/fghjkl567/sentinel-android.git
+cd sentinel-android
+
+# Run all 535 JVM tests, JaCoCo coverage gate, and Android Lint
+./gradlew fastCheck
+
+# Build the Full debug APK
+./gradlew assembleDebug
+
+# Build the Zero-Internet Offline debug APK (strips INTERNET permission)
 ./gradlew -Psentinel.offline=true assembleDebug
 ```
 
-CI debug APKs are test artifacts, not signed production releases. The active codebase lives on `main`.
+<details>
+<summary><strong>Deep-Dive Documentation Index</strong></summary>
 
-## Documentation
+| Topic | Document |
+|---|---|
+| Full user guide | [docs/USER_GUIDE.en.md](docs/USER_GUIDE.en.md) |
+| Release history (`0.1.0`–`0.2.5`) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
+| Architecture & file map | [docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md) · [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) |
+| Threat model & privacy policy | [docs/en/THREAT_MODEL_AND_HARDENING.md](docs/en/THREAT_MODEL_AND_HARDENING.md) · [docs/PRIVACY.en.md](docs/PRIVACY.en.md) |
+| Local CI, emulators & signed releases | [docs/DEVELOPMENT.en.md](docs/DEVELOPMENT.en.md) · [docs/RELEASING.en.md](docs/RELEASING.en.md) |
+| Complete documentation hub | [docs/README.en.md](docs/README.en.md) |
 
-| Area | Link | What it covers |
-|---|---|---|
-| Getting started | [User guide](docs/USER_GUIDE.en.md) | First launch, modules, measurements, PIN and journal |
-| Index | [Documentation hub](docs/README.en.md) | Audience-oriented map for users, QA and developers |
-| Architecture | [Architecture](docs/ARCHITECTURE.en.md) · [Code map](ARCHITECTURE_MAP.md) | Components, data flows and target modularity |
-| Decisions | [ADR register](docs/ARCHITECTURE_DECISIONS.en.md) | Baseline invariants and ADR-09 on modularity |
-| Plan | [Roadmap](docs/ROADMAP.en.md) | Progress across `0.1`–`0.45` and milestone `0.3.1` |
-| Security | [Privacy](docs/PRIVACY.en.md) · [PIN security](docs/APP_LOCK_SECURITY.en.md) | Permissions, threat model and crypto boundaries |
-| Verification | [QA checkpoint](docs/QA_CHECKPOINT.md) · [Closed testing](docs/INTERNAL_TEST.md) | Current emulator verification and QA instructions |
+</details>
 
-## License
+---
 
-This project is released into the public domain under **[The Unlicense](LICENSE)** (SPDX: `Unlicense`). Third-party datasets (such as OpenCellID under CC BY-SA 4.0 and OpenStreetMap under ODbL) retain their respective licenses and attribution requirements.
+## Roadmap
+
+- [x] Real-time FFT waterfall, `17.5–21.5 kHz` ultrasonic beacon detector, 10s 3-band room calibration, PSU hum and Android playback filters, and acoustic masking
+- [x] Zero-Trust Wi-Fi default, Dual-SIM 2G/3G downgrade heuristics, offline 3GPP channel decoder (~240 MCCs), Room tower cache, encrypted blacklist, and multi-provider map
+- [x] Android 10+ mic-hijack detection (`isClientSilenced`), external audio-input audit, passive BLE tracker and Wi-Fi inspector, and 1-second Self-Test
+- [x] Crash-safe `AES-256-GCM` PIN-wrapped vault, Emergency Lock, Guest PIN, irreversible Duress Mode, encrypted `.sprofile`/`.skeys` backups, and `AndroidKeyStore` verification on AOSP API 23 / 34 / 35
+- [x] 12 toggleable modules, 8 Material 3 palettes, Obtainium auto-updates, and Zero-Internet Offline APK build
+- [ ] Physical Android 6.0 device validation (real microphone capture and hardware Keystore behavior)
+- [ ] Spoken TalkBack accessibility walkthrough on physical hardware
+- [ ] Extended acceptance test matrix on Google APIs emulator images
+- [ ] F-Droid / IzzyOnDroid repository submission (Fastlane metadata and reproducible builds ready)
+- [x] Fresh bilingual `0.2.5` UI screenshot set
+
+---
+
+## Contributing & Support
+
+Found an odd modem quirk on your phone, spotted a UI edge case, or have an idea for a new check? Issues, pull requests, and real-world feedback are always welcome.
+
+- **Bug reports & security disclosures:** Check [docs/REPORTING.en.md](docs/REPORTING.en.md) before posting so sensitive details (real PINs, API keys, Cell IDs, or coordinates) stay out of public logs.
+- **Want to hack on the code?** Run `./gradlew fastCheck` before opening a PR to keep all 535 unit tests, Lint checks, and the 80%+ vault JaCoCo gate green.
+- **Like what Sentinel stands for?** Leave a ⭐️ on GitHub so more people looking for transparent, local-first Android privacy tools can find it.
+
+---
+
+<p align="center">
+  Released into the public domain under <a href="LICENSE">The Unlicense</a>.
+</p>

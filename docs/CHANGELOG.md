@@ -1,31 +1,111 @@
-# Changelog
+# Changelog / История изменений
 
-## 0.1.0 — Первый публичный релиз-кандидат / First Release Candidate
-
-Подробное описание релиза: [docs/releases/v0.1.0.md](./releases/v0.1.0.md).
-
-### RU
-
-- **Акустика и защита**: Pure Kotlin FFT-спектроанализатор с историей на «Обзоре» и в «Журнале», раздельные триггеры на ультразвуковые маяки (18–22 кГц, с гейтингом по аппаратной поддержке микрофона) и лай, оценка АЧХ микрофонного тракта с честными границами ФВЧ/инфразвука (`< 20 Гц`), сервис локального маскирования `AudioMaskingService` (`mediaPlayback` с кнопкой «Стоп» в шторке), безопасный дефолт фоновых триггеров `NOTIFY_ONLY` без перехвата переднего экрана.
-- **Сотовая сеть и радиопериметр**: модуль оценки шифрования мобильной сети (`0.26`) с источником, доступностью, меткой времени и раскрываемым справочником `A5/0–A5/4` + 3-уровневой моделью (`GSM` / `3G–5G` / `E2EE`); offline-first гибридная проверка БС (Room + зашифрованный `AES-256-GCM` кэш + цепочка `BeaconDB` → `Unwired Labs` / `OpenCellID`); эвристики `2G`/`3G`-даунгрейда и аномального 2G-сигнала; карта БС; 4 профиля приватности радиопериметра.
-- **Криптография, PIN, Duress & Guest Mode**: `AES-256-GCM` + `AndroidKeyStore` для журнала, API-ключей и кэша сот; PIN (`PBKDF2-HMAC-SHA256`, 310 000 итераций); опциональный Duress Mode с fail-closed уничтожением ключей и офлайн-восстановлением при старте; опциональный Guest Mode по allowlist; опциональный помощник экстренного контакта без `SEND_SMS`/`READ_CONTACTS`; `FLAG_SECURE` и запрет бэкапов (`allowBackup=false`).
-- **UI и UX**: 6 тем (`AMOLED Cobalt` по умолчанию), настройка порядка карточек, ползунки длительностей/пауз/рандомизации, контекстная справка `?` на каждой карточке (RU/EN), отдельный журнал с фильтрами и ретеншеном.
-- **CI/CD и приёмка**: `fastCheck` (345 JVM-тестов, JaCoCo >= 80%/80% по критическим классам хранилища, Android Lint), проверка `AndroidKeyStoreIntegrationTest` + `AudioDiagnosticsTest` + `AudioHardwareCapabilitiesInstrumentedTest` на реальном устройстве Android 14 (API 34) и эмуляторе API 34, единый release gate (`verify_release_ref.py`) с поддержкой default-ветки `main` и публикацией подписанных `app-release.apk`, `app-release.aab` и `SHA256SUMS.txt`.
-
-### EN
-
-- **Acoustic Diagnostics & Protection**: Pure Kotlin FFT spectrum analyzer with Overview/Journal history, separate hardware-gated ultrasonic beacon (18–22 kHz) and bark triggers, microphone response evaluation with honest HPF/infrasound (`< 20 Hz`) boundaries, `AudioMaskingService` (`mediaPlayback` foreground service with Stop notification), and non-intrusive `NOTIFY_ONLY` background trigger defaults that never hijack the foreground screen.
-- **Cellular Security & Radio Perimeter**: `0.26` mobile-network ciphering assessment with source/availability/timestamp metadata and expandable `A5/0–A5/4` + 3-layer (`GSM` / `3G–5G` / `E2EE`) reference; offline-first hybrid cell verification (Room + encrypted `AES-256-GCM` cache + `BeaconDB` → `Unwired Labs` / `OpenCellID` chain); 2G/3G downgrade & unusually strong 2G heuristics; cell tower map; and 4 Radio Perimeter privacy profiles.
-- **Cryptography, PIN, Duress & Guest Mode**: `AES-256-GCM` + `AndroidKeyStore` protection for journal, API keys, and cell cache; `PBKDF2-HMAC-SHA256` (310,000 iterations) PIN lock; optional fail-closed Duress Mode with key revocation and offline startup recovery; optional allowlisted Guest Mode; opt-in emergency contact helper without `SEND_SMS`/`READ_CONTACTS`; `FLAG_SECURE` and backups disabled (`allowBackup=false`).
-- **UI & UX**: 6 themes (`AMOLED Cobalt` default), customizable card ordering, range/fixed/randomized duration sliders, per-card `?` plain-language help (RU/EN), and a filterable event journal with retention controls.
-- **CI/CD & Verification**: `fastCheck` (345 JVM tests, JaCoCo >= 80%/80% on critical vault classes, Android Lint), hardware-verified `AndroidKeyStoreIntegrationTest` + `AudioDiagnosticsTest` + `AudioHardwareCapabilitiesInstrumentedTest` on a physical Android 14 (API 34) device and API 34 emulator, and default-branch (`main`) release gate publishing signed `app-release.apk`, `app-release.aab`, and `SHA256SUMS.txt`.
+Все официальные релизы и подписанные APK (`sentinel-<version>.apk`, `sentinel-offline-<version>.apk`, `SHA256SUMS.txt`) доступны на [GitHub Releases](https://github.com/fghjkl567/sentinel-android/releases).
 
 ---
 
-## 0.1.0-internal — Audit & Hardening History
+## 0.2.5 (`versionCode 7`)
 
 ### RU
-- Базовая интеграция аудита (SKW-001–006, SKW-101–114): накопление полного PCM-кадра, ограниченная миграция legacy-журнала (до 1000 записей / 2 МиБ), сохранение ручной PIN-блокировки, ограничение ответов OpenCellID (64 КиБ) и кэша, фиксация SHA-256 Gradle Wrapper 8.9, разделение release/publish jobs и строгая проверка подписей APK/AAB (`apksigner` + `jarsigner -strict`).
+- **3-полосная автокалибровка триггеров в Авто-профиле:** zero-allocation замер трёх независимых полос шума (общий широкополосный фон → Пик, `300–2500 Гц` → Лай, ВЧ-пол `17.5–21.5 кГц` + разброс IQR → УЗ-пик/SNR) + интерактивный **Мастер калибровки комнаты (10 с)** в Настройках.
+- **Анти-спам автоподстройка порогов:** отключаемый плавный подъём (`+2..+8 дБ`) при серии ложняков с возвратом в тишине и мгновенным сбросом при подтверждённой угрозе.
+- **Zero-Trust Wi-Fi по умолчанию:** Sentinel не доверяет ни одной сети Wi-Fi без явного отключения режима и держит строгий ЧС БС (1 пропуск).
+- **Усиленный фильтр ВЧ-наводок БП и дисплеев:** модальная проверка несущей (`n >= 4`, минимум 2 кадра вне несущей) с иммунитетом к одиночным глитчам и fade-in, удержанием неопределённых кадров и надёжным детектированием медленных FSK-маяков.
+- **Оптимизация производительности, батареи и UX:** отдельный высокочастотный поток `latestSampleFlow` с адаптивным троттлингом по активной вкладке (**в 22 раза меньше лишних перерисовок Compose**), zero-allocation кэш настроек через listener в `SentinelMonitorService`, компактный аккордеон **«Профили и автозащита»** и унифицированное именование артефактов (`sentinel-<version>.apk` / `sentinel-offline-<version>.apk`).
 
 ### EN
-- Initial audit hardening baseline (SKW-001–006, SKW-101–114): full PCM frame accumulation, bounded legacy journal migration (1,000 records / 2 MiB), persistent manual PIN lock, OpenCellID response (64 KiB) and cache bounds, SHA-256 pinned Gradle Wrapper 8.9, split release/publish jobs, and strict APK/AAB signature verification (`apksigner` + `jarsigner -strict`).
+- **3-Band Per-Trigger Auto-Calibration in Auto-Profile:** zero-allocation measurement across three independent noise bands (broadband → Peak, `300–2500 Hz` → Bark, `17.5–21.5 kHz` HF floor + IQR spread → Ultrasonic peak/SNR) plus an interactive **10-second Room Calibration Wizard** in Settings.
+- **Toggleable Anti-Spam Threshold Auto-Lift:** smoothly raises thresholds (`+2..+8 dB`) during false-trigger bursts, decays back in quiet periods and resets immediately on confirmed threats.
+- **Zero-Trust Wi-Fi Enabled by Default:** never implicitly trusts any Wi-Fi network and keeps strict cellular blacklisting (1 miss), while remaining user-configurable.
+- **Hardened PSU/Display Hum Filter:** zero-allocation modal carrier cluster check (`n >= 4`, at least 2 off-carrier frames) immune to single-frame glitches and fade-in SNR ramps, holding undetermined frames while reliably detecting slow-symbol FSK beacons.
+- **Performance, Battery & UX Optimization:** split high-frequency telemetry into `latestSampleFlow` with tab-gated throttling (**22x fewer idle Compose redraws**), zero-allocation cached monitor config via change listener in `SentinelMonitorService`, compact collapsible **Profiles & Auto-Protection** accordion and versioned release filenames (`sentinel-<version>.apk` / `sentinel-offline-<version>.apk`).
+
+---
+
+## 0.2.4 (`versionCode 6`)
+
+### RU
+- **Фоновый Авто-профиль без ложных переключений:** лёгкий цикл оценки внутри `SentinelMonitorService` с синхронизацией в UI; проверка строго подключённой точки доступа (`ConnectedWifiInspector`) и 15-минутное скользящее окно смены БС (`CellTimelineWindowCounter`).
+- **Умный тюнинг триггеров:** широкополосный белый шум по умолчанию для подавления УЗ, гибкая политика триггера лая (`Только на улице` / `Всегда ВКЛ` / `Всегда ВЫКЛ`), замок ручных параметров реакции, настраиваемые ночные часы и 1-тап пауза Авто на 1 час.
+- **Доверенные Wi-Fi зоны (Zero-PII):** локальный SHA-256 хэш активной сети без хранения SSID/BSSID.
+- **Кнопка «Тихо / Вкл Щит» в шторке уведомлений** и **1-тап игнор помехи комнаты (±150 Гц, `beacon_rules`)** с управлением списком правил на вкладке «Звук».
+- **Самотест триггеров (Dry-Run)** в памяти (FSK-маяк, фильтр БП, лай + проверка разрешений, `isClientSilenced` и Doze) и **зашифрованный бэкап профилей (`.sprofile`)** через SAF (`PBKDF2-HMAC-SHA256` 310k + `AES-256-GCM`).
+
+### EN
+- **Background Auto-Profile & Hysteresis Fixes:** lightweight background evaluation inside `SentinelMonitorService` synced to UI; strictly checks the connected AP (`ConnectedWifiInspector`) and uses a 15-minute sliding cell-handover window (`CellTimelineWindowCounter`).
+- **Smarter Auto-Profile Controls:** broadband white noise default for ultrasonic masking, configurable dog-bark policy, manual reaction tuning lock, customizable night hours and 1-tap 1-hour Auto pause.
+- **Zero-PII Trusted Wi-Fi Zones:** stores only a local SHA-256 fingerprint without plaintext SSID/BSSID.
+- **Notification-Shade Quiet / Shield Toggle** and **1-tap Room Interference Ignore Rules (±150 Hz, `beacon_rules`)** with per-rule removal on Audio.
+- **Built-In Trigger Self-Test (Dry-Run)** and **encrypted `.sprofile` backup** via Android SAF (`PBKDF2-HMAC-SHA256` 310k + `AES-256-GCM`).
+
+---
+
+## 0.2.3 (`versionCode 5`)
+
+### RU
+- Zero-permission оповещение о перехвате/заглушении микрофона другой программой (`AudioRecordingConfiguration.isClientSilenced` на Android 10+).
+- Настраиваемый источник микрофона (`UNPROCESSED` / `MIC_BOOSTED` / `VOICE_RECOGNITION`) и перенос карточки триггера лая в единый блок **Настройки → Мониторинг и триггеры**.
+- Кулдаун триггеров отсчитывается строго **после окончания** аудиореакции (`restartCooldown = true`), а фоновый УЗ-детектор учитывает `beacon_rules` без дискового I/O в аудиоцикле.
+
+### EN
+- Zero-permission microphone-silencing alert (`AudioRecordingConfiguration.isClientSilenced` on Android 10+).
+- Selectable microphone source (`UNPROCESSED` / `MIC_BOOSTED` / `VOICE_RECOGNITION`) and unified placement of all three background triggers under **Settings → Monitoring & Triggers**.
+- Trigger cooldowns now start strictly **after** audio masking completes (`restartCooldown = true`), and background ultrasonic detection applies `beacon_rules` with zero disk I/O in the audio loop.
+
+---
+
+## 0.2.2 (`versionCode 4`)
+
+### RU
+- Сворачивание карточек (`▴/▾`) с авто-раскрытием при навигации и текстовый поиск по карточкам на каждой вкладке (с автоочисткой при блокировке).
+- Реорганизация раздела «Настройки» по логическим категориям, выбор стартового режима карты (общая карта / последняя БС / последняя ЧС БС) и запоминание фильтров журнала.
+- Убран технический жаргон `FLAG_SECURE` из видимых подписей интерфейса (сама защита окна осталась включённой).
+
+### EN
+- Collapsible cards (`▴/▾`) with auto-expand on navigation and per-tab text search (auto-cleared on app lock).
+- Reorganized Settings by logical categories, configurable map launch focus (full map / last cell / last blacklisted cell) and persisted journal filters.
+- Removed internal `FLAG_SECURE` jargon from user-visible labels while keeping window capture protection enabled.
+
+---
+
+## 0.2.1 (`versionCode 3`)
+
+### RU
+- Динамическое отображение версии приложения из `BuildConfig` в интерфейсе и полировка форматирования релизов.
+- Улучшения стабильности фонового мониторинга и акустического водопада маскировки.
+
+### EN
+- Dynamic in-app version display from `BuildConfig` and release metadata polish.
+- Stability improvements for background monitoring and the masking spectrogram waterfall.
+
+---
+
+## 0.2.0 (`versionCode 2`)
+
+### RU
+- Авто-профиль с автоматической подстройкой триггеров и профилями среды, 3 стиля шапки «Обзора» и цветная история спектрограммы, фиксирующая моменты активной маскировки.
+- Zero-permission фильтр системных/app-уведомлений, звонков и медиа телефона с защитной паузой эха.
+- Dual-SIM диагностика (включая 2-й слот при Wi-Fi), мини-карты в деталях журнала, `.skeys`-бэкап API-ключей, USB / Anti-Tamper / µT-радар и ART Baseline Profile.
+- Выпуск парных сборок: `sentinel-<version>.apk` (Full) и `sentinel-offline-<version>.apk` (Offline без `INTERNET`).
+
+### EN
+- Auto-Profile with adaptive trigger tuning, 3 Overview header styles and a color-coded masking waterfall recorded in the journal.
+- Zero-permission phone notification, call and media audio filter with configurable echo guard pause.
+- Dual-SIM support while on Wi-Fi, journal detail mini-maps, encrypted `.skeys` API-key backup, USB / Anti-Tamper / µT radar and ART Baseline Profile.
+- Dual release flavors: `sentinel-<version>.apk` (Full) and `sentinel-offline-<version>.apk` (zero-`INTERNET` Offline).
+
+---
+
+## 0.1.0 (`versionCode 1`)
+
+Подробное описание первого релиза: [docs/releases/v0.1.0.md](./releases/v0.1.0.md).
+
+### RU
+- **Акустика и защита:** Pure Kotlin FFT-спектроанализатор, раздельные триггеры УЗ-маяков (18–22 кГц) и лая, оценка АЧХ микрофонного тракта, сервис локального маскирования `AudioMaskingService` (`mediaPlayback`) и безопасный дефолт `NOTIFY_ONLY`.
+- **Сотовая сеть и радиопериметр:** оценка шифрования (`A5/0–A5/4`), offline-first проверка БС (Room + зашифрованный кэш + `BeaconDB` → `Unwired Labs` / `OpenCellID`), эвристики `2G`/`3G`-даунгрейда, карта БС и 4 профиля радиопериметра.
+- **Криптография, PIN, Duress & Guest Mode:** `AES-256-GCM` + `AndroidKeyStore`, `PBKDF2-HMAC-SHA256` (310 000 итераций), fail-closed Duress Mode, гостевой PIN и `allowBackup=false`.
+
+### EN
+- **Acoustic Diagnostics & Protection:** Pure Kotlin FFT spectrum analyzer, separate hardware-gated ultrasonic beacon (18–22 kHz) and bark triggers, microphone response evaluation, `AudioMaskingService` (`mediaPlayback`) and non-intrusive `NOTIFY_ONLY` defaults.
+- **Cellular Security & Radio Perimeter:** mobile-network ciphering assessment (`A5/0–A5/4`), offline-first hybrid cell verification (Room + encrypted cache + `BeaconDB` → `Unwired Labs` / `OpenCellID`), 2G/3G downgrade heuristics, cell tower map and 4 Radio Perimeter profiles.
+- **Cryptography, PIN, Duress & Guest Mode:** `AES-256-GCM` + `AndroidKeyStore`, `PBKDF2-HMAC-SHA256` (310,000 iterations), fail-closed Duress Mode, Guest PIN and `allowBackup=false`.

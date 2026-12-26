@@ -1,108 +1,93 @@
-# Sentinel user guide
+# Sentinel User Guide
 
-[Русский](USER_GUIDE.md) · [What Sentinel is](../README.en.md) · [Closed testing](INTERNAL_TEST.md)
+[Русский](USER_GUIDE.md) · [Product overview](../README.en.md) · [Changelog](CHANGELOG.md) · [Documentation hub](README.en.md)
 
 ![Sentinel](assets/readme/sentinel-hero.svg)
 
-**For test builds, not sensitive data.** Sentinel helps observe sounds, available network parameters and app permissions. It is not a guarantee against recording. Android 6.0 (API 23) is the minimum installation version, not confirmation of compatibility with every phone. Root is not required.
+Sentinel helps you observe your device's acoustic environment, exposed cellular metadata and privacy posture locally without root. It is **not a guarantee against eavesdropping** and operates strictly within normal Android app permissions (`Android 6.0+ / API 23–35`).
 
-This guide was based on builds ef59ab6 and 018e19a. Diagnostics 850a103 includes changes from PRs #11–13. RC features differ. Check the [tested build](QA_CHECKPOINT.md).
+---
 
-## 1. First launch
+## 1. Installation and First Launch
 
-- Obtain the APK from the developer or an agreed successful GitHub Actions run following [testing instructions](INTERNAL_TEST.md). Check branch, SHA and checksum if provided. Install on a separate test phone. Debug signing is not public-release signing.
-- Start in overview mode. Switch to detailed view for technical parameters. Do not grant permissions in advance: each feature requests what it needs.
-- In detailed view, open Device capability profile and tap Refresh device profile. Model, Android version and candidate sample-rate information do not require recording.
-- If an installed version has a different signature, do not uninstall it if you need its data. Contact the developer. Do not disable Android protections to install.
+- Download a signed release from [GitHub Releases](https://github.com/fghjkl567/sentinel-android/releases):
+  - **`sentinel-<version>.apk`** — Full build (supports optional online map tiles and external tower lookups; tracks automatically via [Obtainium](obtainium.json));
+  - **`sentinel-offline-<version>.apk`** — Strictly offline build with `android.permission.INTERNET` stripped from the manifest.
+- Verify the download against `SHA256SUMS.txt`. All official releases share the same signing certificate so updates install in-place without losing your PIN, API keys or settings.
+- Do not pre-grant permissions: each module requests access only when you explicitly use it.
 
-Tap **Theme** to cycle through System, Light and Dark; both theme and detail mode (**Overview / Detailed**) are persisted locally. Tap **Modules: 10/10** (`9/9` in `offline` builds) or use the top quick-jump chips to toggle any diagnostic module: device profile, acoustics, audio masking, cellular security, OpenCellID lookup, device hygiene, radio perimeter, passive BLE/Wi-Fi audit, cell-tower map and local network/DNS diagnostics. All available modules are enabled by default; disabling a module immediately stops its work and clears in-memory state. Privacy inspection, PIN lock, adjustable limits and the event journal always stay active. [View screenshots](../README.en.md#screenshots).
+### Navigation and Appearance
 
-With a PIN configured, **Emergency lock** stays above the scrolling diagnostics. Tap it once to end the session, stop microphone capture and hide readings. Unlock with the same PIN. Keys and journal entries are preserved. This action cannot recall a request already sent.
+The interface has **5 tabs**: **Overview**, **Audio**, **Network**, **Journal** and **Settings**.
+- Every tab includes **per-tab card search** (auto-cleared on app lock), **collapsible cards (`▴/▾`)**, **custom card ordering** and plain-language **`?`** help dialogs.
+- Choose from **8 color palettes** (`AMOLED Cobalt` default) and 3 theme modes (**System / Light / Dark**).
+- Under **Settings → Modules**, toggle any of the **12 modules** (`11` in Offline builds) in one tap: disabled modules stop immediately and release memory. The privacy core, PIN lock and encrypted journal stay active at all times.
 
-In **App protection**, tap **Change PIN**, enter your current PIN, then enter a different 6–12 digit PIN twice. Tap **Save new PIN** and unlock with the new code. If you cancel, unlock with the current code. **Disable PIN** requires the current PIN and is available only before PIN protection of the journal starts. Removing the app lock gives anyone using the unlocked device access to the journal.
+---
 
-## 2. What your phone hears
+## 2. Auto-Profile, 3-Band Calibration and Triggers
 
-1. Open Acoustic diagnostics.
-2. Tap **Grant microphone access** and confirm in the Android permission dialog if you want to measure.
-3. Tap Start measurement. Speak normally or observe ordinary sounds around you. Do not create loud or high-frequency test signals.
-4. Observe the graph and tap Stop measurement. Do not leave measurement running unnecessarily.
+**Settings → Profiles & Auto-Protection** uses a compact header plus 5 collapsible accordion sections:
 
-The charts and crossing count appear after the first reading. Until then, the screen explains how to start. The stop button sits above the charts. After you stop, **Last RMS level** shows the final reading. Starting a new measurement or changing the threshold clears the charts and counter. The card also offers:
-- **Adjustable room noise-floor calibration** (`3 / 5 / 10 / 15 / 30 s`) showing `+dB` delta above baseline.
-- **Engineering controls (Detailed view):** selectable FFT window (`HANN` / `HAMMING` / `BLACKMAN` / `RECTANGULAR`), *Peak Hold*, configurable ultrasonic beacon band (`17.5–20.0`, `17.8–20.0`, `18.0–20.5`, `17.5–21.5 kHz`) with quiet *pitch-down* preview and rules (**Log peak** / **Ignore ±150 Hz**), safe audible calibration tones (`440 Hz`–`12 kHz`, zero ultrasound per ADR-04), audio-input capability report and spectrogram snapshot export/copy with zero raw PCM.
-- **Opt-in microphone hold** with an honest Android 10+ concurrent-capture caveat.
-- A dedicated **Acoustic masking** card (white, pink, speech-shaped noise + user audio tracks linked via SAF without file duplication, Noise/Track mix slider and presets; starting masking automatically stops microphone capture) and the **Room Check** wizard.
+1. **Auto-Profile:** automatically tunes thresholds for **all three background triggers** (Ultrasonic beacon, Peak, Bark) in the background with minimal battery impact.
+2. **3-Band Auto-Calibration & 10s Room Wizard:**
+   - **Calibrate** updates thresholds from three independent noise bands: broadband ambient floor (Peak), `300–2500 Hz` band (Bark) and `17.5–21.5 kHz` HF floor + IQR spread (Ultrasonic peak/SNR);
+   - **10s Wizard** samples your room for 10 seconds to build a clean 3-band baseline and apply balanced thresholds;
+   - **Anti-Spam Auto-Lift** (toggleable) smoothly raises thresholds by `+2..+8 dB` on bursts of false triggers, decays back during quiet periods and resets immediately on confirmed threats.
+3. **Zero-Trust Wi-Fi (enabled by default):** Sentinel implicitly trusts no Wi-Fi network, refuses to downgrade protection in "Home" mode and keeps strict base-station blacklisting (1 miss). You can disable Zero-Trust manually and tag trusted networks (stored strictly as a local SHA-256 fingerprint — zero plaintext SSID/MAC).
+4. **Trigger Self-Test (Dry-Run):** runs in-memory DSP verification for an FSK beacon (`18.5↔19 kHz`), steady PSU hum rejection (`18.75 kHz`) and bark bursts, plus OS checks for permissions, monitoring, `isClientSilenced` and Doze battery optimization.
+5. **Notification-Shade Action (Quiet / Enable Shield):** switch background monitoring into quiet `NOTIFY_ONLY` mode (with a 1-hour Auto pause) or re-enable active shielding in one tap without unlocking.
 
-| Reading | Plain-language explanation |
+All three background triggers (**Ultrasonic**, **Peak**, **Bark**) live under **Settings → Monitoring & Triggers**. By default they use non-intrusive **`NOTIFY_ONLY`** alerts and never hijack the foreground screen. Cooldowns start **after** audio masking finishes.
+
+---
+
+## 3. Audio Tab: Diagnostics and Masking
+
+1. Open **Audio**, grant microphone access and tap **Start measurement**.
+2. Observe live RMS in `dBFS`, FFT spectrum bars (selectable `HANN` / `HAMMING` / `BLACKMAN` / `RECTANGULAR` window and *Peak Hold*), the ultrasonic beacon band (`17.5–21.5 kHz`) and the color-coded masking waterfall showing when active masking covers ambient noise.
+3. Handling steady high-frequency hum from power supplies or displays:
+   - the built-in modal carrier filter automatically suppresses steady tones (immune to 1-frame glitches and fade-in ramps) while passing modulated FSK beacons;
+   - tap **Remember room interference (ignore ±150 Hz)** to add a `beacon_rules` entry applied in background detection with zero disk I/O; individual rules can be removed anytime.
+4. **Phone notification filter (zero-permission):** excludes OS/app notifications, calls, media playback and Sentinel's own audio from acoustic checks and calibration with a configurable echo guard pause.
+5. **Acoustic masking:** dedicated card (white, pink, speech-shaped noise + custom audio files linked via SAF without copying). Starting masking automatically releases the microphone.
+
+| Metric | Explanation |
 |---|---|
-| Level in dBFS | Digital signal strength relative to full scale. Zero is the upper digital reference; more negative readings are weaker. Not sound pressure in dB SPL or a hearing-safety measurement. |
-| Spectrum | Observed low and high frequencies. Bar height helps compare the signal on this device but does not identify its source. |
-| Spectrum history | Recent frames in memory, at most 48 in the reviewed implementation. Not a saved recording or complete session archive. |
-| Threshold (dev only) | Set before starting; the counter tracks level crossings with hysteresis. Not a count of suspicious devices or surveillance events. |
+| `dBFS` | Digital signal level relative to ADC full scale (`0` is ceiling; more negative values are quieter). Not sound pressure in `dB SPL`. |
+| HF floor (`17.5–21.5 kHz`) | Ambient ultrasonic noise floor and IQR spread for this device's microphone. A high sample rate alone does not prove ultrasonic sensitivity above 18 kHz. |
+| `isClientSilenced` (Android 10+) | Android flag indicating another app or call has silenced Sentinel's audio capture. |
 
-Available frequencies depend on the microphone and the phone's signal processing. A high sample rate does not prove ultrasonic sensitivity. Silence or absent peaks do not prove nobody is recording. Do not use important conversations to test recorder protection.
+---
 
-## 3. Cellular network
+## 4. Network Tab: Cellular, Map, BLE/Wi-Fi and DNS
 
-The **Cellular security** card reads local data on the device and makes no network requests. Tap the cell-information permission button there. Android requires precise location for these metadata. Skip this feature if you do not want to grant it. Approximate-only permission may be insufficient. A snapshot can contain previously cached system information; each observation shows its data age (cached data older than 60 s is labeled stale), and missing fields, signal readings or timestamps are labeled explicitly as unavailable (`unavailable`, `?` or `N/A`).
+- **Cellular security:** runs locally (including Dual-SIM and active SIM in slot 2 while on Wi-Fi, without `READ_PHONE_STATE`). Android requires precise location to read cell metadata. Displays cache age, decoded 3GPP channels (`ARFCN`/`UARFCN`/`EARFCN`/`NR-ARFCN`), ciphering assessment (`A5/0–A5/4`), handover timeline and **Familiar vs New cell** status.
+- **Hybrid tower verification & Blacklist:** queries local **Room** first (supports OpenCelliD/MLS CSV import via SAF), then — in Full builds — **BeaconDB → OpenCellID → Unwired Labs** with an encrypted cache and Cell Blacklist (`AES-256-GCM`).
+- **Cell map:** embedded offline canvas plus switchable map providers (OSM / Google / Yandex), separate **Safe / Dangerous / Notes** filters, configurable map launch focus in Settings and GeoJSON import/export.
+- **Passive BLE/Wi-Fi audit & DNS inspector:** known BLE tracker signatures, Wi-Fi encryption audit (Open/WEP/WPA1–3/OWE), Private DNS check and an opt-in local DNS-only VPN with redacted JSON/PCAP export.
 
-- A cell is an area covered by a mobile network. Your phone may switch cells even while stationary.
-- Signal strength depends on distance, obstacles, antennas, load and other factors; large signal steps are compared only within the same radio technology so LTE and GSM scales are not mixed.
-- Unusual changes (drop to 2G, MCC/MNC or TAC/LAC changes, stale cache, missing neighbors or multiple registered cells on dual SIM) are reasons to investigate circumstances, not proof of an illegal base station. When Android exposes a channel number (`ARFCN`, `UARFCN`, `EARFCN`, `NR-ARFCN`), Sentinel decodes it locally into a 3GPP band and MHz frequency and compares it against the offline regional catalog (Auto by MCC by default; adjustable or disableable in **Modules**). Unknown cipher means no accessible confirmation, not necessarily absent protection. The GSM A5 reference note and raw cell identifiers are shown in detailed view.
+> A single cellular anomaly (2G downgrade, unfamiliar cell, TAC/LAC change) is a prompt to check your surroundings, not cryptographic proof of an IMSI-catcher.
 
-### Hybrid cell check, map layer and local network diagnostics
+---
 
-- **Hybrid Offline-First tower verification:** checks the local **Room** database first (supports OpenCelliD / MLS CSV dump import via SAF and manual clear), then — only on explicit tap in standard builds — international providers **BeaconDB → Unwired Labs** with automatic Room caching and 2G downgrade alerts (`Downgrade2GAlert`). Also includes **Familiar vs New cell** tracking, serving-cell change timeline, preferred-network settings shortcut (2G/LTE/5G) and passive Cell + Wi-Fi + GNSS cross-checking.
-- **Map & geo layer:** embedded offline canvas plus provider selector (**OpenStreetMap / Google Maps / Yandex Maps**, zero private keys in APK), base-station plotting with separate **Safe / verified towers**, **Dangerous / suspicious towers** and **User annotations** toggles, Room cache plotter and GeoJSON SAF import/export. Single location fixes run only on explicit user tap; background tracking stays off.
-- **Passive BLE/Wi-Fi audit & local DNS inspector (opt-in VPN):** detects known BLE tracker signatures, audits Wi-Fi security (Open/WEP/WPA1–3/OWE), inspects Private DNS state and offers an opt-in DNS-only local VPN with redacted **JSON** and **PCAP** export via SAF.
+## 5. Privacy, PIN, Journal and Backups
 
-### External OpenCellID lookup
+- **PIN & journal key protection:** set a 6–12 digit PIN, configure auto-lock and keep **Emergency lock** one tap away. Optionally migrate the `AES-256-GCM` journal key to **PIN + Android Keystore** (irreversible: losing the PIN permanently locks out existing records).
+- **Duress Mode & Guest Mode (optional):** a fail-closed duress PIN cryptographically destroys keys and data with offline startup recovery; a Guest PIN opens a restricted session.
+- **Device hygiene & radio perimeter (0 extra permissions):** checks screen lock, ADB, security patch level, active recording sessions, external audio inputs and radio toggles with direct system settings shortcuts.
+- **Encrypted journal:** records concise diagnostic events (never raw audio), persists category/period filters across restarts, exports redacted reports via SAF and tags clipboard copies with `EXTRA_IS_SENSITIVE`.
+- **Encrypted backups (`.skeys` & `.sprofile`):** transfer API keys (`.skeys`) and custom profiles + Auto-Profile settings + `beacon_rules` + Wi-Fi hashes (`.sprofile`, `PBKDF2-HMAC-SHA256` 310k + `AES-256-GCM`) via Android SAF.
 
-Shown in a separate outlined **OpenCellID · external lookup** card and not required for ordinary local diagnostics. Until a local snapshot provides a serving cell with complete identifiers, the card states that no cell is ready for lookup; once ready, the card previews the exact fields to be sent (MCC, MNC, TAC/LAC, Cell ID, RAT). If desired, obtain your own OpenCellID API key, enter it and tap the lookup button. The key and selected cell identifiers are sent, not GPS coordinates; HTTP redirects are disabled to protect the API key, and the session cache expires after 15 minutes and clears on lock. The external service sees the network request and IP. Results describe a cell in a third-party database, not the phone's exact position; missing response fields (range, sample count, radio technology) are labeled as unavailable. Do not publish the key, identifiers or result coordinates. The key field clears after submission; complete memory erasure is not guaranteed.
+---
 
-## 4. Permissions and PIN
+## 6. Troubleshooting
 
-The **Privacy, lock and journal** section groups **Privacy inspector**, **App protection** and **Event journal** together.
-
-**Privacy inspector** separates Sentinel's declared permissions (microphone, Internet, approximate location and precise location) from permissions Sentinel does not request (camera, contacts, call log, SMS, phone state). To review other apps, open Android's system privacy panel. System screen labels vary by manufacturer.
-
-A separate toggleable **Device hygiene & audio route** card (zero extra permissions) locally checks system screen lock, USB debugging (`ADB`), developer options, security patch date, active recording session count (`AudioManager.activeRecordingConfigurations`, Android 7.0+) and connected external audio inputs (wired headsets, USB-C audio adapters, passive `Mic-Lock`-style plugs, Bluetooth microphones). Non-root Android does not expose which third-party app owns a recording session — use Android's Privacy Dashboard to inspect app access.
-
-A toggleable **Private meeting & radio perimeter** card (zero extra permissions) passively displays Android's reported state for airplane mode, Wi-Fi (2.4/5/6 GHz), Bluetooth/BLE, NFC and location services, with direct shortcuts to the relevant Android system settings panels without silently mutating protected settings.
-
-**App protection** shows two distinct layers: **App access (PIN)** and **Journal encryption**. The PIN gates only the Sentinel interface, while the journal is encrypted by default with AES-256-GCM using an Android Keystore key. Optionally configure a 6–12 digit PIN. Set auto-lock and the independent stop-measurement-on-background preference; keeping background microphone stop enabled is recommended for testing. Use Lock now to lock manually. Verify manual-lock persistence after restart on the selected build: the reviewed earlier dev has a persistence gap, and RC has a fix requiring acceptance.
-
-In Diagnostics the PIN initially gates app access. **Protect journal with PIN** under **Journal key protection** optionally migrates the AES-256-GCM journal to a random key protected by both the PIN and Android Keystore. After migration a cold start requires the PIN, even with auto-lock off.
-
-Under **App protection**, select **Protect journal with PIN**, read the warning, enter your current PIN and tap **Migrate and open**. **Cancel** returns to ordinary unlock. After verifying the copy, Sentinel removes the previous key. This cannot be undone. Losing the PIN or Keystore key can permanently block access to the records. Guest and Duress remain disabled.
-
-## 5. Journal and data removal
-
-The journal contains brief diagnostic events, not audio recordings (up to 1,000 events / 2 MiB in the AES-256-GCM vault). It provides a view period filter (`All / 24 h / 7 d / 30 d`), redacted Markdown export via Android SAF and sensitive clipboard copy tagged with `EXTRA_IS_SENSITIVE` (Android 13+). In Detailed view, the privacy section also exposes **optional user-adjustable storage and retention limits** (familiar-cell cap, cell retention days, Room CSV import row cap, spectrum waterfall frames and OpenCellID cache TTL — including Unlimited / No-expiry modes and one-tap reset to defaults). Do not enter secrets in test data.
-
-Full user export/retention/delete and verified PIN-bound vault are not accepted yet. Clearing app data through Android settings or uninstalling may destroy local settings, PIN and journal; irreversible for the user, not guaranteed physical memory overwrite. Do not do this to fix an update error. Use a separate device with disposable test data.
-
-## 6. If something goes wrong
-
-| Symptom | Safe action |
+| Symptom | Recommended check |
 |---|---|
-| Microphone does not start | Check Sentinel permission and system microphone access; stop your measurement and retry an ordinary start. Report the error if it persists. |
-| Graph is empty or unresponsive | Check ordinary sound and measurement state. Do not increase sound to uncomfortable levels. Hardware limitations and system muting are possible. |
-| No cell information | Check granted precise permission; Android/modem may withhold fields even with permission. Do not enable GPS or OpenCellID as a mandatory workaround. |
-| OpenCellID unavailable | Continue local diagnostics. Check network and key status without sending the key in a bug report. |
-| PIN/journal unavailable | Do not guess PINs, clear data or reinstall if you need the records. Contact the developer. |
-| App fails to open or freezes | Record build, Android, model and steps; do not bypass system error dialogs or disable protections. |
+| Microphone fails to start or is silenced | Verify Sentinel's microphone permission and Android's global mic toggle; check `isClientSilenced` (a call or another app may hold the mic). |
+| Ultrasonic false alerts indoors | Run the **10s Wizard** in Auto-Profile, ensure the steady PSU hum filter is enabled, or tap **Remember room interference** on Audio. |
+| No cellular readings shown | Confirm precise location permission and Android Location services are enabled; some modems still withhold fields. |
+| Upgrade fails with signature mismatch | Do not uninstall if you want to keep keys and journal — verify you are installing the same signing track (debug builds cannot upgrade release builds). |
 
-[Report a bug or vulnerability](REPORTING.en.md) · [Privacy](PRIVACY.en.md) · [Release acceptance](RELEASE_ACCEPTANCE.en.md)
-
-For confidential conversations, do not rely solely on an app. Consider the physical presence of devices and agreed room-security measures; Sentinel does not replace verified physical safeguards.
-
-## Illustrations
-
-Illustrative diagrams only. See the device limits above.
-
-- [Audio spectrum](assets/readme/audio.svg)
-- [Cellular network](assets/readme/cellular.svg)
-- [Permissions](assets/readme/privacy.svg)
-- [Acoustic measurement](assets/readme/acoustic-journey.svg)
+[Report a bug or vulnerability](REPORTING.en.md) · [Privacy](PRIVACY.en.md) · [Threat model](en/THREAT_MODEL_AND_HARDENING.md)

@@ -1,6 +1,6 @@
 # Security acceptance mapping — M38
 
-[Russian](SECURITY_ACCEPTANCE.md) · [Threat model](THREAT_MODEL.en.md) · [Release gates](RELEASE_ACCEPTANCE.en.md)
+[Russian](SECURITY_ACCEPTANCE.md) · [Threat model](THREAT_MODEL.en.md)
 
 OWASP MASVS v2 control groups; reviewed online 2026-12-18. Proposed tailored MAS-L1 baseline, MAS-L2 depth for local auth/crypto/storage and MAS-P privacy, based on the threat model. Not a certification or claim of passing every control. MAS-R is deferred as an explicit risk-based decision, not a blanket pass. Mapping is to existing Sentinel acceptance IDs, not a duplicate roadmap.
 

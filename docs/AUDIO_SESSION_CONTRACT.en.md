@@ -1,6 +1,6 @@
 # Acoustic session contract — M04–M09
 
-[Russian](AUDIO_SESSION_CONTRACT.md) · [Roadmap](ACOUSTIC_ROADMAP.en.md)
+[Russian](AUDIO_SESSION_CONTRACT.md) · [Roadmap](ROADMAP.en.md)
 
 [ADDED] Design contract, 2026-12-17; implementation is outside documentation PR #7. Reviewed source baseline: dev/0.2-diagnostics e5bbb19. Recheck SHA and audit integration #5 before implementing. Preserve existing behavior and tests.
 
