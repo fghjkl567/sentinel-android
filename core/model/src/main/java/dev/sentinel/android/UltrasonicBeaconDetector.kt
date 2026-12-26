@@ -318,6 +318,15 @@ class UltrasonicTriggerQualificationGate {
                     suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
                 )
             }
+            // If neither clearly FSK nor steady yet (e.g. speaker/charger fade-in), hold briefly up to 6 frames
+            if (quickClass == UltrasonicClassification.UNDETERMINED && sampleCount < UNDETERMINED_HOLD_FRAMES) {
+                return UltrasonicQualificationDecision(
+                    qualified = false,
+                    pendingConfirmation = true,
+                    suppressedElectronicsEpisodes = suppressedElectronicsEpisodes,
+                    suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
+                )
+            }
         }
 
         inElectronicsSuppressedEpisode = false
@@ -346,5 +355,6 @@ class UltrasonicTriggerQualificationGate {
     companion object {
         private const val HISTORY_CAPACITY = 12
         private const val PSU_CLASSIFICATION_MIN_FRAMES = 4
+        private const val UNDETERMINED_HOLD_FRAMES = 6
     }
 }

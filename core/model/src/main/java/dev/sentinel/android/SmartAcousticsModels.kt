@@ -140,25 +140,16 @@ object UltrasonicSignalClassifier {
 
         var minF = Double.POSITIVE_INFINITY
         var maxF = Double.NEGATIVE_INFINITY
-        var sumSnr = 0.0
         var hopCount = 0
         for (i in 0 until n) {
             val f = frequenciesHz[i]
             if (f < minF) minF = f
             if (f > maxF) maxF = f
-            sumSnr += snrsDb[i]
             if (i > 0 && abs(f - frequenciesHz[i - 1]) >= 55.0) {
                 hopCount++
             }
         }
         val driftHz = (maxF - minF).coerceAtLeast(0.0)
-        val meanSnr = sumSnr / n
-        var varSum = 0.0
-        for (i in 0 until n) {
-            val d = snrsDb[i] - meanSnr
-            varSum += d * d
-        }
-        val snrStd = sqrt(varSum / n)
 
         // Check whether the most recent tail (last 3+ frames) settled onto a steady carrier (<= 2 FFT bins @ 48k/2048 = 47 Hz)
         var tailMin = Double.POSITIVE_INFINITY
@@ -176,7 +167,7 @@ object UltrasonicSignalClassifier {
                 UltrasonicClassification.MODULATED_FSK_BEACON
             signalKindHint == BeaconSignalKind.MODULATED_BEACON && driftHz >= 120.0 && tailDriftHz > 50.0 ->
                 UltrasonicClassification.MODULATED_FSK_BEACON
-            n >= 4 && ((driftHz <= 55.0 && snrStd <= 6.5) || (tailDriftHz <= 50.0 && hopCount <= 1)) ->
+            n >= 4 && (driftHz <= 55.0 || (tailDriftHz <= 50.0 && hopCount <= 2)) ->
                 UltrasonicClassification.PSU_OR_DISPLAY_INTERFERENCE
             else -> UltrasonicClassification.UNDETERMINED
         }

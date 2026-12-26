@@ -153,5 +153,13 @@ class UltrasonicBeaconDetectorTest {
         assertTrue(gate.evaluate(scan(18_515.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg).pendingConfirmation)
         val startupClickPsu = gate.evaluate(scan(18_500.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg)
         assertTrue(!startupClickPsu.qualified && startupClickPsu.suppressedAsElectronicsHum)
+
+        // 8. Steady PSU hum with steep fade-in SNR jump (15 dB -> 38 dB) is still suppressed as steady carrier
+        gate.resetStreak()
+        assertTrue(gate.evaluate(scan(18_500.0, snrDb = 15.0), strictCfg).pendingConfirmation)
+        assertTrue(gate.evaluate(scan(18_500.0, snrDb = 36.0), strictCfg).pendingConfirmation)
+        assertTrue(gate.evaluate(scan(18_500.0, snrDb = 38.0), strictCfg).pendingConfirmation)
+        val fadeInPsu = gate.evaluate(scan(18_500.0, snrDb = 37.5), strictCfg)
+        assertTrue(!fadeInPsu.qualified && fadeInPsu.suppressedAsElectronicsHum)
     }
 }
