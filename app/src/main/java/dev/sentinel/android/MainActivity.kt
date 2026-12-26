@@ -522,6 +522,8 @@ private fun SentinelApp(
     var pendingProfileImportPayload by remember { mutableStateOf<ByteArray?>(null) }
     var profileImportPassError by remember { mutableStateOf<String?>(null) }
     var triggerSelfTestReport by remember { mutableStateOf<TriggerSelfTestReport?>(null) }
+    var roomCalibSecondsLeft by remember { mutableStateOf(0) }
+    var roomCalibResult by remember { mutableStateOf<TriggerBandCalibrationResult?>(null) }
     var offlineCacheStats by remember { mutableStateOf(OfflineCacheStats()) }
     var offlineStorageStatus by remember { mutableStateOf<String?>(null) }
     var useCategorizedSettings by remember { mutableStateOf(true) }
@@ -2308,15 +2310,26 @@ private fun SentinelApp(
                                 context = context,
                                 knownScanResults = wirelessState?.snapshot?.wifiNetworks.orEmpty()
                             )
-                            val calmHistorySamples = (acousticState?.spectrumHistory ?: monitorServiceState.spectrumHistory)
+                            val calmHistory = (acousticState?.spectrumHistory ?: monitorServiceState.spectrumHistory)
                                 .takeLast(12)
                                 .filter { !it.maskingActive && !it.ultrasonicDetected }
-                                .map { it.dbfs }
+                            val calmHistorySamples = calmHistory.map { it.dbfs }
                             val instantDbfs = acousticState?.dbfs ?: monitorServiceState.lastDbfs
                             val ambientDbfs = AmbientNoiseEstimator.estimateFloorDbfs(
                                 recentCalmSamples = calmHistorySamples,
                                 fallbackDbfs = instantDbfs
                             )
+                            val barkBandFloor = AmbientNoiseEstimator.estimateFloorDbfs(
+                                recentCalmSamples = calmHistory.mapNotNull { it.barkBandDbfs },
+                                fallbackDbfs = monitorServiceState.lastBarkBandDbfs ?: autoProfileConfig.lastBarkFloorDbfs
+                            )
+                            val hfFloor = AmbientNoiseEstimator.estimateFloorDbfs(
+                                recentCalmSamples = calmHistory.mapNotNull { it.hfFloorDbfs },
+                                fallbackDbfs = monitorServiceState.lastHfFloorDbfs ?: autoProfileConfig.lastHfFloorDbfs
+                            )
+                            val hfSpread = calmHistory.mapNotNull { it.hfSpreadDb }.sorted().let { list ->
+                                if (list.isEmpty()) null else list[list.size / 2]
+                            }
                             val nowMs = System.currentTimeMillis()
                             val cellChanges = CellTimelineWindowCounter.countRecentHandovers(
                                 entries = cellularState?.timeline.orEmpty(),
@@ -2335,6 +2348,11 @@ private fun SentinelApp(
                                 connectedWifiHash = wifiState.connectedWifiHash,
                                 onCellularData = wifiState.onCellularData,
                                 ambientDbfs = ambientDbfs,
+                                barkBandFloorDbfs = barkBandFloor,
+                                hfFloorDbfs = hfFloor,
+                                hfSpreadDb = hfSpread,
+                                peakAntiSpamLiftDb = monitorServiceState.peakAntiSpamLiftDb,
+                                barkAntiSpamLiftDb = monitorServiceState.barkAntiSpamLiftDb,
                                 recentCellChanges = cellChanges,
                                 hourOfDay24 = hour24,
                                 liveUltrasonicDetected = liveUs,
@@ -2368,7 +2386,14 @@ private fun SentinelApp(
                                     lastDetectedProfileId = rec.baseProfile.id,
                                     lastAmbientDbfs = rec.observedAmbientDbfs ?: effectiveCfg.lastAmbientDbfs,
                                     lastCalibratedThresholdDbfs = rec.calibratedThresholdDbfs,
-                                    lastAmbientCalibrationEpochMs = if (rec.observedAmbientDbfs != null) nowMs else effectiveCfg.lastAmbientCalibrationEpochMs
+                                    lastBarkFloorDbfs = rec.observedBarkFloorDbfs ?: effectiveCfg.lastBarkFloorDbfs,
+                                    lastCalibratedBarkThresholdDbfs = rec.triggerPlan.barkThresholdDbfs,
+                                    lastHfFloorDbfs = rec.observedHfFloorDbfs ?: effectiveCfg.lastHfFloorDbfs,
+                                    lastCalibratedUsMinPeakDbfs = rec.triggerPlan.ultrasonicMinPeakDbfs,
+                                    lastCalibratedUsMinSnrDb = rec.triggerPlan.ultrasonicMinSnrDb,
+                                    antiSpamPeakLiftDb = rec.appliedPeakAntiSpamLiftDb,
+                                    antiSpamBarkLiftDb = rec.appliedBarkAntiSpamLiftDb,
+                                    lastAmbientCalibrationEpochMs = if (rec.observedAmbientDbfs != null || rec.observedHfFloorDbfs != null) nowMs else effectiveCfg.lastAmbientCalibrationEpochMs
                                 )
                                 autoProfileConfig = updatedAuto
                                 appProfileStore.saveAutoConfig(updatedAuto)
@@ -2386,6 +2411,121 @@ private fun SentinelApp(
                                     "Auto profile suggestion: $reason"
                                 )
                             }
+                        }
+
+                        fun start10sRoomTriggerCalibration() {
+                            if (roomCalibSecondsLeft > 0) return
+                            val isRu = UiText.isRussian(context)
+                            if (!micGranted) {
+                                profileApplyStatus = UiText.get(
+                                    isRu,
+                                    "Для 10-секундной калибровки триггеров требуется разрешение микрофона.",
+                                    "Microphone permission is required for 10s room trigger calibration."
+                                )
+                                return
+                            }
+                            roomCalibResult = null
+                            roomCalibSecondsLeft = 10
+                            val defenseLevel = autoProfileConfig.defenseLevel
+                            val startedMonitorTemporarily = !monitorServiceState.isRunning
+                            if (startedMonitorTemporarily) {
+                                acousticHandle.ifInitialized { it.stopIfRunning(isRu) }
+                                SentinelMonitorService.start(context)
+                            }
+                            scope.launch(Dispatchers.Default) {
+                                val session = TriggerBandCalibrationSession(defenseLevel = defenseLevel)
+                                val startElapsed = android.os.SystemClock.elapsedRealtime()
+                                val durationMs = 10_000L
+                                var lastSampleRef: AudioDiagnostics.Sample? = null
+                                while (true) {
+                                    val elapsed = android.os.SystemClock.elapsedRealtime() - startElapsed
+                                    val remainSec = (((durationMs - elapsed) + 999L) / 1000L).toInt().coerceAtLeast(0)
+                                    withContext(Dispatchers.Main) {
+                                        roomCalibSecondsLeft = remainSec
+                                    }
+                                    if (elapsed >= durationMs) break
+                                    val latest = SentinelMonitorService.state.value.latestSample
+                                    if (latest != null && latest !== lastSampleRef && !latest.isSilencedByOs && !TriggerActionExecutor.playbackState.value.isPlaying) {
+                                        lastSampleRef = latest
+                                        session.addSample(latest.dbfs, latest.normalized)
+                                    }
+                                    kotlinx.coroutines.delay(150L)
+                                }
+                                val result = session.finish()
+                                val nowWall = System.currentTimeMillis()
+                                withContext(Dispatchers.Main) {
+                                    roomCalibSecondsLeft = 0
+                                    roomCalibResult = result
+                                    if (result.sampleCount > 0) {
+                                        val nextMon = monitorConfig.copy(
+                                            spectrumPeakTrigger = monitorConfig.spectrumPeakTrigger.copy(
+                                                thresholdDbfs = result.recommendedPeakThresholdDbfs
+                                            ),
+                                            ultrasonicTrigger = monitorConfig.ultrasonicTrigger.copy(
+                                                minPeakDbfs = result.recommendedUsMinPeakDbfs,
+                                                minSnrDb = result.recommendedUsMinSnrDb
+                                            )
+                                        )
+                                        monitorConfig = nextMon
+                                        monitorConfigStore.saveMonitor(nextMon)
+
+                                        val nextTrig = triggerConfig.copy(
+                                            thresholdDbfs = result.recommendedBarkThresholdDbfs
+                                        )
+                                        triggerConfig = nextTrig
+                                        monitorConfigStore.saveTrigger(nextTrig)
+
+                                        val nextAuto = autoProfileConfig.copy(
+                                            lastAmbientDbfs = result.broadbandFloorDbfs ?: autoProfileConfig.lastAmbientDbfs,
+                                            lastCalibratedThresholdDbfs = result.recommendedPeakThresholdDbfs,
+                                            lastBarkFloorDbfs = result.barkBandFloorDbfs ?: autoProfileConfig.lastBarkFloorDbfs,
+                                            lastCalibratedBarkThresholdDbfs = result.recommendedBarkThresholdDbfs,
+                                            lastHfFloorDbfs = result.hfFloorDbfs ?: autoProfileConfig.lastHfFloorDbfs,
+                                            lastCalibratedUsMinPeakDbfs = result.recommendedUsMinPeakDbfs,
+                                            lastCalibratedUsMinSnrDb = result.recommendedUsMinSnrDb,
+                                            antiSpamPeakLiftDb = 0.0,
+                                            antiSpamBarkLiftDb = 0.0,
+                                            lastAmbientCalibrationEpochMs = nowWall
+                                        )
+                                        autoProfileConfig = nextAuto
+                                        appProfileStore.saveAutoConfig(nextAuto)
+                                        profileApplyStatus = UiText.get(
+                                            isRu,
+                                            "Калибровка 3 триггеров завершена: Пик ${result.recommendedPeakThresholdDbfs.roundToInt()} · Лай ${result.recommendedBarkThresholdDbfs.roundToInt()} · УЗ ${result.recommendedUsMinPeakDbfs.roundToInt()} dBFS / SNR ${result.recommendedUsMinSnrDb.roundToInt()} дБ.",
+                                            "3-trigger calibration applied: Peak ${result.recommendedPeakThresholdDbfs.roundToInt()} · Bark ${result.recommendedBarkThresholdDbfs.roundToInt()} · US ${result.recommendedUsMinPeakDbfs.roundToInt()} dBFS / SNR ${result.recommendedUsMinSnrDb.roundToInt()} dB."
+                                        )
+                                        recordEvent(
+                                            "PROFILE",
+                                            profileApplyStatus ?: "3-trigger calibration completed"
+                                        )
+                                    } else {
+                                        profileApplyStatus = UiText.get(
+                                            isRu,
+                                            "Не удалось получить кадры спектра за 10 с (проверьте, не занят ли микрофон другим приложением).",
+                                            "No audio frames captured during 10s (check if another app holds the microphone)."
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        fun ignoreDetectedRoomHums(freqsHz: List<Double>) {
+                            if (freqsHz.isEmpty()) return
+                            val prefs = context.getSharedPreferences("sentinel_acoustic_rules", Context.MODE_PRIVATE)
+                            var rules = BeaconRuleEngine.deserialize(prefs.getString("beacon_rules", null))
+                            for (hz in freqsHz) {
+                                rules = BeaconRuleEngine.addOrUpdate(
+                                    rules,
+                                    BeaconRule(frequencyHz = hz, toleranceHz = BeaconRule.DEFAULT_TOLERANCE_HZ, action = BeaconAction.IGNORE)
+                                )
+                            }
+                            prefs.edit().putString("beacon_rules", BeaconRuleEngine.serialize(rules)).apply()
+                            acousticHandle.ifInitialized { it.reloadBeaconRules() }
+                            profileApplyStatus = UiText.get(
+                                context,
+                                "Добавлено помех комнаты в beacon_rules (IGNORE): ${freqsHz.size}.",
+                                "Added ${freqsHz.size} room hum frequency rule(s) to IGNORE (beacon_rules)."
+                            )
                         }
 
                         fun pauseAutoProfile1h() {
@@ -3566,6 +3706,8 @@ private fun SentinelApp(
                                                 autoProfileConfig = autoProfileConfig,
                                                 statusMessage = profileApplyStatus,
                                                 selfTestReport = triggerSelfTestReport,
+                                                roomCalibSecondsLeft = roomCalibSecondsLeft,
+                                                roomCalibResult = roomCalibResult,
                                                 onApplyProfile = { prof ->
                                                     if (autoProfileConfig.enabled) {
                                                         val disabled = autoProfileConfig.copy(enabled = false, pausedUntilEpochMs = 0L)
@@ -3586,6 +3728,7 @@ private fun SentinelApp(
                                                                 prev.barkPolicy != next.barkPolicy ||
                                                                 prev.preserveManualReactionTuning != next.preserveManualReactionTuning ||
                                                                 prev.adaptUltrasonicQualification != next.adaptUltrasonicQualification ||
+                                                                prev.autoAntiSpamLiftEnabled != next.autoAntiSpamLiftEnabled ||
                                                                 prev.nightStartHour != next.nightStartHour ||
                                                                 prev.nightEndHour != next.nightEndHour ||
                                                                 prev.nightReactionMode != next.nightReactionMode
@@ -3596,6 +3739,12 @@ private fun SentinelApp(
                                                 },
                                                 onCalibrateAutoProfileNow = {
                                                     runAutoProfileCalibration(forceApply = true)
+                                                },
+                                                onStart10sTriggerCalibration = {
+                                                    start10sRoomTriggerCalibration()
+                                                },
+                                                onIgnoreDetectedRoomHums = { freqs ->
+                                                    ignoreDetectedRoomHums(freqs)
                                                 },
                                                 onPauseAutoProfile1h = { pauseAutoProfile1h() },
                                                 onResumeAutoProfile = { resumeAutoProfile() },

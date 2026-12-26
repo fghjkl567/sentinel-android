@@ -57,7 +57,11 @@ internal data class MonitorServiceState(
     val latestWaterfallMode: WaterfallFrameMode = WaterfallFrameMode.NORMAL,
     val maskingInterventionsCount: Int = 0,
     val quietShieldActive: Boolean = false,
-    val lastAutoProfileSyncEpochMs: Long = 0L
+    val lastAutoProfileSyncEpochMs: Long = 0L,
+    val lastHfFloorDbfs: Double? = null,
+    val lastBarkBandDbfs: Double? = null,
+    val peakAntiSpamLiftDb: Double = 0.0,
+    val barkAntiSpamLiftDb: Double = 0.0
 )
 
 /**
@@ -83,6 +87,10 @@ class SentinelMonitorService : Service() {
     private val spectrumGate = TriggerCooldownGate()
     private val ultrasonicGate = TriggerCooldownGate()
     private val selfAudioGate = DeviceSelfAudioSuppressionGate()
+    private val bandScratch = DoubleArray(BandNoiseExtractor.SCRATCH_CAPACITY)
+    private val bandMetrics = BandNoiseExtractor.ReusableBandMetrics()
+    private val peakAntiSpam = TriggerAntiSpamTracker()
+    private val barkAntiSpam = TriggerAntiSpamTracker()
     private var playbackMonitor: DevicePlaybackObserver? = null
     private var rulesPrefs: android.content.SharedPreferences? = null
     private var rulesListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
@@ -184,6 +192,8 @@ class SentinelMonitorService : Service() {
         spectrumGate.reset()
         ultrasonicGate.reset()
         selfAudioGate.reset()
+        peakAntiSpam.reset()
+        barkAntiSpam.reset()
         wasMaskingActive = false
         wasMicSilenced = false
         unregisterBeaconRulesListener()
@@ -295,6 +305,18 @@ class SentinelMonitorService : Service() {
                         }
 
                         val peakFreqHz = SpectrumHistoryTracker.dominantFrequencyHz(normalizedSpec)
+                        // Zero-allocation per-band extraction (300..2500 Hz bark + 17.5..21.5 kHz HF floor)
+                        if (!sentinelMaskingNow && !selfSuppression.suppress && normalizedSpec != null) {
+                            BandNoiseExtractor.extractInto(normalizedSpec, bandScratch, bandMetrics)
+                        } else {
+                            bandMetrics.reset()
+                        }
+                        val curHfFloor = bandMetrics.hfFloorDbfs.takeIf { it.isFinite() }
+                        val curHfSpread = bandMetrics.hfSpreadDb.takeIf { it.isFinite() }
+                        val curBarkFloor = bandMetrics.barkBandDbfs.takeIf { it.isFinite() }
+                        val curPeakLift = peakAntiSpam.evaluateLiftDb(now)
+                        val curBarkLift = barkAntiSpam.evaluateLiftDb(now)
+
                         // Record masking start/end transitions in spectrum history & journal, while suppressing OS notification noise
                         val histObs = if (selfSuppression.suppress && !sentinelMaskingNow) {
                             null
@@ -307,7 +329,10 @@ class SentinelMonitorService : Service() {
                                 background = true,
                                 uiIntervalMs = 3_000L,
                                 journalIntervalMs = monCfg.spectrumJournalTiming.resolveMillis(),
-                                maskingActive = sentinelMaskingNow
+                                maskingActive = sentinelMaskingNow,
+                                hfFloorDbfs = curHfFloor,
+                                hfSpreadDb = curHfSpread,
+                                barkBandDbfs = curBarkFloor
                             )
                         }
                         val cur = _state.value
@@ -329,7 +354,11 @@ class SentinelMonitorService : Service() {
                             suppressedIgnoredBeaconCount = usQualification?.suppressedIgnoredRuleEpisodes ?: cur.suppressedIgnoredBeaconCount,
                             micSilencedByOtherApp = false,
                             latestWaterfallMode = frameMode,
-                            maskingInterventionsCount = cur.maskingInterventionsCount + (if (enteredMasking) 1 else 0)
+                            maskingInterventionsCount = cur.maskingInterventionsCount + (if (enteredMasking) 1 else 0),
+                            lastHfFloorDbfs = curHfFloor ?: cur.lastHfFloorDbfs,
+                            lastBarkBandDbfs = curBarkFloor ?: cur.lastBarkBandDbfs,
+                            peakAntiSpamLiftDb = curPeakLift,
+                            barkAntiSpamLiftDb = curBarkLift
                         )
 
                         if (sentinelMaskingNow || selfSuppression.suppress) {
@@ -356,12 +385,14 @@ class SentinelMonitorService : Service() {
                                 "Пик спектра: ${String.format(Locale.US, "%.1f", sample.dbfs)} dBFS",
                                 "Spectrum peak: ${String.format(Locale.US, "%.1f", sample.dbfs)} dBFS"
                             )
+                            val nextLift = peakAntiSpam.recordFiring(now)
                             val wallNow = System.currentTimeMillis()
                             val pendingTrig = (_state.value.pendingTriggerEvents + Triple(wallNow, "TRIGGER", msg)).takeLast(16)
                             _state.value = _state.value.copy(
                                 spectrumAlerts = _state.value.spectrumAlerts + 1,
                                 pendingTriggerEvents = pendingTrig,
-                                lastAlertSummary = msg
+                                lastAlertSummary = msg,
+                                peakAntiSpamLiftDb = nextLift
                             )
                             if (monCfg.shouldPostAlert(peakCfg.notifyOnTrigger)) {
                                 postAlertNotification(msg, monCfg)
@@ -413,12 +444,14 @@ class SentinelMonitorService : Service() {
                                     "Триггер лая/всплеска (${event.burstCount} имп., ${String.format(Locale.US, "%.1f", event.peakDbfs)} dBFS)",
                                     "Bark/burst trigger (${event.burstCount} bursts, ${String.format(Locale.US, "%.1f", event.peakDbfs)} dBFS)"
                                 )
+                                val nextBarkLift = barkAntiSpam.recordFiring(now)
                                 val wallNow = System.currentTimeMillis()
                                 val pendingTrig = (_state.value.pendingTriggerEvents + Triple(wallNow, "TRIGGER", msg)).takeLast(16)
                                 _state.value = _state.value.copy(
                                     barkTriggers = _state.value.barkTriggers + 1,
                                     pendingTriggerEvents = pendingTrig,
-                                    lastAlertSummary = msg
+                                    lastAlertSummary = msg,
+                                    barkAntiSpamLiftDb = nextBarkLift
                                 )
                                 if (monCfg.shouldPostAlert(trigCfg.notifyOnTrigger)) {
                                     postAlertNotification(msg, monCfg)
@@ -725,11 +758,25 @@ class SentinelMonitorService : Service() {
         if (autoCfg.isPaused(nowMs)) return
 
         val wifiState = ConnectedWifiInspector.inspect(applicationContext)
-        val calmSamples = historyTracker.snapshot()
+        val calmHistory = historyTracker.snapshot()
             .takeLast(12)
             .filter { !it.maskingActive && !it.ultrasonicDetected }
-            .map { it.dbfs }
+        val calmSamples = calmHistory.map { it.dbfs }
         val ambientDbfs = AmbientNoiseEstimator.estimateFloorDbfs(calmSamples, _state.value.lastDbfs)
+        val barkBandFloor = AmbientNoiseEstimator.estimateFloorDbfs(
+            calmHistory.mapNotNull { it.barkBandDbfs },
+            _state.value.lastBarkBandDbfs
+        )
+        val hfFloor = AmbientNoiseEstimator.estimateFloorDbfs(
+            calmHistory.mapNotNull { it.hfFloorDbfs },
+            _state.value.lastHfFloorDbfs
+        )
+        val hfSpread = calmHistory.mapNotNull { it.hfSpreadDb }.sorted().let { list ->
+            if (list.isEmpty()) null else list[list.size / 2]
+        }
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val peakLift = peakAntiSpam.evaluateLiftDb(nowElapsed)
+        val barkLift = barkAntiSpam.evaluateLiftDb(nowElapsed)
         val cutoff = nowMs - CellTimelineWindowCounter.DEFAULT_WINDOW_MS
         val recentCellHandovers = synchronized(bgCellHandoverTimes) {
             while (bgCellHandoverTimes.isNotEmpty() && bgCellHandoverTimes.first() < cutoff) {
@@ -750,6 +797,11 @@ class SentinelMonitorService : Service() {
                 connectedWifiHash = wifiState.connectedWifiHash,
                 onCellularData = wifiState.onCellularData,
                 ambientDbfs = ambientDbfs,
+                barkBandFloorDbfs = barkBandFloor,
+                hfFloorDbfs = hfFloor,
+                hfSpreadDb = hfSpread,
+                peakAntiSpamLiftDb = peakLift,
+                barkAntiSpamLiftDb = barkLift,
                 recentCellChanges = recentCellHandovers,
                 hourOfDay24 = hour24,
                 liveUltrasonicDetected = liveUs,
@@ -766,7 +818,14 @@ class SentinelMonitorService : Service() {
             lastDetectedProfileId = rec.baseProfile.id,
             lastAmbientDbfs = rec.observedAmbientDbfs ?: autoCfg.lastAmbientDbfs,
             lastCalibratedThresholdDbfs = rec.calibratedThresholdDbfs,
-            lastAmbientCalibrationEpochMs = if (rec.observedAmbientDbfs != null) nowMs else autoCfg.lastAmbientCalibrationEpochMs
+            lastBarkFloorDbfs = rec.observedBarkFloorDbfs ?: autoCfg.lastBarkFloorDbfs,
+            lastCalibratedBarkThresholdDbfs = rec.triggerPlan.barkThresholdDbfs,
+            lastHfFloorDbfs = rec.observedHfFloorDbfs ?: autoCfg.lastHfFloorDbfs,
+            lastCalibratedUsMinPeakDbfs = rec.triggerPlan.ultrasonicMinPeakDbfs,
+            lastCalibratedUsMinSnrDb = rec.triggerPlan.ultrasonicMinSnrDb,
+            antiSpamPeakLiftDb = rec.appliedPeakAntiSpamLiftDb,
+            antiSpamBarkLiftDb = rec.appliedBarkAntiSpamLiftDb,
+            lastAmbientCalibrationEpochMs = if (rec.observedAmbientDbfs != null || rec.observedHfFloorDbfs != null) nowMs else autoCfg.lastAmbientCalibrationEpochMs
         )
         profileStore.saveAutoConfig(updatedAuto)
         profileStore.saveActiveProfileId(rec.calibratedProfile.id)

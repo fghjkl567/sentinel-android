@@ -353,7 +353,10 @@ data class SpectrumHistoryEntry(
     val peakFreqHz: Double? = null,
     val ultrasonicDetected: Boolean = false,
     val background: Boolean = false,
-    val maskingActive: Boolean = false
+    val maskingActive: Boolean = false,
+    val hfFloorDbfs: Double? = null,
+    val hfSpreadDb: Double? = null,
+    val barkBandDbfs: Double? = null
 ) {
     fun formatFrequency(isRussian: Boolean): String {
         val hz = peakFreqHz ?: return if (isRussian) "—" else "—"
@@ -417,7 +420,10 @@ class SpectrumHistoryTracker(
         background: Boolean,
         uiIntervalMs: Long = 3_000L,
         journalIntervalMs: Long = 15_000L,
-        maskingActive: Boolean = false
+        maskingActive: Boolean = false,
+        hfFloorDbfs: Double? = null,
+        hfSpreadDb: Double? = null,
+        barkBandDbfs: Double? = null
     ): ObservationResult {
         val maskingTransition = maskingActive != lastMaskingActive
         val significantJump = !lastJournalDbfs.isNaN() && kotlin.math.abs(dbfs - lastJournalDbfs) >= 12.0
@@ -446,7 +452,10 @@ class SpectrumHistoryTracker(
             peakFreqHz = peakFreqHz,
             ultrasonicDetected = ultrasonicDetected,
             background = background,
-            maskingActive = maskingActive
+            maskingActive = maskingActive,
+            hfFloorDbfs = hfFloorDbfs,
+            hfSpreadDb = hfSpreadDb,
+            barkBandDbfs = barkBandDbfs
         )
         var addedUi: SpectrumHistoryEntry? = null
         if (shouldRecordUi) {

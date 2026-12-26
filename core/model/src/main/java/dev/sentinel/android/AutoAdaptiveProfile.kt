@@ -232,6 +232,7 @@ data class AutoProfileConfig(
     val barkPolicy: AutoBarkPolicy = AutoBarkPolicy.OUTDOOR_ONLY,
     val preserveManualReactionTuning: Boolean = false,
     val adaptUltrasonicQualification: Boolean = true,
+    val autoAntiSpamLiftEnabled: Boolean = true,
     val adaptCellularAndTravelRules: Boolean = true,
     val keepDiscreetUntouched: Boolean = true,
     val respectNightQuietHours: Boolean = true,
@@ -245,6 +246,13 @@ data class AutoProfileConfig(
     val lastDetectedProfileId: String? = null,
     val lastAmbientDbfs: Double? = null,
     val lastCalibratedThresholdDbfs: Double? = null,
+    val lastBarkFloorDbfs: Double? = null,
+    val lastCalibratedBarkThresholdDbfs: Double? = null,
+    val lastHfFloorDbfs: Double? = null,
+    val lastCalibratedUsMinPeakDbfs: Double? = null,
+    val lastCalibratedUsMinSnrDb: Double? = null,
+    val antiSpamPeakLiftDb: Double = 0.0,
+    val antiSpamBarkLiftDb: Double = 0.0,
     val lastAmbientCalibrationEpochMs: Long = 0L
 ) {
     val safeCooldownMinutes: Int get() = switchCooldownMinutes.coerceIn(MIN_COOLDOWN_MINUTES, MAX_COOLDOWN_MINUTES)
@@ -320,6 +328,16 @@ data class EnvironmentContextSnapshot(
     val connectedWifiHash: String? = null,
     val onCellularData: Boolean = false,
     val ambientDbfs: Double? = null,
+    /** 40th percentile ambient level strictly in the 300..2500 Hz bark band. */
+    val barkBandFloorDbfs: Double? = null,
+    /** 40th percentile ambient noise floor strictly in the 17.5..21.5 kHz ultrasonic band. */
+    val hfFloorDbfs: Double? = null,
+    /** Interquartile spread (p75 - p25) in dB of the 17.5..21.5 kHz HF band. */
+    val hfSpreadDb: Double? = null,
+    /** Current anti-spam adaptive lift for broadband peak trigger (0..8 dB). */
+    val peakAntiSpamLiftDb: Double = 0.0,
+    /** Current anti-spam adaptive lift for dog-bark trigger (0..8 dB). */
+    val barkAntiSpamLiftDb: Double = 0.0,
     /** Cell tower handovers within the recent sliding window (e.g. last 15 min). */
     val recentCellChanges: Int = 0,
     val hourOfDay24: Int = 12,
@@ -466,6 +484,10 @@ data class AutoProfileRecommendation(
     val calibratedProfile: AppEnvironmentProfile,
     val calibratedThresholdDbfs: Double,
     val observedAmbientDbfs: Double?,
+    val observedBarkFloorDbfs: Double? = null,
+    val observedHfFloorDbfs: Double? = null,
+    val appliedPeakAntiSpamLiftDb: Double = 0.0,
+    val appliedBarkAntiSpamLiftDb: Double = 0.0,
     val triggerPlan: AutoTriggerPlan,
     val matchedTrustedWifiZone: TrustedWifiZone? = null,
     val reasonRu: String,
@@ -483,11 +505,20 @@ object AutoAdaptiveProfileEngine {
     ): AutoProfileRecommendation {
         val isNight = config.isWithinNightHours(context.hourOfDay24)
         val ambient = context.ambientDbfs?.takeIf { it.isFinite() && it in -100.0..0.0 }
+        val barkFloor = context.barkBandFloorDbfs?.takeIf { it.isFinite() && it in -120.0..0.0 }
+        val hfFloor = context.hfFloorDbfs?.takeIf { it.isFinite() && it in -120.0..0.0 }
+        val hfSpread = context.hfSpreadDb?.takeIf { it.isFinite() && it >= 0.0 }
         val connectedOpenWifi = context.onWifi && context.openOrUnsecuredWifi
         val matchedZone = if (context.onWifi && !connectedOpenWifi) {
             config.matchTrustedWifiZone(context.connectedWifiHash)
         } else null
         val highThreat = context.liveUltrasonicDetected || context.cellAnomalyActive || connectedOpenWifi
+        val effectivePeakLift = if (config.autoAntiSpamLiftEnabled && !highThreat) {
+            context.peakAntiSpamLiftDb.coerceIn(0.0, TriggerAntiSpamTracker.MAX_LIFT_DB)
+        } else 0.0
+        val effectiveBarkLift = if (config.autoAntiSpamLiftEnabled && !highThreat) {
+            context.barkAntiSpamLiftDb.coerceIn(0.0, TriggerAntiSpamTracker.MAX_LIFT_DB)
+        } else 0.0
 
         val chosen = when {
             // Connected to open/unsecured Wi-Fi, frequent recent cell handovers, or active cellular anomaly -> Travel / high vigilance
@@ -520,9 +551,9 @@ object AutoAdaptiveProfileEngine {
         }
 
         val calibratedThreshold = if (config.autoCalibrateNoiseThreshold && ambient != null) {
-            (ambient + noiseMarginDb).coerceIn(-45.0, -12.0).roundToInt().toDouble()
+            (ambient + noiseMarginDb + effectivePeakLift).coerceIn(-45.0, -10.0).roundToInt().toDouble()
         } else {
-            chosen.peakTriggerThresholdDbfs
+            (chosen.peakTriggerThresholdDbfs + effectivePeakLift).coerceIn(-45.0, -10.0)
         }
 
         val strictBlacklist = config.defenseLevel == AutoTriggerDefenseLevel.MAX_SHIELD ||
@@ -538,6 +569,10 @@ object AutoAdaptiveProfileEngine {
             context = context,
             config = config,
             ambient = ambient,
+            barkFloor = barkFloor,
+            hfFloor = hfFloor,
+            hfSpread = hfSpread,
+            effectiveBarkLift = effectiveBarkLift,
             calibratedThreshold = calibratedThreshold,
             highThreat = highThreat
         )
@@ -592,8 +627,17 @@ object AutoAdaptiveProfileEngine {
             reasonsEn += "frequent 15m cell handovers (${context.recentCellChanges})"
         }
         if (ambient != null) {
-            reasonsRu += "фон ${ambient.roundToInt()} dBFS → порог ${calibratedThreshold.roundToInt()} dBFS"
-            reasonsEn += "floor ${ambient.roundToInt()} dBFS → threshold ${calibratedThreshold.roundToInt()} dBFS"
+            reasonsRu += "фон ${ambient.roundToInt()} dBFS → пик ${calibratedThreshold.roundToInt()} dBFS"
+            reasonsEn += "floor ${ambient.roundToInt()} dBFS → peak ${calibratedThreshold.roundToInt()} dBFS"
+        }
+        if (hfFloor != null) {
+            reasonsRu += "ВЧ-пол ${hfFloor.roundToInt()} → УЗ ${triggerPlan.ultrasonicMinPeakDbfs.roundToInt()} dBFS / SNR ${triggerPlan.ultrasonicMinSnrDb.roundToInt()} дБ"
+            reasonsEn += "HF floor ${hfFloor.roundToInt()} → US ${triggerPlan.ultrasonicMinPeakDbfs.roundToInt()} dBFS / SNR ${triggerPlan.ultrasonicMinSnrDb.roundToInt()} dB"
+        }
+        if (effectivePeakLift > 0.0 || effectiveBarkLift > 0.0) {
+            val liftMax = maxOf(effectivePeakLift, effectiveBarkLift).roundToInt()
+            reasonsRu += "анти-спам +${liftMax} дБ"
+            reasonsEn += "anti-spam +${liftMax} dB"
         }
         if (isNight) {
             reasonsRu += "ночное время (${formatHour(config.safeNightStartHour)}–${formatHour(config.safeNightEndHour)})"
@@ -605,12 +649,18 @@ object AutoAdaptiveProfileEngine {
         }
 
         val paused = config.isPaused(nowEpochMs)
-        val ambientDriftExceeded = config.autoCalibrateNoiseThreshold &&
-            ambient != null &&
-            config.lastAmbientDbfs != null &&
-            kotlin.math.abs(ambient - config.lastAmbientDbfs) >= AutoProfileConfig.AMBIENT_DRIFT_RECALIBRATE_DB
+        val ambientDriftExceeded = config.autoCalibrateNoiseThreshold && (
+            (ambient != null && config.lastAmbientDbfs != null &&
+                kotlin.math.abs(ambient - config.lastAmbientDbfs) >= AutoProfileConfig.AMBIENT_DRIFT_RECALIBRATE_DB) ||
+                (hfFloor != null && config.lastHfFloorDbfs != null &&
+                    kotlin.math.abs(hfFloor - config.lastHfFloorDbfs) >= AutoProfileConfig.AMBIENT_DRIFT_RECALIBRATE_DB) ||
+                (barkFloor != null && config.lastBarkFloorDbfs != null &&
+                    kotlin.math.abs(barkFloor - config.lastBarkFloorDbfs) >= AutoProfileConfig.AMBIENT_DRIFT_RECALIBRATE_DB) ||
+                kotlin.math.abs(effectivePeakLift - config.antiSpamPeakLiftDb) >= 1.5 ||
+                kotlin.math.abs(effectiveBarkLift - config.antiSpamBarkLiftDb) >= 1.5
+            )
         val periodicAmbientDue = config.autoCalibrateNoiseThreshold &&
-            ambient != null &&
+            (ambient != null || hfFloor != null || barkFloor != null) &&
             nowEpochMs > 0L &&
             config.safeAmbientRecalibrateIntervalMs > 0L &&
             config.lastAmbientCalibrationEpochMs > 0L &&
@@ -630,6 +680,10 @@ object AutoAdaptiveProfileEngine {
             calibratedProfile = effectiveProfile,
             calibratedThresholdDbfs = calibratedThreshold,
             observedAmbientDbfs = ambient,
+            observedBarkFloorDbfs = barkFloor,
+            observedHfFloorDbfs = hfFloor,
+            appliedPeakAntiSpamLiftDb = effectivePeakLift,
+            appliedBarkAntiSpamLiftDb = effectiveBarkLift,
             triggerPlan = triggerPlan,
             matchedTrustedWifiZone = matchedZone,
             reasonRu = "${chosen.nameRu}: ${reasonsRu.joinToString(" · ")}",
@@ -644,6 +698,10 @@ object AutoAdaptiveProfileEngine {
         context: EnvironmentContextSnapshot,
         config: AutoProfileConfig,
         ambient: Double?,
+        barkFloor: Double?,
+        hfFloor: Double?,
+        hfSpread: Double?,
+        effectiveBarkLift: Double,
         calibratedThreshold: Double,
         highThreat: Boolean
     ): AutoTriggerPlan {
@@ -685,22 +743,32 @@ object AutoAdaptiveProfileEngine {
             }
         }
 
-        // Ultrasonic qualification parameters tuned to environment + defense level
+        // Ultrasonic qualification parameters tuned directly from real HF band (17.5..21.5 kHz) when sampled
         val noisyEnvironment = isOutdoor || isTravel || (ambient != null && ambient > -36.0)
         val usFrames = when {
             level == AutoTriggerDefenseLevel.MAX_SHIELD && !noisyEnvironment -> 2
             noisyEnvironment && level != AutoTriggerDefenseLevel.MAX_SHIELD -> 4
             else -> 3
         }
-        val usMinSnr = when {
-            level == AutoTriggerDefenseLevel.MAX_SHIELD -> 12.0
-            noisyEnvironment -> 16.0
-            else -> 14.0
-        }
-        val usMinPeak = when {
-            level == AutoTriggerDefenseLevel.MAX_SHIELD -> -82.0
-            noisyEnvironment -> -70.0
-            else -> -76.0
+        val (usMinPeak, usMinSnr) = if (config.autoCalibrateNoiseThreshold && hfFloor != null) {
+            TriggerBandCalibrationSession.computeUltrasonicThresholds(
+                hfFloorDbfs = hfFloor,
+                hfSpreadDb = hfSpread,
+                defenseLevel = level,
+                noisyEnvironment = noisyEnvironment
+            )
+        } else {
+            val fallbackSnr = when {
+                level == AutoTriggerDefenseLevel.MAX_SHIELD -> 12.0
+                noisyEnvironment -> 16.0
+                else -> 14.0
+            }
+            val fallbackPeak = when {
+                level == AutoTriggerDefenseLevel.MAX_SHIELD -> -82.0
+                noisyEnvironment -> -70.0
+                else -> -76.0
+            }
+            fallbackPeak to fallbackSnr
         }
         val recommendedMicSource = when (level) {
             AutoTriggerDefenseLevel.MAX_SHIELD -> AudioCaptureSourcePreference.MIC_BOOSTED
@@ -718,16 +786,22 @@ object AutoAdaptiveProfileEngine {
         val peakDurationSec = if (peakAction == SurveillanceReactionAction.NOTIFY_ONLY) 20 else 30
         val peakVolume = if (isStealth) 35 else 60
 
-        // 3. Dog-bark / impulsive burst trigger (respects user's AutoBarkPolicy)
+        // 3. Dog-bark / impulsive burst trigger (calibrated strictly from 300..2500 Hz bark band when sampled)
         val barkEnabled = when (config.barkPolicy) {
             AutoBarkPolicy.ALWAYS_ON -> true
             AutoBarkPolicy.ALWAYS_OFF -> false
             AutoBarkPolicy.OUTDOOR_ONLY -> isOutdoor || (isTravel && !context.onWifi)
         }
-        val barkThreshold = if (ambient != null) {
-            (ambient + 14.0).coerceIn(-32.0, -10.0).roundToInt().toDouble()
+        val barkRefFloor = barkFloor ?: ambient
+        val barkMargin = when (level) {
+            AutoTriggerDefenseLevel.MAX_SHIELD -> 12.0
+            AutoTriggerDefenseLevel.BALANCED_MASKING -> 14.0
+            AutoTriggerDefenseLevel.SILENT_NOTIFY -> 16.0
+        }
+        val barkThreshold = if (config.autoCalibrateNoiseThreshold && barkRefFloor != null) {
+            (barkRefFloor + barkMargin + effectiveBarkLift).coerceIn(-32.0, -8.0).roundToInt().toDouble()
         } else {
-            -16.0
+            (-16.0 + effectiveBarkLift).coerceIn(-32.0, -8.0)
         }
         val barkMinBursts = if (level == AutoTriggerDefenseLevel.MAX_SHIELD) 2 else 3
         val barkCooldown = if (level == AutoTriggerDefenseLevel.MAX_SHIELD) 8 else 12

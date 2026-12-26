@@ -69,6 +69,7 @@ internal class AppProfileStore(context: Context) {
         ),
         preserveManualReactionTuning = prefs.getBoolean(KEY_AUTO_PRESERVE_MANUAL, false),
         adaptUltrasonicQualification = prefs.getBoolean(KEY_AUTO_ADAPT_US_QUAL, true),
+        autoAntiSpamLiftEnabled = prefs.getBoolean(KEY_AUTO_ANTI_SPAM, true),
         adaptCellularAndTravelRules = prefs.getBoolean(KEY_AUTO_ADAPT_CELL, true),
         keepDiscreetUntouched = prefs.getBoolean(KEY_AUTO_KEEP_DISCREET, true),
         respectNightQuietHours = prefs.getBoolean(KEY_AUTO_NIGHT, true),
@@ -89,6 +90,23 @@ internal class AppProfileStore(context: Context) {
         lastCalibratedThresholdDbfs = if (prefs.contains(KEY_AUTO_LAST_THRESHOLD)) {
             prefs.getFloat(KEY_AUTO_LAST_THRESHOLD, -25f).toDouble()
         } else null,
+        lastBarkFloorDbfs = if (prefs.contains(KEY_AUTO_LAST_BARK_FLOOR)) {
+            prefs.getFloat(KEY_AUTO_LAST_BARK_FLOOR, -48f).toDouble()
+        } else null,
+        lastCalibratedBarkThresholdDbfs = if (prefs.contains(KEY_AUTO_LAST_BARK_THR)) {
+            prefs.getFloat(KEY_AUTO_LAST_BARK_THR, -16f).toDouble()
+        } else null,
+        lastHfFloorDbfs = if (prefs.contains(KEY_AUTO_LAST_HF_FLOOR)) {
+            prefs.getFloat(KEY_AUTO_LAST_HF_FLOOR, -88f).toDouble()
+        } else null,
+        lastCalibratedUsMinPeakDbfs = if (prefs.contains(KEY_AUTO_LAST_US_PEAK)) {
+            prefs.getFloat(KEY_AUTO_LAST_US_PEAK, -76f).toDouble()
+        } else null,
+        lastCalibratedUsMinSnrDb = if (prefs.contains(KEY_AUTO_LAST_US_SNR)) {
+            prefs.getFloat(KEY_AUTO_LAST_US_SNR, 14f).toDouble()
+        } else null,
+        antiSpamPeakLiftDb = prefs.getFloat(KEY_AUTO_ANTI_SPAM_PEAK_LIFT, 0f).toDouble(),
+        antiSpamBarkLiftDb = prefs.getFloat(KEY_AUTO_ANTI_SPAM_BARK_LIFT, 0f).toDouble(),
         lastAmbientCalibrationEpochMs = prefs.getLong(KEY_AUTO_LAST_AMBIENT_TS, 0L)
     )
 
@@ -104,6 +122,7 @@ internal class AppProfileStore(context: Context) {
             .putString(KEY_AUTO_BARK_POLICY, config.barkPolicy.name)
             .putBoolean(KEY_AUTO_PRESERVE_MANUAL, config.preserveManualReactionTuning)
             .putBoolean(KEY_AUTO_ADAPT_US_QUAL, config.adaptUltrasonicQualification)
+            .putBoolean(KEY_AUTO_ANTI_SPAM, config.autoAntiSpamLiftEnabled)
             .putBoolean(KEY_AUTO_ADAPT_CELL, config.adaptCellularAndTravelRules)
             .putBoolean(KEY_AUTO_KEEP_DISCREET, config.keepDiscreetUntouched)
             .putBoolean(KEY_AUTO_NIGHT, config.respectNightQuietHours)
@@ -123,6 +142,23 @@ internal class AppProfileStore(context: Context) {
                 val threshold = config.lastCalibratedThresholdDbfs
                 if (threshold != null) putFloat(KEY_AUTO_LAST_THRESHOLD, threshold.toFloat())
                 else remove(KEY_AUTO_LAST_THRESHOLD)
+                val barkFloor = config.lastBarkFloorDbfs
+                if (barkFloor != null) putFloat(KEY_AUTO_LAST_BARK_FLOOR, barkFloor.toFloat())
+                else remove(KEY_AUTO_LAST_BARK_FLOOR)
+                val barkThr = config.lastCalibratedBarkThresholdDbfs
+                if (barkThr != null) putFloat(KEY_AUTO_LAST_BARK_THR, barkThr.toFloat())
+                else remove(KEY_AUTO_LAST_BARK_THR)
+                val hfFloor = config.lastHfFloorDbfs
+                if (hfFloor != null) putFloat(KEY_AUTO_LAST_HF_FLOOR, hfFloor.toFloat())
+                else remove(KEY_AUTO_LAST_HF_FLOOR)
+                val usPeak = config.lastCalibratedUsMinPeakDbfs
+                if (usPeak != null) putFloat(KEY_AUTO_LAST_US_PEAK, usPeak.toFloat())
+                else remove(KEY_AUTO_LAST_US_PEAK)
+                val usSnr = config.lastCalibratedUsMinSnrDb
+                if (usSnr != null) putFloat(KEY_AUTO_LAST_US_SNR, usSnr.toFloat())
+                else remove(KEY_AUTO_LAST_US_SNR)
+                putFloat(KEY_AUTO_ANTI_SPAM_PEAK_LIFT, config.antiSpamPeakLiftDb.toFloat())
+                putFloat(KEY_AUTO_ANTI_SPAM_BARK_LIFT, config.antiSpamBarkLiftDb.toFloat())
             }
             .apply()
     }
@@ -176,6 +212,7 @@ internal class AppProfileStore(context: Context) {
             .remove(KEY_AUTO_BARK_POLICY)
             .remove(KEY_AUTO_PRESERVE_MANUAL)
             .remove(KEY_AUTO_ADAPT_US_QUAL)
+            .remove(KEY_AUTO_ANTI_SPAM)
             .remove(KEY_AUTO_ADAPT_CELL)
             .remove(KEY_AUTO_KEEP_DISCREET)
             .remove(KEY_AUTO_NIGHT)
@@ -189,6 +226,13 @@ internal class AppProfileStore(context: Context) {
             .remove(KEY_AUTO_LAST_ID)
             .remove(KEY_AUTO_LAST_AMBIENT)
             .remove(KEY_AUTO_LAST_THRESHOLD)
+            .remove(KEY_AUTO_LAST_BARK_FLOOR)
+            .remove(KEY_AUTO_LAST_BARK_THR)
+            .remove(KEY_AUTO_LAST_HF_FLOOR)
+            .remove(KEY_AUTO_LAST_US_PEAK)
+            .remove(KEY_AUTO_LAST_US_SNR)
+            .remove(KEY_AUTO_ANTI_SPAM_PEAK_LIFT)
+            .remove(KEY_AUTO_ANTI_SPAM_BARK_LIFT)
             .remove(KEY_AUTO_LAST_AMBIENT_TS)
             .apply()
     }
@@ -212,6 +256,7 @@ internal class AppProfileStore(context: Context) {
         private const val KEY_AUTO_BARK_POLICY = "auto_profile_bark_policy"
         private const val KEY_AUTO_PRESERVE_MANUAL = "auto_profile_preserve_manual"
         private const val KEY_AUTO_ADAPT_US_QUAL = "auto_profile_adapt_us_qual"
+        private const val KEY_AUTO_ANTI_SPAM = "auto_profile_anti_spam_lift"
         private const val KEY_AUTO_ADAPT_CELL = "auto_profile_adapt_cell"
         private const val KEY_AUTO_KEEP_DISCREET = "auto_profile_keep_discreet"
         private const val KEY_AUTO_NIGHT = "auto_profile_night"
@@ -225,6 +270,13 @@ internal class AppProfileStore(context: Context) {
         private const val KEY_AUTO_LAST_ID = "auto_profile_last_id"
         private const val KEY_AUTO_LAST_AMBIENT = "auto_profile_last_ambient_dbfs"
         private const val KEY_AUTO_LAST_THRESHOLD = "auto_profile_last_threshold_dbfs"
+        private const val KEY_AUTO_LAST_BARK_FLOOR = "auto_profile_last_bark_floor_dbfs"
+        private const val KEY_AUTO_LAST_BARK_THR = "auto_profile_last_bark_thr_dbfs"
+        private const val KEY_AUTO_LAST_HF_FLOOR = "auto_profile_last_hf_floor_dbfs"
+        private const val KEY_AUTO_LAST_US_PEAK = "auto_profile_last_us_peak_dbfs"
+        private const val KEY_AUTO_LAST_US_SNR = "auto_profile_last_us_snr_db"
+        private const val KEY_AUTO_ANTI_SPAM_PEAK_LIFT = "auto_profile_anti_spam_peak_lift"
+        private const val KEY_AUTO_ANTI_SPAM_BARK_LIFT = "auto_profile_anti_spam_bark_lift"
         private const val KEY_AUTO_LAST_AMBIENT_TS = "auto_profile_last_ambient_ts"
         private const val MAX_CUSTOM_PROFILES = 16
     }

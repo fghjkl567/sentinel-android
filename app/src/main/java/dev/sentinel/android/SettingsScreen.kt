@@ -1723,9 +1723,13 @@ internal fun AppProfilesCard(
     autoProfileConfig: AutoProfileConfig = AutoProfileConfig.Defaults,
     statusMessage: String? = null,
     selfTestReport: TriggerSelfTestReport? = null,
+    roomCalibSecondsLeft: Int = 0,
+    roomCalibResult: TriggerBandCalibrationResult? = null,
     onApplyProfile: (AppEnvironmentProfile) -> Unit,
     onUpdateAutoProfileConfig: (AutoProfileConfig) -> Unit = {},
     onCalibrateAutoProfileNow: () -> Unit = {},
+    onStart10sTriggerCalibration: () -> Unit = {},
+    onIgnoreDetectedRoomHums: (List<Double>) -> Unit = {},
     onPauseAutoProfile1h: () -> Unit = {},
     onResumeAutoProfile: () -> Unit = {},
     onMarkCurrentWifiZone: (TrustedWifiZone) -> Unit = {},
@@ -1863,6 +1867,21 @@ internal fun AppProfilesCard(
                                     val thrLabel = autoProfileConfig.lastCalibratedThresholdDbfs?.let {
                                         "${it.roundToInt()} dBFS"
                                     } ?: "—"
+                                    val barkFloorLabel = autoProfileConfig.lastBarkFloorDbfs?.let {
+                                        "${it.roundToInt()} dBFS"
+                                    } ?: "—"
+                                    val barkThrLabel = autoProfileConfig.lastCalibratedBarkThresholdDbfs?.let {
+                                        "${it.roundToInt()} dBFS"
+                                    } ?: "—"
+                                    val hfFloorLabel = autoProfileConfig.lastHfFloorDbfs?.let {
+                                        "${it.roundToInt()} dBFS"
+                                    } ?: "—"
+                                    val usPeakLabel = autoProfileConfig.lastCalibratedUsMinPeakDbfs?.let {
+                                        "${it.roundToInt()} dBFS"
+                                    } ?: "—"
+                                    val usSnrLabel = autoProfileConfig.lastCalibratedUsMinSnrDb?.let {
+                                        "${it.roundToInt()} ${if (isRussian) "дБ" else "dB"}"
+                                    } ?: "—"
                                     val tsLabel = if (autoProfileConfig.lastAmbientCalibrationEpochMs > 0L) {
                                         java.text.SimpleDateFormat("HH:mm:ss", Locale.US)
                                             .format(java.util.Date(autoProfileConfig.lastAmbientCalibrationEpochMs))
@@ -1872,8 +1891,8 @@ internal fun AppProfilesCard(
                                     Text(
                                         UiText.get(
                                             context,
-                                            "Фон среды: $floorLabel → порог: $thrLabel",
-                                            "Ambient floor: $floorLabel → threshold: $thrLabel"
+                                            "Общий фон: $floorLabel → Пик: $thrLabel",
+                                            "Broadband: $floorLabel → Peak: $thrLabel"
                                         ),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary
@@ -1881,14 +1900,55 @@ internal fun AppProfilesCard(
                                     Text(
                                         UiText.get(
                                             context,
-                                            "Последняя калибровка: $tsLabel · метод: 40-й перцентиль (без пиков/маскировки)",
-                                            "Last calibration: $tsLabel · robust 40th percentile (ignores spikes/masking)"
+                                            "Полоса лая (300–2500 Гц): $barkFloorLabel → Лай: $barkThrLabel",
+                                            "Bark band (300–2500 Hz): $barkFloorLabel → Bark: $barkThrLabel"
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "ВЧ-пол (17,5–21,5 кГц): $hfFloorLabel → УЗ: $usPeakLabel / SNR $usSnrLabel",
+                                            "HF floor (17.5–21.5 kHz): $hfFloorLabel → US: $usPeakLabel / SNR $usSnrLabel"
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    val maxLift = maxOf(autoProfileConfig.antiSpamPeakLiftDb, autoProfileConfig.antiSpamBarkLiftDb)
+                                    if (maxLift >= 1.0) {
+                                        Text(
+                                            UiText.get(
+                                                context,
+                                                "Анти-спам сдвиг активен: Пик +${autoProfileConfig.antiSpamPeakLiftDb.roundToInt()} дБ · Лай +${autoProfileConfig.antiSpamBarkLiftDb.roundToInt()} дБ",
+                                                "Anti-spam lift active: Peak +${autoProfileConfig.antiSpamPeakLiftDb.roundToInt()} dB · Bark +${autoProfileConfig.antiSpamBarkLiftDb.roundToInt()} dB"
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.tertiary
+                                        )
+                                    }
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "Последняя калибровка: $tsLabel · 40-й перцентиль по 3 полосам",
+                                            "Last calibration: $tsLabel · robust 40th percentile across 3 bands"
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
+                            RowSwitch(
+                                label = UiText.get(
+                                    context,
+                                    "Анти-спам автоподстройка при серии ложняков (+2..+8 дБ)",
+                                    "Anti-spam auto-lift on repeated false triggers (+2..+8 dB)"
+                                ),
+                                checked = autoProfileConfig.autoAntiSpamLiftEnabled,
+                                onCheckedChange = {
+                                    onUpdateAutoProfileConfig(autoProfileConfig.copy(autoAntiSpamLiftEnabled = it))
+                                }
+                            )
                         }
                         RowSwitch(
                             label = UiText.get(context, "Автоподстройка всех триггеров (УЗ, пик, лай, USB/БС)", "Auto-adapt all triggers (US, peak, bark, USB/BS)"),
@@ -2002,6 +2062,92 @@ internal fun AppProfilesCard(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
                     ) {
                         Text(UiText.get(context, "Откалибровать и подобрать сейчас", "Calibrate & adapt now"))
+                    }
+                    OutlinedButton(
+                        onClick = onStart10sTriggerCalibration,
+                        enabled = roomCalibSecondsLeft <= 0,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                    ) {
+                        Text(
+                            if (roomCalibSecondsLeft > 0) {
+                                UiText.get(
+                                    context,
+                                    "Калибровка всех 3 триггеров (тишина): $roomCalibSecondsLeft с…",
+                                    "Calibrating all 3 triggers (stay quiet): ${roomCalibSecondsLeft}s…"
+                                )
+                            } else {
+                                UiText.get(
+                                    context,
+                                    "Мастер калибровки всех 3 триггеров (10 с)",
+                                    "10s room calibration for all 3 triggers"
+                                )
+                            }
+                        )
+                    }
+                    roomCalibResult?.let { res ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Итог 10-сек калибровки (${res.sampleCount} кадров):",
+                                        "10s room calibration (${res.sampleCount} frames):"
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Пик: ${res.recommendedPeakThresholdDbfs.roundToInt()} dBFS · Лай: ${res.recommendedBarkThresholdDbfs.roundToInt()} dBFS · УЗ: ${res.recommendedUsMinPeakDbfs.roundToInt()} dBFS / SNR ${res.recommendedUsMinSnrDb.roundToInt()} дБ",
+                                        "Peak: ${res.recommendedPeakThresholdDbfs.roundToInt()} dBFS · Bark: ${res.recommendedBarkThresholdDbfs.roundToInt()} dBFS · US: ${res.recommendedUsMinPeakDbfs.roundToInt()} dBFS / SNR ${res.recommendedUsMinSnrDb.roundToInt()} dB"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                if (res.detectedSteadyHumFrequenciesHz.isNotEmpty()) {
+                                    val locale = if (isRussian) Locale("ru", "RU") else Locale.US
+                                    val freqLabels = res.detectedSteadyHumFrequenciesHz.joinToString(", ") { hz ->
+                                        "%.2f ${if (isRussian) "кГц" else "kHz"}".format(locale, hz / 1000.0)
+                                    }
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "Обнаружены постоянные ВЧ-помехи комнаты (БП/дисплей): $freqLabels",
+                                            "Steady room HF hum detected (PSU/display): $freqLabels"
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                    Button(
+                                        onClick = { onIgnoreDetectedRoomHums(res.detectedSteadyHumFrequenciesHz) },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+                                    ) {
+                                        Text(
+                                            UiText.get(
+                                                context,
+                                                "Добавить помехи комнаты в IGNORE (beacon_rules)",
+                                                "Add room hums to IGNORE (beacon_rules)"
+                                            )
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "Стационарных ВЧ-помех БП/дисплеев в комнате не обнаружено.",
+                                            "No steady PSU/display HF interference detected in the room."
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))

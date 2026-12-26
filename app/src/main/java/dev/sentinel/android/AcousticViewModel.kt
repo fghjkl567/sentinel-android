@@ -35,6 +35,8 @@ internal class AcousticViewModel(
     private val beaconDetector = UltrasonicBeaconDetector()
     private val peakHold = SpectrumPeakHold()
     private val historyTracker = SpectrumHistoryTracker(maxEntries = 32)
+    private val bandScratch = DoubleArray(BandNoiseExtractor.SCRATCH_CAPACITY)
+    private val bandMetrics = BandNoiseExtractor.ReusableBandMetrics()
     private var sessionToken = Any()
     private var mirrorActive = false
 
@@ -468,6 +470,11 @@ internal class AcousticViewModel(
                         val histObs = if (suppressedByDeviceAudio && !sentinelMaskingNow) {
                             null
                         } else {
+                            if (!skipAnalysis) {
+                                BandNoiseExtractor.extractInto(sample.normalized, bandScratch, bandMetrics)
+                            } else {
+                                bandMetrics.reset()
+                            }
                             historyTracker.observe(
                                 timestampMs = clockMs(),
                                 dbfs = sample.dbfs,
@@ -476,7 +483,10 @@ internal class AcousticViewModel(
                                 background = false,
                                 uiIntervalMs = 3_000L,
                                 journalIntervalMs = 15_000L,
-                                maskingActive = sentinelMaskingNow
+                                maskingActive = sentinelMaskingNow,
+                                hfFloorDbfs = bandMetrics.hfFloorDbfs.takeIf { it.isFinite() },
+                                hfSpreadDb = bandMetrics.hfSpreadDb.takeIf { it.isFinite() },
+                                barkBandDbfs = bandMetrics.barkBandDbfs.takeIf { it.isFinite() }
                             )
                         }
                         histObs?.journalEntryToLog?.let { entry ->
