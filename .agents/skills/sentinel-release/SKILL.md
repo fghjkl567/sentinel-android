@@ -61,26 +61,26 @@ mkdir -p /tmp/sentinel-release-stage
 
 # 1) Offline flavor (zero INTERNET permission)
 ./gradlew --offline -Psentinel.offline=true assembleRelease
-cp app/build/outputs/apk/release/app-release.apk /tmp/sentinel-release-stage/app-offline-release.apk
+cp app/build/outputs/apk/release/app-release.apk "/tmp/sentinel-release-stage/sentinel-${VERSION}-offline.apk"
 
-# 2) Full flavor (must remain named app-release.apk for docs/obtainium.json)
+# 2) Full flavor (must match ^sentinel-[0-9]+\.[0-9]+\.[0-9]+\.apk$ for docs/obtainium.json)
 ./gradlew --offline assembleRelease
-cp app/build/outputs/apk/release/app-release.apk /tmp/sentinel-release-stage/app-release.apk
+cp app/build/outputs/apk/release/app-release.apk "/tmp/sentinel-release-stage/sentinel-${VERSION}.apk"
 ```
 
 Verify both resulting artifacts:
 - `compileReleaseArtProfile` and `lintVitalRelease` succeeded (in `app/src/main/baseline-prof.txt`, class rules use `L...;` without `HSP` prefix; method rules use `HSPL...;->**(**)**`).
 - Offline APK has **zero** `INTERNET` permission:
   ```bash
-  "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump permissions /tmp/sentinel-release-stage/app-offline-release.apk | grep -i INTERNET
+  "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump permissions "/tmp/sentinel-release-stage/sentinel-${VERSION}-offline.apk" | grep -i INTERNET
   ```
   (Must return empty.)
 - Check APK sizes, signature integrity, and generate `SHA256SUMS.txt`:
   ```bash
-  ls -lh /tmp/sentinel-release-stage/app-release.apk /tmp/sentinel-release-stage/app-offline-release.apk
-  apksigner verify --print-certs /tmp/sentinel-release-stage/app-release.apk
-  apksigner verify --print-certs /tmp/sentinel-release-stage/app-offline-release.apk
-  (cd /tmp/sentinel-release-stage && sha256sum app-release.apk app-offline-release.apk > SHA256SUMS.txt)
+  ls -lh "/tmp/sentinel-release-stage/sentinel-${VERSION}.apk" "/tmp/sentinel-release-stage/sentinel-${VERSION}-offline.apk"
+  apksigner verify --print-certs "/tmp/sentinel-release-stage/sentinel-${VERSION}.apk"
+  apksigner verify --print-certs "/tmp/sentinel-release-stage/sentinel-${VERSION}-offline.apk"
+  (cd /tmp/sentinel-release-stage && sha256sum "sentinel-${VERSION}.apk" "sentinel-${VERSION}-offline.apk" > SHA256SUMS.txt)
   ```
 
 ## 3. Safe In-Place Deploy to User's Phone (Preserves Keys)
@@ -88,7 +88,7 @@ Verify both resulting artifacts:
 Always install in-place with `-r` (use `-s <phone-serial>` if an emulator is also running) so Keystore-encrypted API keys, profiles, and settings survive intact:
 
 ```bash
-adb install -r /tmp/sentinel-release-stage/app-release.apk
+adb install -r "/tmp/sentinel-release-stage/sentinel-${VERSION}.apk"
 ```
 
 - **Do NOT run `adb uninstall dev.sentinel.android`.**
@@ -103,10 +103,10 @@ Only when explicitly requested by the user:
 2. Release naming & formatting convention:
    - Git tag: `v<version>` (e.g., `v0.2.2`)
    - Release title: `Sentinel <version>` (clean branding — no `Android` and no `v` prefix in the title).
-   - Release body: proper Markdown (real newlines, never literal `\n`), zero PII, listing `app-release.apk`, `app-offline-release.apk`, and `SHA256SUMS.txt`.
+   - Release body: proper Markdown (real newlines, never literal `\n`), zero PII, listing `sentinel-<version>.apk`, `sentinel-<version>-offline.apk`, and `SHA256SUMS.txt`.
 3. Publish via GitHub REST API (when `gh` CLI is unavailable):
    - Obtain the GitHub token in-memory via `git credential fill` (host `github.com`, protocol `https`) — **never print or log the token**.
    - Check `GET /repos/<owner>/<repo>/releases/tags/v<version>` first for idempotency; create via `POST /repos/<owner>/<repo>/releases` only if absent.
-   - Upload `app-release.apk` (must keep this exact name for `docs/obtainium.json`), `app-offline-release.apk`, and `SHA256SUMS.txt` via `uploads.github.com`, with 3–4 retry attempts and backoff to handle transient `SSLEOFError` / network drops.
+   - Upload `sentinel-<version>.apk` (matches `docs/obtainium.json` regex `^sentinel-[0-9]+\.[0-9]+\.[0-9]+\.apk$`), `sentinel-<version>-offline.apk`, and `SHA256SUMS.txt` via `uploads.github.com`, with 3–4 retry attempts and backoff to handle transient `SSLEOFError` / network drops.
    - Read back the published release via `GET` to confirm all 3 assets and clean Markdown formatting.
 4. Delete `/tmp/sentinel-release-stage` and any temporary release-notes files after publishing.
