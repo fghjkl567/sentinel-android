@@ -69,3 +69,9 @@ Ldev/sentinel/android/ConnectedWifiInspector;
 HSPLdev/sentinel/android/ConnectedWifiInspector;->**(**)**
 Ldev/sentinel/android/TriggerSelfTestRunner;
 HSPLdev/sentinel/android/TriggerSelfTestRunner;->**(**)**
+Ldev/sentinel/android/BandNoiseExtractor;
+HSPLdev/sentinel/android/BandNoiseExtractor;->**(**)**
+Ldev/sentinel/android/TriggerBandCalibrationSession;
+HSPLdev/sentinel/android/TriggerBandCalibrationSession;->**(**)**
+Ldev/sentinel/android/TriggerAntiSpamTracker;
+HSPLdev/sentinel/android/TriggerAntiSpamTracker;->**(**)**

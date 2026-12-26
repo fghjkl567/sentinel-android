@@ -1,0 +1,5 @@
+• 3-band per-trigger auto-calibration in Auto-Profile (broadband -> Peak, 300–2500 Hz -> Bark, 17.5–21.5 kHz HF floor -> US peak/SNR) plus 10s room calibration wizard
+• Toggleable anti-spam threshold auto-lift (+2..+8 dB on false bursts with quiet decay and instant threat reset)
+• Zero-Trust Wi-Fi enabled by default: never trusts any Wi-Fi network and keeps strict BS blacklist (1 miss)
+• Upgraded PSU/display hum filter: modal carrier check, 1-frame glitch & fade-in immunity, and reliable slow-symbol FSK beacon detection
+• Performance & UX polish: 22x fewer idle Compose redraws, zero-allocation cached monitor config in the audio loop, and compact collapsible Profiles accordion
