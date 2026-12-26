@@ -1,40 +1,41 @@
 <p align="center"><img src="docs/assets/readme/sentinel-hero.svg" alt="Sentinel — смартфон, звуковые волны и символ приватности" width="100%"></p>
 
-<p align="center"><sub>Локальный щит приватности для Android · без root</sub></p>
+<p align="center"><sub>Открытый щит приватности для Android · 0.2.5</sub></p>
 
 <h1 align="center">Ваш разговор — ваше дело.</h1>
 
-<p align="center">Узнайте, что слышит микрофон, к какой вышке подключён телефон и какие разрешения работают в фоне.<br>Анализ звука, сотовой сети и приватности проходит прямо на устройстве.</p>
+<p align="center">Микрофон, сотовая вышка и фоновые права смартфона на одном экране.<br>Sentinel ловит ультразвуковые маяки, отслеживает сброс в 2G и предупреждает, если другое приложение перехватило микрофон.</p>
 
 <p align="center">
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/latest"><img src="https://img.shields.io/badge/Скачать_Sentinel_0.2.5-APK-006859?style=for-the-badge&logo=android&logoColor=white" alt="Скачать Sentinel 0.2.5 APK"></a>
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/latest"><img src="https://img.shields.io/badge/Offline_сборка-без_сети-1E3A5F?style=for-the-badge" alt="Скачать Offline APK"></a>
-  <a href="docs/obtainium.json"><img src="https://img.shields.io/badge/Obtainium-автообновление-4A5568?style=for-the-badge" alt="Obtainium"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.5/sentinel-0.2.5.apk"><img src="https://img.shields.io/badge/Sentinel_0.2.5-APK-006859?style=for-the-badge&logo=android&logoColor=white" alt="Скачать sentinel-0.2.5.apk"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.5/sentinel-offline-0.2.5.apk"><img src="https://img.shields.io/badge/Offline_0.2.5-Zero_Internet-1E3A5F?style=for-the-badge" alt="Скачать sentinel-offline-0.2.5.apk"></a>
+  <a href="docs/obtainium.json"><img src="https://img.shields.io/badge/Obtainium-Config-4A5568?style=for-the-badge" alt="Obtainium config"></a>
 </p>
+
+<p align="center"><sub>Android 6.0+ · Без root · 0 трекеров · Открытый код (<a href="LICENSE">The Unlicense</a>) · По умолчанию только тихие уведомления · <a href="https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.5">SHA256SUMS</a></sub></p>
 
 <p align="center">
   <a href="README.en.md">English</a> ·
   <a href="docs/USER_GUIDE.md">Руководство</a> ·
-  <a href="docs/CHANGELOG.md">Что нового в 0.2.5</a> ·
-  <a href="docs/README.md">Вся документация</a> ·
-  <a href="LICENSE">The Unlicense</a>
+  <a href="docs/CHANGELOG.md">История версий</a> ·
+  <a href="docs/README.md">Вся документация</a>
 </p>
 
 ---
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="250" alt="Главный экран Обзор в теме AMOLED Кобальт">
-  <img src="docs/screenshots/map.png" width="250" alt="Карта базовых станций и фильтры угроз">
+  <img src="docs/screenshots/triggers.png" width="250" alt="Фоновый триггер ультразвуковых маяков и гибкие паузы">
   <img src="docs/screenshots/hacker.png" width="250" alt="Тема Хакерская и живой статус защиты">
 </p>
 
 <details>
-<summary><strong>Ещё скриншоты: спектр звука, триггеры, сотовая сеть, журнал, модули и 8 тем</strong></summary>
+<summary><strong>Ещё 6 экранов: спектр звука, сотовая сеть, карта БС, журнал, модули и 8 тем</strong></summary>
 
 <p align="center">
   <img src="docs/screenshots/acoustic.png" width="240" alt="Спектр звука и RMS">
-  <img src="docs/screenshots/triggers.png" width="240" alt="Гибкие настройки триггеров">
   <img src="docs/screenshots/cellular.png" width="240" alt="Безопасность сотовой сети">
+  <img src="docs/screenshots/map.png" width="240" alt="Карта базовых станций">
 </p>
 <p align="center">
   <img src="docs/screenshots/journal.png" width="240" alt="Зашифрованный журнал событий">
@@ -43,65 +44,73 @@
 </p>
 </details>
 
-## Что Sentinel делает для вас
+## Когда Sentinel пригодится
+
+| Ситуация | Что происходит в приложении |
+|---|---|
+| **Переговорка, офис или отель** | За 10 секунд калибрует комнату, ищет ультразвуковые маяки (`17.5–21.5 кГц`), отсекает гул блоков питания и включает маскирующий шум в один тап |
+| **Дорога и чужой Wi-Fi** | Держит **Zero-Trust Wi-Fi** по умолчанию, следит за сбросом в 2G (включая Dual-SIM), показывает вышки на карте и ведёт строгий ЧС базовых станций |
+| **Подозрение на фоновую запись** | Предупреждает при перехвате микрофона другой программой (`Android 10+`), проверяет внешние аудиовходы и связки разрешений |
+| **Риск изъятия устройства** | Хранит журнал и ключи в `AES-256-GCM`, защищает вход PIN-кодом, даёт кнопку экстренной блокировки и код стирания (**Duress Mode**) |
+
+## Как это устроено
 
 <table>
-<tr><td width="40%"><img src="docs/assets/readme/audio.svg" alt="Акустическая защита и ультразвуковые маяки" width="100%"></td><td>
+<tr><td width="38%"><img src="docs/assets/readme/audio.svg" alt="Акустическая защита и ультразвуковые маяки" width="100%"></td><td>
 
-<sub>Акустика и УЗ-маяки</sub>
-### Слышьте то, что скрыто в фоне
+<sub>Акустика и триггеры</sub>
+### Слышит ультразвук и игнорирует бытовой шум
 
-Микрофон показывает живой спектр и ловит ультразвуковые маяки, отсекая ровный гул блоков питания и уведомления телефона.
+Обычные детекторы ложно срабатывают от зарядок, экранов и уведомлений телефона. Sentinel анализирует устойчивость несущей частоты, отсекает системные звуки Android и подстраивает пороги по трём полосам шума автоматически.
 
-**Мастер за 10 секунд** калибрует комнату по трём полосам, а при угрозе Sentinel предупредит в шторке или включит маскирующий шум. Сырой звук остаётся в памяти и никогда не пишется на диск.
+Сырой звук обрабатывается строго в оперативной памяти и никогда не сохраняется на диск.
 
 </td></tr>
 <tr><td>
 
-<sub>Сотовая сеть и Zero-Trust</sub>
-### Проверяйте вышки, а не верьте им на слово
+<sub>Сеть и Zero-Trust</sub>
+### Проверяет вышки локально или полностью офлайн
 
-По умолчанию включён **Zero-Trust Wi-Fi**: Sentinel не снижает защиту в незнакомых сетях и ведёт строгий Чёрный список базовых станций.
+По умолчанию Sentinel никому не доверяет: даже при подключении к Wi-Fi защита не ослабляется, а каждая базовая станция сверяется с локальной базой Room и зашифрованным Чёрным списком.
 
-На карте видны знакомые и подозрительные вышки, работает Dual-SIM, предупреждение о сбросе в 2G и пассивный аудит BLE/Wi-Fi. В сборке `sentinel-offline` разрешение `INTERNET` вырезано из манифеста целиком.
+Нужна абсолютная автономность? В сборке `sentinel-offline-0.2.5.apk` разрешение `android.permission.INTERNET` вырезано из манифеста на этапе сборки.
 
 </td><td><img src="docs/assets/readme/cellular.svg" alt="Карта базовых станций и сотовая диагностика" width="100%"></td></tr>
 <tr><td><img src="docs/assets/readme/privacy.svg" alt="PIN, Duress Mode и зашифрованный журнал" width="100%"></td><td>
 
-<sub>Приватность и контроль</sub>
-### Всё под вашим ключом
+<sub>Приватность и модули</sub>
+### Работает только то, что вы включили
 
-Журнал событий, ЧС вышек и API-ключи хранятся в `AES-256-GCM` через Android Keystore. Есть PIN-блокировка, код экстренного стирания (**Duress Mode**) и переносимые зашифрованные бэкапы (`.sprofile`, `.skeys`).
+Все **12 модулей** переключаются в один тап: отключённый модуль сразу освобождает память и останавливает фоновую работу.
 
-Любой из **12 модулей** отключается в один тап — выключенный модуль сразу освобождает память и не расходует батарею.
+Журнал, ключи и настройки защищены через Android Keystore, а перенести конфигурацию на другой телефон можно зашифрованным файлом (`.sprofile`, `.skeys`).
 
 </td></tr>
 </table>
 
-## Попробуйте за минуту
+## Проверьте работу за 60 секунд
 
-1. **Установите APK** со страницы [релизов](https://github.com/fghjkl567/sentinel-android/releases/latest): `sentinel-0.2.5.apk` (полная версия) или `sentinel-offline-0.2.5.apk` (полный офлайн).
-2. **Нажмите «Мастер 10 с»** в разделе *Настройки → Профили и автозащита* — Авто-профиль сам подстроит пороги всех триггеров под ваше помещение.
-3. **Запустите «Самотест»** прямо там же, чтобы за секунду убедиться, что детектор маяков, фильтр помех и уведомления готовы к работе.
+1. **Скачайте APK:** [sentinel-0.2.5.apk](https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.5/sentinel-0.2.5.apk) (полная) или [sentinel-offline-0.2.5.apk](https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.5/sentinel-offline-0.2.5.apk) (без доступа в сеть).
+2. **Нажмите «Мастер 10 с»** в *Настройки → Профили и автозащита* — пороги подстроятся под ваше помещение.
+3. **Запустите «Самотест»** в том же блоке — за секунду увидите, как срабатывает детектор FSK-маяка, отсеивается фон БП и проверяются права системы.
 
-> Обновляется поверх без потери PIN и ключей (SHA-256 сертификата подписи всех релизов: `f939981b73abab0e33b797c93358d5dbc5b160869c6d0b111f2459b142bccb90`).
+> Все официальные релизы подписаны одним ключом — обновления ставятся поверх без потери PIN и ключей (SHA-256 сертификата: `f939981b73abab0e33b797c93358d5dbc5b160869c6d0b111f2459b142bccb90`).
 
 ## Честные границы
 
-Sentinel работает в рамках прав обычного Android-приложения (`Android 6.0+`, API 23–35):
-- чувствительность к ультразвуку зависит от конкретного микрофона смартфона;
-- единичная сотовая аномалия — повод осмотреться, а не доказательство перехвата;
-- фоновые триггеры по умолчанию присылают только уведомление (`NOTIFY_ONLY`) и не перехватывают экран.
+- **Без магии:** чувствительность к ультразвуку зависит от микрофона конкретного смартфона.
+- **Сигнал к проверке:** единичная сотовая аномалия указывает, что стоит осмотреться, но сама по себе не доказывает перехват.
+- **Без сюрпризов:** фоновые триггеры по умолчанию присылают тихое уведомление (`NOTIFY_ONLY`) и не перехватывают экран.
 
-Подробный разбор угроз и ограничений: [Модель угроз](docs/THREAT_MODEL_AND_HARDENING.md) · [Приватность](docs/PRIVACY.md).
+Подробности: [Модель угроз](docs/THREAT_MODEL_AND_HARDENING.md) · [Приватность](docs/PRIVACY.md).
 
-## Разработчикам и подробности
+## Разработчикам
 
 <details>
-<summary><strong>Сборка из исходников, тесты (535/535) и карта документации</strong></summary>
+<summary><strong>Сборка из исходников, 535 тестов (JaCoCo 98%) и индекс документации</strong></summary>
 
-- **Стек:** Kotlin, Jetpack Compose, чистое ядро `:core:model`, JDK 17, Gradle Wrapper 8.9.
-- **Проверенный контур `0.2.5`:** `fastCheck` (`535` JVM-тестов, JaCoCo `98.0%` строк / `87.3%` ветвей на критичной криптографии, Android Lint `0` ошибок) + `AndroidKeyStoreIntegrationTest` на AOSP API 23 / 34 / 35.
+- **Стек:** Kotlin, Jetpack Compose, чистое ядро `:core:model`, `minSdk 23`, `targetSdk 35`, JDK 17, Gradle Wrapper 8.9.
+- **Контур качества `0.2.5`:** `fastCheck` (`535` JVM-тестов, JaCoCo `98.0%` строк / `87.3%` ветвей на критичной криптографии, `0` ошибок Android Lint) + `AndroidKeyStoreIntegrationTest` на AOSP API 23 / 34 / 35.
 
 ```bash
 ./gradlew fastCheck
@@ -111,9 +120,9 @@ Sentinel работает в рамках прав обычного Android-пр
 
 | Раздел | Документ |
 |---|---|
-| Пошаговое руководство | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) |
-| Полный список изменений | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
-| Индекс всей документации | [docs/README.md](docs/README.md) |
+| Руководство пользователя | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) |
+| Полная история версий | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
+| Каталог всей документации | [docs/README.md](docs/README.md) |
 | Архитектура и карта кода | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) |
 | Сборка и подписанный релиз | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [docs/RELEASING.ru.md](docs/RELEASING.ru.md) |
 
