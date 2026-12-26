@@ -75,3 +75,9 @@ Ldev/sentinel/android/TriggerBandCalibrationSession;
 HSPLdev/sentinel/android/TriggerBandCalibrationSession;->**(**)**
 Ldev/sentinel/android/TriggerAntiSpamTracker;
 HSPLdev/sentinel/android/TriggerAntiSpamTracker;->**(**)**
+Ldev/sentinel/android/UltrasonicBeaconIdentifier;
+HSPLdev/sentinel/android/UltrasonicBeaconIdentifier;->**(**)**
+Ldev/sentinel/android/CellTowerVerdictAnalyzer;
+HSPLdev/sentinel/android/CellTowerVerdictAnalyzer;->**(**)**
+Ldev/sentinel/android/MicOccupancyAnalyzer;
+HSPLdev/sentinel/android/MicOccupancyAnalyzer;->**(**)**

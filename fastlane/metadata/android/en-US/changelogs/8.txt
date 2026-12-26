@@ -1,0 +1,5 @@
+• Probable ultrasonic beacon family attribution (SilverPush/FSK, Shopkick/retail, TV watermark, Nearby pairing, PSU hum) with collapsible parameter spoiler
+• Cell-tower verdict card and multi-indicator rogue-BTS summary with collapsible breakdown plus per-tower suspicion spoilers
+• Active microphone occupant monitor: capture source type, collapsible spoiler of apps holding RECORD_AUDIO, and 1-tap Android Privacy Dashboard shortcut
+• Disable / remove PIN right under Change PIN with crash-safe reverse re-encryption of PIN-bound journals back to Android Keystore
+• Refreshed repository documentation and fresh bilingual Zero-PII screenshot gallery (RU + EN)

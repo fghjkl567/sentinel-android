@@ -4,6 +4,24 @@
 
 ---
 
+## 0.2.6 (`versionCode 8`)
+
+### RU
+- **Идентификация УЗ-маяков со спойлером (`UltrasonicBeaconIdentifier`):** вероятная классификация семейства сигнала (`SilverPush / FSK`, `Shopkick / 19.6+ кГц`, `ТВ/медиа-метка 17.5–18.4 кГц`, `Nearby / сопряжение`, `бытовая наводка БП/экрана`) и раскрываемый спойлер с параметрами (пиковая частота, SNR, дрейф Δf, правило `beacon_rules` и честная граница сигнатурной оценки).
+- **Разбор подозрительных и опасных БС со спойлером (`CellTowerVerdictAnalyzer`):** компактная карточка вердикта (*Норма / Внимание / Подозрительно / Опасно · паттерн кэтчера или ЧС*) со спойлером *«Почему БС так оценена?»* и персональными спойлерами *«Почему подозрительна / опасна?»* прямо внутри карточек проблемных вышек.
+- **«Кто занимает микрофон» без новых разрешений (`MicOccupancyAnalyzer`):** отображение типа активной аудиосессии (`VOICE_COMMUNICATION`, `VOICE_RECOGNITION`, `MIC`, `CAMCORDER`), спойлер установленных приложений с выданным `RECORD_AUDIO` (с кнопкой *«Права»*) и 1-тап переход в системный **Privacy Dashboard Android** на вкладках «Гигиена устройства» и «Звук».
+- **Отключение / удаление PIN в один поток:** кнопка **«Отключить / удалить PIN»** вынесена прямо под **«Сменить PIN»** и работает даже при журнале под PIN — `EventLogger.unbindPinJournalToKeystore` безопасно перешифровывает записи обратно на Android Keystore с контрольным чтением до удаления PIN и вторичных кодов (Гостевой / Duress).
+- **Документация и скриншоты:** полностью обновлённые `README.md` / `README.en.md`, архитектурные и security-документы, унификация `*.md` (RU) / `*.en.md` (EN) и 18 свежих двуязычных Zero-PII скриншотов.
+
+### EN
+- **Ultrasonic Beacon Attribution with Spoiler (`UltrasonicBeaconIdentifier`):** probable family classification (`SilverPush / FSK`, `Shopkick / 19.6+ kHz`, `TV/media watermark 17.5–18.4 kHz`, `Nearby pairing`, `PSU/display hum`) plus a collapsible technical breakdown (peak frequency, SNR, drift Δf, matched `beacon_rules`, and honest signature-based boundary).
+- **Suspicious & Dangerous Cell-Tower Verdict Spoilers (`CellTowerVerdictAnalyzer`):** concise serving-cell verdict card (*Normal / Watch / Suspicious / Dangerous · catcher or blacklist pattern*) with a collapsible factor breakdown plus per-tower *Why suspicious / dangerous?* spoilers inside flagged tower rows.
+- **Active Microphone Occupant Watch (Zero Extra Permissions, `MicOccupancyAnalyzer`):** reports active Android capture source type (`VOICE_COMMUNICATION`, `VOICE_RECOGNITION`, `MIC`, `CAMCORDER`), lists apps holding granted `RECORD_AUDIO` inside a collapsible spoiler (with 1-tap *Perms* shortcut), and links directly to Android **Privacy Dashboard** from Device Hygiene and Audio.
+- **Disable / Remove PIN Anywhere:** **Disable / remove PIN** now sits directly under **Change PIN** even for PIN-bound journals — `EventLogger.unbindPinJournalToKeystore` safely re-encrypts entries back to Android Keystore with read-back verification before removing PIN and secondary Guest/Duress verifiers.
+- **Documentation & Screenshots:** refreshed `README.md` / `README.en.md`, synced architecture/security/release docs, unified `*.md` (RU) / `*.en.md` (EN) naming, and 18 fresh bilingual Zero-PII screenshots.
+
+---
+
 ## 0.2.5 (`versionCode 7`)
 
 ### RU
