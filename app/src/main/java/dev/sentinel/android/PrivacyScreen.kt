@@ -257,6 +257,11 @@ internal fun PrivacyScreen(
                     Button(onClick = onChangePin, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(UiText.get(context, "Сменить PIN", "Change PIN"))
                     }
+                    if (canDisablePin) {
+                        OutlinedButton(onClick = onDisablePin, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(UiText.get(context, "Отключить / удалить PIN", "Disable / remove PIN"))
+                        }
+                    }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.surface,
@@ -271,26 +276,22 @@ internal fun PrivacyScreen(
                                 Text(
                                     UiText.get(
                                         context,
-                                        "Перенос свяжет ключ журнала с PIN и Android Keystore. Отменить его нельзя.",
-                                        "Migration binds the journal key to your PIN and Android Keystore. It cannot be undone."
+                                        "Перенос свяжет ключ журнала с PIN и Android Keystore. При отключении PIN журнал автоматически перешифруется обратно на ключ Android Keystore.",
+                                        "Migration binds the journal key to your PIN and Android Keystore. If you disable PIN later, the journal is re-encrypted back to Android Keystore."
                                     ),
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Button(onClick = onProtectJournalWithPin, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                                     Text(UiText.get(context, "Защитить журнал PIN-кодом", "Protect journal with PIN"))
                                 }
-                                if (canDisablePin) {
-                                    Button(onClick = onDisablePin, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                                        Text(UiText.get(context, "Отключить PIN", "Disable PIN"))
-                                    }
-                                }
                             } else {
                                 Text(
                                     UiText.get(
                                         context,
-                                        "Журнал защищён PIN и Android Keystore. После перезапуска потребуется PIN.",
-                                        "Journal protected by PIN and Android Keystore. Restarting requires your PIN."
-                                    )
+                                        "Журнал защищён PIN и Android Keystore. После перезапуска потребуется PIN. При отключении PIN выше журнал сохранится и вернётся под ключ Android Keystore.",
+                                        "Journal protected by PIN and Android Keystore. Restarting requires your PIN. Disabling PIN above keeps your entries under Android Keystore."
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall
                                 )
                             }
                         }

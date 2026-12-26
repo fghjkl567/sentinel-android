@@ -182,6 +182,19 @@ internal class DuressAndGuestPinStore internal constructor(
         }
     }
 
+    /** Clears secondary Duress & Guest PIN verifiers when the primary PIN itself is disabled. */
+    internal fun clearSecondaryPinsAfterPrimaryRemoved(): Boolean = synchronized(EventLogger.LOCK) {
+        if (destructionMarker.present || appLock.isEnabled) return@synchronized false
+        prefs.edit()
+            .remove(KEY_DURESS_ENABLED)
+            .remove(KEY_DURESS_SALT)
+            .remove(KEY_DURESS_VERIFIER)
+            .remove(KEY_GUEST_ENABLED)
+            .remove(KEY_GUEST_SALT)
+            .remove(KEY_GUEST_VERIFIER)
+            .commit()
+    }
+
     /**
      * Routes an unlock attempt without ever triggering destruction directly.
      * Caller decides whether to unlock primary, enter Guest restricted view, or invoke

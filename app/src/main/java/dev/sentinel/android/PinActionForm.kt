@@ -57,8 +57,8 @@ internal fun PinActionForm(
                 "Введите действующий PIN и дважды новый PIN из 6–12 цифр. Выберите другой код. Записи сохранятся.",
                 "Enter your current PIN and a different 6–12 digit PIN twice. Your records will be kept.")
             else UiText.get(context,
-                "Все, у кого есть доступ к разблокированному устройству, смогут открыть приложение и журнал.",
-                "Anyone with access to the unlocked device will be able to open the app and journal.")
+                "Введите действующий PIN. Вход по PIN (а также Гостевой и Duress PIN) будет отключён, а записи журнала сохранятся с шифрованием Android Keystore. Любой с доступом к разблокированному телефону сможет открыть приложение.",
+                "Enter your current PIN. App PIN (plus Guest and Duress PINs) will be removed while your journal entries remain encrypted with Android Keystore. Anyone holding the unlocked device will be able to open the app.")
         )
         PinInput(current, UiText.get(context, "Действующий PIN", "Current PIN"), !busy) { current = it }
         if (changing) {

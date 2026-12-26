@@ -18,6 +18,11 @@ internal class LockSession {
 
     fun logger(base: EventLogger): EventLogger = journal ?: base
 
+    fun closePinJournal() {
+        journal?.close()
+        journal = null
+    }
+
     fun invalidate() {
         current = Any()
         capture.stop()

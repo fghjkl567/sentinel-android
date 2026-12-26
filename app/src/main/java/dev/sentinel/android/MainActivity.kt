@@ -1320,14 +1320,42 @@ private fun SentinelApp(
                             val result = withContext(Dispatchers.IO) {
                                 when (action) {
                                     PinAction.Change -> lockStore.changePin(current, replacement, repeated)
-                                    PinAction.Disable -> lockStore.disablePin(current)
+                                    PinAction.Disable -> synchronized(EventLogger.LOCK) {
+                                        if (baseLogger.requiresPin() || VaultKeyManager(context).hasWrappingMetadata()) {
+                                            val verified = lockStore.verify(current.copyOf())
+                                            if (verified != AppLockStore.VerifyResult.Success) {
+                                                verified
+                                            } else {
+                                                runCatching {
+                                                    baseLogger.unbindPinJournalToKeystore(current.copyOf())
+                                                    lockStore.disablePin(current)
+                                                }.getOrElse { AppLockStore.VerifyResult.StorageError }
+                                            }
+                                        } else {
+                                            lockStore.disablePin(current)
+                                        }
+                                    }
                                 }
                             }
                             when (result) {
                                 AppLockStore.VerifyResult.Success -> {
                                     pinAction = null
-                                    if (action == PinAction.Disable) unlocked = true
-                                    else message = UiText.get(context, "Введите новый PIN.", "Enter the new PIN.")
+                                    if (action == PinAction.Disable) {
+                                        lockSession.closePinJournal()
+                                        duressGuestStore.clearSecondaryPinsAfterPrimaryRemoved()
+                                        duressPinConfigured = false
+                                        guestPinConfigured = false
+                                        unlocked = true
+                                        val ticket = lockSession.ticket()
+                                        privacy.loadJournal(
+                                            unlocked = true,
+                                            isRussian = UiText.isRussian(context),
+                                            isSessionValid = { unlocked && lockSession.accepts(ticket) },
+                                            snapshot = { withContext(Dispatchers.IO) { baseLogger.snapshot() } }
+                                        )
+                                    } else {
+                                        message = UiText.get(context, "Введите новый PIN.", "Enter the new PIN.")
+                                    }
                                 }
                                 is AppLockStore.VerifyResult.RateLimited -> message = UiText.get(context,
                                     "Подождите ${(result.retryAfterMs + 999) / 1000} с.",
@@ -1914,7 +1942,9 @@ private fun SentinelApp(
                 } else null
 
                 val privacyState by privacy.uiState.collectAsStateWithLifecycle()
-                val canDisablePin = remember(lockStore, lockStore.isEnabled, pinBoundJournal) { lockStore.canDisable() }
+                val canDisablePin = remember(lockStore, lockStore.isEnabled, pinBoundJournal, marker.present) {
+                    lockStore.isEnabled && !marker.present
+                }
 
                 val toggleDetail: () -> Unit = {
                     detailedView = !detailedView

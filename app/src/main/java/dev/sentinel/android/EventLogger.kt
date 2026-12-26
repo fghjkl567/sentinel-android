@@ -60,6 +60,49 @@ class EventLogger private constructor(
         }
     }
 
+    /**
+     * Crash-safe reverse migration used when the user explicitly disables PIN protection:
+     * re-encrypts the PIN-bound journal back to Android Keystore [EncryptedVaultStore] with
+     * read-back verification before removing PIN-vault files and key-wrapping metadata.
+     */
+    @Throws(Exception::class)
+    internal fun unbindPinJournalToKeystore(pin: CharArray) = synchronized(LOCK) {
+        var payload: ByteArray? = null
+        var restored: ByteArray? = null
+        try {
+            check(session == null)
+            ensureNotDestroyed()
+            val manager = VaultKeyManager(context, keys)
+            if (!requiresPin() && !manager.hasWrappingMetadata()) return@synchronized
+
+            val decodedPayload = manager.unlock(pin.copyOf()).use { active ->
+                val raw = pinStore.read(active)
+                if (raw != null) {
+                    decode(raw)
+                    raw
+                } else {
+                    encode(emptyList())
+                }
+            }
+            payload = decodedPayload
+            vault.write(decodedPayload)
+            restored = vault.read() ?: throw IOException("Keystore vault verification returned no data")
+            if (!decodedPayload.contentEquals(restored)) {
+                throw IOException("Keystore vault verification failed")
+            }
+            if (!migration.clearPinArtifactsAfterVerifiedLegacyWrite()) {
+                throw IOException("Could not clear PIN migration files after Keystore re-encryption")
+            }
+            if (!manager.destroy()) {
+                throw IOException("Could not clear PIN key-wrapping metadata after Keystore re-encryption")
+            }
+        } finally {
+            pin.fill('\u0000')
+            payload?.fill(0)
+            restored?.fill(0)
+        }
+    }
+
     override fun close() {
         synchronized(LOCK) { session?.close() }
     }

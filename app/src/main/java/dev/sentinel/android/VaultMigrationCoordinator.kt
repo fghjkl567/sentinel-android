@@ -55,6 +55,20 @@ class VaultMigrationCoordinator internal constructor(
         intent.baseFile.hasAtomicFiles() || manifest.baseFile.hasAtomicFiles() || pinFile.hasAtomicFiles()
     }
 
+    /**
+     * Removes PIN-session ciphertext and migration manifests ONLY after the caller has
+     * re-encrypted and verified the journal payload in [EncryptedVaultStore].
+     */
+    internal fun clearPinArtifactsAfterVerifiedLegacyWrite(): Boolean = synchronized(LOCK) {
+        ensureNotDestroyed()
+        var complete = true
+        for (file in listOf(manifest.baseFile, intent.baseFile, pinFile)) {
+            AtomicFile(file).delete()
+            if (file.hasAtomicFiles()) complete = false
+        }
+        complete
+    }
+
     @Throws(GeneralSecurityException::class, IOException::class)
     fun migrateToPin(session: VaultKeyManager.VaultSession): State = synchronized(LOCK) {
         ensureNotDestroyed()
