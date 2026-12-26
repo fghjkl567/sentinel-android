@@ -1,6 +1,6 @@
 # Руководство пользователя Sentinel
 
-[English](USER_GUIDE.en.md) · [Обзор продукта](../README.md) · [История изменений](CHANGELOG.md) · [Карта документации](README.md)
+[English](USER_GUIDE.en.md) · [Обзор продукта](../README.ru.md) · [История изменений](CHANGELOG.md) · [Карта документации](README.md)
 
 ![Sentinel](assets/readme/sentinel-hero.svg)
 

@@ -1,133 +1,189 @@
-<p align="center"><img src="docs/assets/readme/sentinel-hero.svg" alt="Sentinel — смартфон, звуковые волны и символ приватности" width="100%"></p>
-
-<p align="center"><sub>Открытый щит приватности для Android · 0.2.5</sub></p>
-
-<h1 align="center">Ваш разговор — ваше дело.</h1>
-
-<p align="center">Микрофон, сотовая вышка и фоновые права смартфона на одном экране.<br>Sentinel ловит ультразвуковые маяки, отслеживает сброс в 2G и предупреждает, если другое приложение перехватило микрофон.</p>
-
 <p align="center">
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.5/sentinel-0.2.5.apk"><img src="https://img.shields.io/badge/Sentinel_0.2.5-APK-006859?style=for-the-badge&logo=android&logoColor=white" alt="Скачать sentinel-0.2.5.apk"></a>
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.5/sentinel-offline-0.2.5.apk"><img src="https://img.shields.io/badge/Offline_0.2.5-Zero_Internet-1E3A5F?style=for-the-badge" alt="Скачать sentinel-offline-0.2.5.apk"></a>
-  <a href="docs/obtainium.json"><img src="https://img.shields.io/badge/Obtainium-Config-4A5568?style=for-the-badge" alt="Obtainium config"></a>
+  🇬🇧 <strong>English</strong> | <a href="README.ru.md">🇷🇺 Русский</a>
 </p>
 
-<p align="center"><sub>Android 6.0+ · Без root · 0 трекеров · Открытый код (<a href="LICENSE">The Unlicense</a>) · По умолчанию только тихие уведомления · <a href="https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.5">SHA256SUMS</a></sub></p>
+<p align="center">
+  <img src="docs/assets/readme/sentinel-hero.svg" alt="Sentinel — smartphone, acoustic waves, and privacy shield" width="100%">
+</p>
+
+<h1 align="center">Sentinel</h1>
 
 <p align="center">
-  <a href="README.en.md">English</a> ·
-  <a href="docs/USER_GUIDE.md">Руководство</a> ·
-  <a href="docs/CHANGELOG.md">История версий</a> ·
-  <a href="docs/README.md">Вся документация</a>
+  <strong>Know what your phone hears, which cell tower it trusts, and who touched your mic.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.5"><img src="https://img.shields.io/badge/Release-v0.2.5-006859?style=flat-square" alt="Release v0.2.5"></a>
+  <img src="https://img.shields.io/badge/Android-6.0%2B%20(API%2023--35)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 6.0+ (API 23-35)">
+  <img src="https://img.shields.io/badge/Kotlin-2.4%20%C2%B7%20Compose%20M3-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin 2.4 and Jetpack Compose Material 3">
+  <img src="https://img.shields.io/badge/Tests-535%20JVM%20%C2%B7%2098%25%20Vault%20JaCoCo-1E3A5F?style=flat-square" alt="535 JVM tests and 98% vault coverage">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-The%20Unlicense-4A5568?style=flat-square" alt="License: The Unlicense"></a>
+</p>
+
+<p align="center">
+  Sentinel turns your Android phone into a local-first acoustic, cellular, and privacy radar. It spots hidden ultrasonic beacons, flags unexpected 2G downgrades, and alerts you when another app silences your microphone directly on your device without root access. For air-gapped use, the dedicated Offline APK strips <code>android.permission.INTERNET</code> out of the manifest at build time.
+</p>
+
+<p align="center">
+  <a href="#get-started">Download APK</a> ·
+  <a href="docs/USER_GUIDE.en.md">User Guide</a> ·
+  <a href="docs/CHANGELOG.md">Changelog</a> ·
+  <a href="docs/README.en.md">All Docs</a>
 </p>
 
 ---
 
-<p align="center">
-  <img src="docs/screenshots/home.png" width="250" alt="Главный экран Обзор в теме AMOLED Кобальт">
-  <img src="docs/screenshots/triggers.png" width="250" alt="Фоновый триггер ультразвуковых маяков и гибкие паузы">
-  <img src="docs/screenshots/hacker.png" width="250" alt="Тема Хакерская и живой статус защиты">
-</p>
+## Visual Showcase
+
+| Overview & Live Posture | Smart Ultrasonic Triggers | 8 Material 3 Themes |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/home.png" width="250" alt="Sentinel Overview screen in AMOLED Cobalt"> | <img src="docs/screenshots/triggers.png" width="250" alt="Ultrasonic beacon trigger and cooldown controls"> | <img src="docs/screenshots/hacker.png" width="250" alt="Sentinel Hacker Matrix theme"> |
+| Audio, cell tower, and permission health in one glance, with collapsible cards you can reorder. | Catches 17.5–21.5 kHz beacons while skipping notification chimes and steady charger hum. | Switch between 8 built-in palettes, from true-black AMOLED Cobalt to Hacker Matrix. |
 
 <details>
-<summary><strong>Ещё 6 экранов: спектр звука, сотовая сеть, карта БС, журнал, модули и 8 тем</strong></summary>
+<summary><strong>Peek at 6 more screens: live spectrum, cellular security, tower map, vault journal, modules, and settings</strong></summary>
 
-<p align="center">
-  <img src="docs/screenshots/acoustic.png" width="240" alt="Спектр звука и RMS">
-  <img src="docs/screenshots/cellular.png" width="240" alt="Безопасность сотовой сети">
-  <img src="docs/screenshots/map.png" width="240" alt="Карта базовых станций">
-</p>
-<p align="center">
-  <img src="docs/screenshots/journal.png" width="240" alt="Зашифрованный журнал событий">
-  <img src="docs/screenshots/modules.png" width="240" alt="Управление 12 модулями">
-  <img src="docs/screenshots/settings.png" width="240" alt="8 цветовых палитр и оформление">
-</p>
+<br>
+
+| Live Spectrum & Waterfall | Cellular Diagnostics | Cell Tower Map |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/acoustic.png" width="240" alt="Live audio spectrum and RMS"> | <img src="docs/screenshots/cellular.png" width="240" alt="Local cellular security and ciphering"> | <img src="docs/screenshots/map.png" width="240" alt="Cell-tower map"> |
+| Real-time RMS and FFT bands bounded strictly by your microphone's Nyquist limit. | Dual-SIM 2G/3G downgrade checks, 3GPP channel decoding, and familiar-tower baselines. | Plot observed base stations on OSM, Google, Yandex, or an offline Canvas. |
+
+| Encrypted Event Journal | 12-Module Control Deck | Appearance & Palettes |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/journal.png" width="240" alt="Encrypted event journal"> | <img src="docs/screenshots/modules.png" width="240" alt="Toggleable 12-module deck"> | <img src="docs/screenshots/settings.png" width="240" alt="8 color palettes and appearance"> |
+| Local AES-256-GCM timeline with redacted SAF exports and sensitive clipboard flags. | Flip any module off in one tap to halt background work and free its memory. | System, Light, or Dark mode paired with 8 high-contrast Material 3 themes. |
+
 </details>
 
-## Когда Sentinel пригодится
+---
 
-| Ситуация | Что происходит в приложении |
-|---|---|
-| **Переговорка, офис или отель** | За 10 секунд калибрует комнату, ищет ультразвуковые маяки (`17.5–21.5 кГц`), отсекает гул блоков питания и включает маскирующий шум в один тап |
-| **Дорога и чужой Wi-Fi** | Держит **Zero-Trust Wi-Fi** по умолчанию, следит за сбросом в 2G (включая Dual-SIM), показывает вышки на карте и ведёт строгий ЧС базовых станций |
-| **Подозрение на фоновую запись** | Предупреждает при перехвате микрофона другой программой (`Android 10+`), проверяет внешние аудиовходы и связки разрешений |
-| **Риск изъятия устройства** | Хранит журнал и ключи в `AES-256-GCM`, защищает вход PIN-кодом, даёт кнопку экстренной блокировки и код стирания (**Duress Mode**) |
-
-## Как это устроено
+## Why You'll Love It
 
 <table>
-<tr><td width="38%"><img src="docs/assets/readme/audio.svg" alt="Акустическая защита и ультразвуковые маяки" width="100%"></td><td>
+<tr><td width="36%"><img src="docs/assets/readme/audio.svg" alt="Ultrasonic beacon radar and acoustic masking" width="100%"></td><td>
 
-<sub>Акустика и триггеры</sub>
-### Слышит ультразвук и игнорирует бытовой шум
-
-Обычные детекторы ложно срабатывают от зарядок, экранов и уведомлений телефона. Sentinel анализирует устойчивость несущей частоты, отсекает системные звуки Android и подстраивает пороги по трём полосам шума автоматически.
-
-Сырой звук обрабатывается строго в оперативной памяти и никогда не сохраняется на диск.
+### 🔊 Ultrasonic Radar That Ignores Household Noise
+Generic sound meters cry wolf every time a phone charger hums or a text chimes. Sentinel runs a 10-second 3-band room calibration, tracks carrier stability across `17.5–21.5 kHz`, and filters out steady power-supply hum alongside Android's own playback. Raw microphone audio stays strictly in RAM and never touches storage. When you want active acoustic cover, one tap starts locally generated white, pink, or speech-shaped masking noise (or mixes your own tracks through Android SAF).
 
 </td></tr>
 <tr><td>
 
-<sub>Сеть и Zero-Trust</sub>
-### Проверяет вышки локально или полностью офлайн
+### 📡 Zero-Trust Cellular Watch & Offline Tower Map
+Your phone should never relax its guard just because Wi-Fi connected. Sentinel enforces **Zero-Trust Wi-Fi** by default, flags sudden 5G/4G-to-2G downgrades on single and Dual-SIM handsets, and decodes `ARFCN`/`UARFCN`/`EARFCN`/`NR-ARFCN` channels across ~240 countries offline. Every serving tower is checked against your local Room SQLite cache and encrypted blacklist, with optional opt-in verification via BeaconDB, Unwired Labs, or OpenCellID.
 
-По умолчанию Sentinel никому не доверяет: даже при подключении к Wi-Fi защита не ослабляется, а каждая базовая станция сверяется с локальной базой Room и зашифрованным Чёрным списком.
+</td><td width="36%"><img src="docs/assets/readme/cellular.svg" alt="Cell-tower map and local cellular security" width="100%"></td></tr>
+<tr><td width="36%"><img src="docs/assets/readme/privacy.svg" alt="AES-256-GCM vault, PIN lock, and Duress Mode" width="100%"></td><td>
 
-Нужна абсолютная автономность? В сборке `sentinel-offline-0.2.5.apk` разрешение `android.permission.INTERNET` вырезано из манифеста на этапе сборки.
-
-</td><td><img src="docs/assets/readme/cellular.svg" alt="Карта базовых станций и сотовая диагностика" width="100%"></td></tr>
-<tr><td><img src="docs/assets/readme/privacy.svg" alt="PIN, Duress Mode и зашифрованный журнал" width="100%"></td><td>
-
-<sub>Приватность и модули</sub>
-### Работает только то, что вы включили
-
-Все **12 модулей** переключаются в один тап: отключённый модуль сразу освобождает память и останавливает фоновую работу.
-
-Журнал, ключи и настройки защищены через Android Keystore, а перенести конфигурацию на другой телефон можно зашифрованным файлом (`.sprofile`, `.skeys`).
+### 🔐 Crash-Safe Encrypted Vault, PIN & Duress Mode
+Your logs and provider API keys stay sealed with `AES-256-GCM` and a random 256-bit key wrapped by `PBKDF2-HMAC-SHA-256` (310,000 iterations) plus an Android Keystore HMAC pepper. Hit **Emergency Lock** to clear in-memory snapshots immediately, configure a restricted **Guest PIN**, or arm an irreversible cryptographic-erasure **Duress PIN** for high-risk travel. You can even disguise the launcher icon as *Equalizer*, *Notes*, or *Calculator*, and move your setup between phones with encrypted `.sprofile` / `.skeys` backups.
 
 </td></tr>
 </table>
 
-## Проверьте работу за 60 секунд
+- **🎙️ Live Mic-Hijack & Radio-Perimeter Watch:** Get an instant alert on Android 10+ when another app silences your microphone (`isClientSilenced`), audit external audio inputs, spot unknown BLE trackers nearby, inspect Wi-Fi encryption and duplicate SSIDs, and verify FSK beacon detection in one second with the built-in **Self-Test**.
+- **🧩 12 Toggleable Modules & a True Offline Build:** Only the tools you enable ever run. Turning off any module stops its background work and clears its memory right away. Want provable network isolation? Install `sentinel-offline-0.2.5.apk`, compiled without `android.permission.INTERNET`.
+- **🔕 Quiet by Default, Honest About Limits:** Background triggers default to calm `NOTIFY_ONLY` alerts and never steal focus from your screen. Sentinel also states its boundaries clearly: ultrasonic sensitivity depends on your handset's microphone, and a single cellular anomaly is a cue to inspect your surroundings rather than proof of interception.
 
-1. **Скачайте APK:** [sentinel-0.2.5.apk](https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.5/sentinel-0.2.5.apk) (полная) или [sentinel-offline-0.2.5.apk](https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.5/sentinel-offline-0.2.5.apk) (без доступа в сеть).
-2. **Нажмите «Мастер 10 с»** в *Настройки → Профили и автозащита* — пороги подстроятся под ваше помещение.
-3. **Запустите «Самотест»** в том же блоке — за секунду увидите, как срабатывает детектор FSK-маяка, отсеивается фон БП и проверяются права системы.
+---
 
-> Все официальные релизы подписаны одним ключом — обновления ставятся поверх без потери PIN и ключей (SHA-256 сертификата: `f939981b73abab0e33b797c93358d5dbc5b160869c6d0b111f2459b142bccb90`).
+## Get Started
 
-## Честные границы
+**Requires Android 6.0+ (API 23–35).** Runs locally without root access and ships with zero trackers or Google Play Services dependencies.
 
-- **Без магии:** чувствительность к ультразвуку зависит от микрофона конкретного смартфона.
-- **Сигнал к проверке:** единичная сотовая аномалия указывает, что стоит осмотреться, но сама по себе не доказывает перехват.
-- **Без сюрпризов:** фоновые триггеры по умолчанию присылают тихое уведомление (`NOTIFY_ONLY`) и не перехватывают экран.
+<p align="left">
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.5/sentinel-0.2.5.apk"><img src="https://img.shields.io/badge/Download_Full_APK-sentinel--0.2.5.apk-006859?style=for-the-badge&logo=android&logoColor=white" alt="Download sentinel-0.2.5.apk"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.5/sentinel-offline-0.2.5.apk"><img src="https://img.shields.io/badge/Download_Offline_APK-Zero_Internet-1E3A5F?style=for-the-badge&logo=android&logoColor=white" alt="Download sentinel-offline-0.2.5.apk"></a>
+  <a href="docs/obtainium.json"><img src="https://img.shields.io/badge/Obtainium-Auto_Updates-4A5568?style=for-the-badge" alt="Obtainium config"></a>
+</p>
 
-Подробности: [Модель угроз](docs/THREAT_MODEL_AND_HARDENING.md) · [Приватность](docs/PRIVACY.md).
+### Distribution Channels
+- **GitHub Releases (Primary):** Direct signed APKs and `SHA256SUMS.txt` on the [Releases page](https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.5).
+- **Obtainium:** Import [docs/obtainium.json](docs/obtainium.json) for automatic signed updates straight from GitHub.
+- **F-Droid / IzzyOnDroid:** Fastlane metadata and reproducible offline build commands are ready in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md); repository inclusion is on the roadmap. *(Sentinel is intentionally not published on Google Play.)*
 
-## Разработчикам
+### Test It in 60 Seconds
+1. **Install the APK** (`sentinel-0.2.5.apk` or `sentinel-offline-0.2.5.apk`) and optionally verify its hash against `SHA256SUMS.txt`.
+2. **Tap "10s Wizard"** inside *Settings → Profiles & Auto-Protection* to tune trigger thresholds to your current room.
+3. **Tap "Self-Test"** right underneath to watch FSK ultrasonic detection, PSU hum rejection, and OS permission checks pass in one second.
 
-<details>
-<summary><strong>Сборка из исходников, 535 тестов (JaCoCo 98%) и индекс документации</strong></summary>
+> **Consistent release signing:** Every official APK is signed with the same certificate so updates install in-place without wiping your PIN, vault, or API keys.
+> Signing certificate SHA-256: `f939981b73abab0e33b797c93358d5dbc5b160869c6d0b111f2459b142bccb90`
 
-- **Стек:** Kotlin, Jetpack Compose, чистое ядро `:core:model`, `minSdk 23`, `targetSdk 35`, JDK 17, Gradle Wrapper 8.9.
-- **Контур качества `0.2.5`:** `fastCheck` (`535` JVM-тестов, JaCoCo `98.0%` строк / `87.3%` ветвей на критичной криптографии, `0` ошибок Android Lint) + `AndroidKeyStoreIntegrationTest` на AOSP API 23 / 34 / 35.
+---
+
+## Under the Hood
+
+Sentinel is structured as a lean, two-module Kotlin project built for auditability and fast verification:
+
+| Layer | Implementation |
+|---|---|
+| **Pure Domain & DSP (`:core:model`)** | Zero `android.*` dependencies. Allocation-free PCM/FFT spectrum analysis (`HANN`/`HAMMING`/`BLACKMAN`/`RECTANGULAR`), ultrasonic beacon engine, 3GPP channel decoder, ~240-country ITU-T E.212 MCC catalog, and cellular/BLE/Wi-Fi/hygiene evaluators. |
+| **Android App (`:app`)** | Kotlin `2.4.21`, Jetpack Compose (`compose-bom:2024.12.01`, Material 3), `minSdk 23` / `targetSdk 35`, manual DI with lazy ViewModel creation (`LazyModelHandle`), `kotlinx-coroutines-android:1.9.0`. |
+| **Storage & Opt-In Network** | Room `2.8.5` indexed SQLite cell-tower cache, Retrofit `3.0.0` (strictly opt-in BeaconDB → Unwired Labs fallback, HTTP redirects disabled), `allowBackup="false"`, and `data_extraction_rules.xml` excluding cloud/device transfers. |
+| **Vault Cryptography** | `AndroidKeyStore` (`AES-256-GCM` + non-exportable HMAC pepper), `PBKDF2-HMAC-SHA-256` (310k iterations), crash-safe `AtomicFile` migration manifests (`v2`/`v3`), and fail-closed `VaultDestructionMarker`. |
+| **Automated Quality Gates** | `535` JVM unit tests (`JUnit 4`, `MockK 1.14.13`, `Robolectric 4.14.1` API 34), JaCoCo `98.0%` line / `87.3%` branch coverage on the 8 critical vault/PIN classes (enforced `>= 80%`), `0` Android Lint errors, and `AndroidKeyStoreIntegrationTest` verified on AOSP API 23, 34, and 35. |
+
+### Build Locally
+
+Requires **JDK 17** and Android SDK Platform 35 (Build Tools 34.0.0). The repo includes Gradle Wrapper `8.9`.
 
 ```bash
+git clone https://github.com/fghjkl567/sentinel-android.git
+cd sentinel-android
+
+# Run all 535 JVM tests, JaCoCo coverage gate, and Android Lint
 ./gradlew fastCheck
+
+# Build the Full debug APK
 ./gradlew assembleDebug
+
+# Build the Zero-Internet Offline debug APK (strips INTERNET permission)
 ./gradlew -Psentinel.offline=true assembleDebug
 ```
 
-| Раздел | Документ |
+<details>
+<summary><strong>Deep-Dive Documentation Index</strong></summary>
+
+| Topic | Document |
 |---|---|
-| Руководство пользователя | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) |
-| Полная история версий | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
-| Каталог всей документации | [docs/README.md](docs/README.md) |
-| Архитектура и карта кода | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) |
-| Сборка и подписанный релиз | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [docs/RELEASING.ru.md](docs/RELEASING.ru.md) |
+| Full user guide | [docs/USER_GUIDE.en.md](docs/USER_GUIDE.en.md) |
+| Release history (`0.1.0`–`0.2.5`) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
+| Architecture & file map | [docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md) · [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) |
+| Threat model & privacy policy | [docs/en/THREAT_MODEL_AND_HARDENING.md](docs/en/THREAT_MODEL_AND_HARDENING.md) · [docs/PRIVACY.en.md](docs/PRIVACY.en.md) |
+| Local CI, emulators & signed releases | [docs/DEVELOPMENT.en.md](docs/DEVELOPMENT.en.md) · [docs/RELEASING.en.md](docs/RELEASING.en.md) |
+| Complete documentation hub | [docs/README.en.md](docs/README.en.md) |
 
 </details>
 
 ---
 
-<p align="center">Общественное достояние · <a href="LICENSE">The Unlicense</a></p>
+## Roadmap
+
+- [x] Real-time FFT waterfall, `17.5–21.5 kHz` ultrasonic beacon detector, 10s 3-band room calibration, PSU hum and Android playback filters, and acoustic masking
+- [x] Zero-Trust Wi-Fi default, Dual-SIM 2G/3G downgrade heuristics, offline 3GPP channel decoder (~240 MCCs), Room tower cache, encrypted blacklist, and multi-provider map
+- [x] Android 10+ mic-hijack detection (`isClientSilenced`), external audio-input audit, passive BLE tracker and Wi-Fi inspector, and 1-second Self-Test
+- [x] Crash-safe `AES-256-GCM` PIN-wrapped vault, Emergency Lock, Guest PIN, irreversible Duress Mode, encrypted `.sprofile`/`.skeys` backups, and `AndroidKeyStore` verification on AOSP API 23 / 34 / 35
+- [x] 12 toggleable modules, 8 Material 3 palettes, Obtainium auto-updates, and Zero-Internet Offline APK build
+- [ ] Physical Android 6.0 device validation (real microphone capture and hardware Keystore behavior)
+- [ ] Spoken TalkBack accessibility walkthrough on physical hardware
+- [ ] Extended acceptance test matrix on Google APIs emulator images
+- [ ] F-Droid / IzzyOnDroid repository submission (Fastlane metadata and reproducible builds ready)
+- [ ] Fresh bilingual `0.2.5` UI screenshot set
+
+---
+
+## Contributing & Support
+
+Found an odd modem quirk on your phone, spotted a UI edge case, or have an idea for a new check? Issues, pull requests, and real-world feedback are always welcome.
+
+- **Bug reports & security disclosures:** Check [docs/REPORTING.en.md](docs/REPORTING.en.md) before posting so sensitive details (real PINs, API keys, Cell IDs, or coordinates) stay out of public logs.
+- **Want to hack on the code?** Run `./gradlew fastCheck` before opening a PR to keep all 535 unit tests, Lint checks, and the 80%+ vault JaCoCo gate green.
+- **Like what Sentinel stands for?** Leave a ⭐️ on GitHub so more people looking for transparent, local-first Android privacy tools can find it.
+
+---
+
+<p align="center">
+  Released into the public domain under <a href="LICENSE">The Unlicense</a>.
+</p>

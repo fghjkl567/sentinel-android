@@ -64,7 +64,7 @@ See [RELEASING.md](RELEASING.md) for signing details.
 
 ## Sentinel design
 
-Use the [cover](assets/readme/sentinel-hero.svg) and expandable feature sections in the [README](../README.en.md) as references. Keep the navy background, turquoise accents and readable labels. Illustrations explain concepts. Only actual measurements belong in charts.
+Use the [cover](assets/readme/sentinel-hero.svg) and expandable feature sections in the [README](../README.md) as references. Keep the navy background, turquoise accents and readable labels. Illustrations explain concepts. Only actual measurements belong in charts.
 
 - [x] Define light and dark Material 3 colors. Check normal text at 4.5:1 and control boundaries at 3:1 or better.
 - [x] Show microphone status and units. Explain how to start measuring and display charts once samples arrive.
