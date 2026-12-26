@@ -87,6 +87,9 @@ Live Compose Canvas screens (audio spectrum), animations, and background alerts 
      adb shell uiautomator dump --compressed /sdcard/ui.xml
      ```
    - **Compose `RowSwitch` toggles**: tapping the horizontal center of a `RowSwitch` row can miss the `Switch` thumb. Locate the `checkable` node by Y-offset next to its label, tap near its right edge (`right - 70`), and verify the resulting `checked` state / status pill text (`Активен` / `ВКЛ` / `Выкл`) in a follow-up dump.
+   - **Collapsed `ReorderableCardSlot` cards**: on a daily-driver phone, cards such as `Безопасность сотовой сети` or `Гигиена устройства` may be collapsed by the user (`▾`). Before assuming content is absent or scrolling past, check for a `▾` chevron on the same Y-band (`abs(cy - card_cy) < 90`), tap it to expand, verify spoilers/controls, and restore a tidy state.
+   - **Screen lock & keep-awake safety**: if `uiautomator` returns zero `dev.sentinel.android` nodes (device timed out/locked), abort immediately and ask the user to unlock—never send blind taps. When keeping the screen awake during a long run, tap only an inert non-clickable margin after verifying focus is inside `dev.sentinel.android`.
+   - **Never capture public docs screenshots on a daily-driver phone**: production phones have `FLAG_SECURE` active (black `screencap`) and real carrier/GPS/Cell ID/key PII. Use the `sentinel-docs-screenshots` skill on clean AOSP `-s emulator-5584` instead.
 4. **Verify security & stability invariants**:
    - `FLAG_SECURE` active on app window:
      ```bash
