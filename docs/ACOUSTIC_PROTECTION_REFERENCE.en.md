@@ -1,37 +1,35 @@
-# Acoustic protection, beacon rules and physical limits
+# Acoustic Protection, Beacon Rules and Physical Limits
 
 [Русский](ACOUSTIC_PROTECTION_REFERENCE.md) · [Architecture](ARCHITECTURE.en.md) · [Roadmap](ROADMAP.en.md) · [ADRs](ARCHITECTURE_DECISIONS.en.md)
 
-This reference summarizes software and hardware approaches to acoustic privacy and ultrasonic beacon detection, and defines the clean-room rules Sentinel adopts in its own implementation (without copying third-party GPL code and without unsupported claims).
+This reference summarizes software and hardware approaches to acoustic privacy and ultrasonic beacon detection, and documents Sentinel's clean-room implementation (`0.2.5`, without copying third-party GPL code and without unsupported claims).
 
-## 1. Ultrasonic beacon rule model (reference: FH St. Pölten / SoniControl)
+## 1. Ultrasonic Beacon Rules and False-Positive Filtering
 
-The open academic project SoniControl (`at.ac.fhstp.sonicontrol`) established a practical "acoustic firewall" model against hidden high-frequency data-over-audio beacons (`17.5–20+ kHz`). Sentinel adapts these concepts as a clean-room domain rule engine in `:core:model`:
+The "acoustic firewall" model against high-frequency data-over-audio beacons (`17.5–21.5 kHz`) is implemented in Sentinel's pure-Kotlin `:core:model` engine (`UltrasonicBeaconDetector`, `AcousticTriggerEngine`, `TriggerBandCalibrator`, `DeviceAudioSelfFilter`):
 
-| Rule / mechanism | Behavior in Sentinel | Mandatory boundary |
+| Rule / mechanism | Implemented Behavior (`0.2.5`) | Mandatory Boundary |
 |---|---|---|
-| **High-band isolation (`>= 17.5 kHz`)** | Beacon detection evaluates only high-frequency FFT bins and discards the speech band. | Sensitivity depends on handset microphone hardware; raw PCM is never written to disk. |
-| **`ASK` (default)** | On a persistent narrowband peak with high SNR, display frequency and duration and let the user choose an action. | A single tone may come from a power supply or display rather than a tracking beacon. |
-| **`NOTIFY_LOG`** | Record concise metadata (time, frequency, duration) to the encrypted local journal. | No raw audio persistence. |
-| **`IGNORE` / allowlist** | Suppress repeated alerts for a known benign local source (such as a monitor or charger). | Stored and managed locally by the user. |
-| **`LOCATION_SCOPED` (opt-in)** | Scope `IGNORE` or `NOTIFY` rules to a specific place when the map layer is enabled (`0.35`). | Location is requested only after explicit consent. |
-| **Opt-in background monitoring (FGS)** | Disabled by default. When explicitly enabled, runs as a `ForegroundService` with a persistent notification and an inline **Stop** action. | Never runs silent background listening without a visible OS notification. |
-| **Opt-in beacon counter-noise** | Disabled by default. Audible masking (`M17–M20`) and an experimental high-frequency mode require explicit acknowledgement of a safety notice. | Phone speakers attenuate >16–18 kHz heavily; requires output-level bounds, instant Stop and hearing/child/pet warnings (`ADR-04`). |
-| **Audible preview (pitch-down)** | On explicit user request, shifts the `>= 17.5 kHz` band into the audible range (`~1–3 kHz`) so digital FSK chirps can be distinguished from steady electronics whine by ear. | Operates in memory strictly on the high-frequency band without speech content. |
+| **High-band isolation (`17.5–21.5 kHz`)** | Beacon detection evaluates only high-frequency FFT bins and discards the speech band. | Sensitivity depends on handset microphone hardware; raw PCM is never written to disk. |
+| **Modal PSU-hum & OS audio filters** | Rejects steady power-supply/display carrier hum and Android's own notification/media playback (`AndroidDevicePlaybackMonitor` + `DeviceAudioSelfFilter`). | All filters and thresholds remain user-configurable and toggleable. |
+| **3-band room calibration ("10s Wizard")** | Measures room baseline across `1–4`, `4–10`, and `17.5–21.5 kHz` in 10 seconds and tunes trigger thresholds automatically. | Operates on relative dBFS in RAM; not a calibrated SPL meter. |
+| **`beacon_rules` (`ASK` / `NOTIFY_LOG` / `IGNORE` / `locationTag`)** | Cached in memory inside `SentinelMonitorService` with zero disk I/O in the audio loop. | A single narrowband tone may come from nearby electronics rather than a beacon. |
+| **Opt-in background monitoring (FGS)** | Disabled by default. When explicitly enabled, runs via `SentinelMonitorService` (`microphone`) with a persistent notification, inline **Stop** action, and zero-permission mic-hijack detection (`isClientSilenced`, API 29+). | Never performs silent background listening without a visible OS notification. |
+| **Non-invasive default reaction** | All three background triggers (`Ultrasonic`, `Acoustic Peak`, `Bark`) default to quiet `NOTIFY_ONLY` alerts and never steal foreground focus; cooldown restarts **after** any audio reaction finishes (`restartCooldown = true`). | Output gain is capped safely with instant Stop and hearing/pet safety notices (`ADR-04`). |
+| **1-second Self-Test & pitch-down preview** | `TriggerSelfTestEvaluator` verifies FSK detection, hum rejection, and OS permissions in one second; `PitchDownPreviewGenerator` shifts HF peaks into audible `~1–3 kHz` on tap. | Operates strictly in RAM without recording speech. |
 
-## 2. Software approaches and Sentinel scope
+## 2. Implemented Capabilities vs. Non-Root Android Limits
 
-| Area | Open references | Sentinel implementation plan | Non-root Android boundary |
-|---|---|---|---|
-| **Spectrum analysis** | Spectroid, SpectralPro | Engineering FFT mode (1024/2048/4096), *Peak Hold*, 5-second room noise-floor calibration (`+dB`), 50/60 Hz regional mains marker. | Not a substitute for calibrated laboratory acoustics. |
-| **Speech masking** | Noice, noise generators | White, pink, brown and speech-shaped noise ("café/babble" profile), mixed with user SAF tracks. | Reduces room intelligibility but cannot guarantee defeat of directional microphones or AI denoising. |
-| **Microphone hold** | PilferShush Jammer | Optional auxiliary hold mode paired with `AudioManager.activeRecordingConfigurations` (API 24+). | Android 10+ allows concurrent capture and prioritizes system/telephony apps. |
-| **Sensor auditing** | Vigilante, Access Dots | Audits `activeRecordingConfigurations`, `AudioDeviceInfo` (including external USB-C/3.5 mm jack / `Mic-Lock` presence) and links to Android 12+ system sensor toggles. | Without root or Accessibility hacks, Android does not disclose which third-party app is recording. |
-| **Passive wireless & network** | AirGuard, local VPN | Passive BLE tracker detector, passive Wi-Fi inspector (2.4/5/6 GHz, encryption), opt-in local `VpnService` with SAF PCAP/JSON export, Device Hygiene checklist and Room/Hotel Check wizard. | Strictly passive observation; no active attacks, traffic interception of others or RF jamming. |
+| Area | Implemented in Sentinel (`0.2.5`) | Non-Root Android Boundary |
+|---|---|---|
+| **Spectrum analysis** | Engineering FFT (`HANN`/`HAMMING`/`BLACKMAN`/`RECTANGULAR`), *Peak Hold*, adjustable room baseline (`3–30 s`, `+dB`), regional 50/60 Hz mains marker, selectable mic source (`UNPROCESSED` / `MIC_BOOSTED` / `VOICE_RECOGNITION`). | Not a substitute for calibrated laboratory acoustics. |
+| **Speech masking** | `AudioMaskingEngine` / `AudioMaskingService`: white, pink, and speech-shaped noise, mixed with user tracks via SAF URI references without copying files. | Reduces room intelligibility but cannot guarantee defeat of directional microphones or AI denoising. |
+| **Mic hold & hijack watch** | Optional hold mode with `AudioManager.activeRecordingConfigurations` (API 24+) and zero-permission `isClientSilenced` hijack alerts (API 29+). | Android 10+ allows concurrent capture and does not disclose which third-party app is recording without root. |
+| **Passive wireless & network** | Passive BLE tracker detector, passive Wi-Fi inspector, opt-in `LocalDnsVpnService` (SAF PCAP/JSON export), Device Hygiene checklist, and Room Check wizard. | Strictly passive observation; no active attacks, traffic interception of others, or RF jamming. |
 
-## 3. Hardware countermeasures (where software ends)
+## 3. Hardware Countermeasures (Where Software Ends)
 
 No Android app replaces physical controls:
 - **Android 12+ system "Mic access" toggle:** OS-level microphone cutoff from Quick Settings.
-- **Physical `Mic-Lock` plug (USB-C / 3.5 mm):** emulates an external headset without a microphone; Sentinel can report an active external audio input via `AudioDeviceInfo`.
-- **Faraday pouches and dedicated hardware acoustic jammers:** separate physical equipment outside app scope; sensitive conversations require physical and operational safeguards.
+- **Physical `Mic-Lock` plug (USB-C / 3.5 mm):** emulates an external headset without a microphone; Sentinel reports an attached external audio input via `AudioDeviceInfo`.
+- **Faraday pouches and dedicated hardware acoustic jammers:** separate physical equipment outside app scope; rely on physical and operational safeguards for sensitive meetings.
