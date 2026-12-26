@@ -131,12 +131,21 @@ class UltrasonicBeaconDetectorTest {
         assertTrue(gate.evaluate(scan(18_000.0), allowSteadyCfg).pendingConfirmation)
         assertTrue(gate.evaluate(scan(18_000.0), allowSteadyCfg).qualified)
 
-        // 5. Modulated FSK beacon passes strict mode immediately at minConsecutiveFrames
+        // 5. Modulated FSK beacon qualifies once secondary frequency is confirmed (4 frames = 0.34s)
         gate.resetStreak()
         assertTrue(gate.evaluate(scan(18_400.0, kind = BeaconSignalKind.STEADY_TONE), strictCfg).pendingConfirmation)
         assertTrue(gate.evaluate(scan(18_850.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg).pendingConfirmation)
-        val fsk = gate.evaluate(scan(18_410.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg)
+        assertTrue(gate.evaluate(scan(18_410.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg).pendingConfirmation)
+        val fsk = gate.evaluate(scan(18_860.0, kind = BeaconSignalKind.MODULATED_BEACON), strictCfg)
         assertTrue(fsk.qualified && !fsk.suppressedAsElectronicsHum)
+
+        // 5b. Single glitch frame [A, glitch, A, A] must NEVER trigger on frame 3 or 4
+        gate.resetStreak()
+        assertTrue(gate.evaluate(scan(18_500.0), strictCfg).pendingConfirmation)
+        assertTrue(gate.evaluate(scan(19_100.0), strictCfg).pendingConfirmation)
+        assertTrue(gate.evaluate(scan(18_500.0), strictCfg).pendingConfirmation)
+        val singleGlitchTriad = gate.evaluate(scan(18_500.0), strictCfg)
+        assertTrue(!singleGlitchTriad.qualified && singleGlitchTriad.suppressedAsElectronicsHum)
 
         // 6. Real-world steady PSU hum with 1-bin FFT jitter (23.44 Hz @ 48k/2048) and room SNR variation is suppressed
         gate.resetStreak()
@@ -161,5 +170,32 @@ class UltrasonicBeaconDetectorTest {
         assertTrue(gate.evaluate(scan(18_500.0, snrDb = 38.0), strictCfg).pendingConfirmation)
         val fadeInPsu = gate.evaluate(scan(18_500.0, snrDb = 37.5), strictCfg)
         assertTrue(!fadeInPsu.qualified && fadeInPsu.suppressedAsElectronicsHum)
+
+        // 9. Noisy speaker turn-on bounces followed by 4 steady 18.5 kHz frames -> suppressed as steady PSU carrier
+        gate.resetStreak()
+        gate.evaluate(scan(19_100.0, snrDb = 16.0), strictCfg)
+        gate.evaluate(scan(18_500.0, snrDb = 24.0), strictCfg)
+        gate.evaluate(scan(18_515.0, snrDb = 25.0), strictCfg)
+        gate.evaluate(scan(18_495.0, snrDb = 26.0), strictCfg)
+        val settledPsu = gate.evaluate(scan(18_500.0, snrDb = 25.5), strictCfg)
+        assertTrue(!settledPsu.qualified && settledPsu.suppressedAsElectronicsHum)
+
+        // 10. Single glitch frame (19.2 kHz) after a long steady 18.5 kHz PSU hum -> MUST NOT fire!
+        gate.resetStreak()
+        repeat(10) {
+            val d = gate.evaluate(scan(18_503.9, snrDb = 30.0), strictCfg)
+            assertTrue(!d.qualified)
+        }
+        val singleGlitch = gate.evaluate(scan(19_200.0, snrDb = 20.0), strictCfg)
+        assertTrue(!singleGlitch.qualified)
+        val backToSteady = gate.evaluate(scan(18_503.9, snrDb = 30.0), strictCfg)
+        assertTrue(!backToSteady.qualified)
+
+        // 11. Realistic slow-symbol FSK beacon (340 ms/symbol = 4 frames @ 18.1 kHz, then 2 frames @ 18.55 kHz) qualifies cleanly
+        gate.resetStreak()
+        repeat(4) { gate.evaluate(scan(18_105.5, snrDb = 24.0), strictCfg) }
+        gate.evaluate(scan(18_550.8, snrDb = 24.0), strictCfg)
+        val slowFsk = gate.evaluate(scan(18_550.8, snrDb = 24.0), strictCfg)
+        assertTrue(slowFsk.qualified && !slowFsk.suppressedAsElectronicsHum)
     }
 }

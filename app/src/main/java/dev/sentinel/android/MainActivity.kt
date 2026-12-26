@@ -1661,19 +1661,46 @@ private fun SentinelApp(
                     LaunchedEffect(vm, micGranted) { vm.onPermissionGrantChanged(micGranted) }
                     LaunchedEffect(
                         vm,
-                        monitorServiceState.isRunning,
-                        monitorServiceState.latestSample,
-                        monitorServiceState.spectrumHistory
+                        unlocked,
+                        isActivityResumed,
+                        activeTab,
+                        monitorServiceState.isRunning
                     ) {
-                        vm.observeMonitorStream(
-                            isRunning = monitorServiceState.isRunning,
-                            sample = monitorServiceState.latestSample,
-                            monitorHistory = monitorServiceState.spectrumHistory,
-                            isRussian = UiText.isRussian(context),
-                            latestWaterfallMode = monitorServiceState.latestWaterfallMode,
-                            suppressedBySelfAudio = monitorServiceState.activeSelfAudioFilterReason != null,
-                            maskingInterventionsCount = monitorServiceState.maskingInterventionsCount
-                        )
+                        val isRu = UiText.isRussian(context)
+                        if (!monitorServiceState.isRunning) {
+                            vm.observeMonitorStream(
+                                isRunning = false,
+                                sample = null,
+                                monitorHistory = monitorServiceState.spectrumHistory,
+                                isRussian = isRu,
+                                latestWaterfallMode = monitorServiceState.latestWaterfallMode,
+                                suppressedBySelfAudio = monitorServiceState.activeSelfAudioFilterReason != null,
+                                maskingInterventionsCount = monitorServiceState.maskingInterventionsCount
+                            )
+                            return@LaunchedEffect
+                        }
+                        if (!unlocked || !isActivityResumed || (activeTab != SentinelTab.OVERVIEW && activeTab != SentinelTab.AUDIO)) {
+                            return@LaunchedEffect
+                        }
+                        val minFrameGapMs = if (activeTab == SentinelTab.AUDIO) 110L else 220L
+                        var lastEmitMs = 0L
+                        SentinelMonitorService.latestSampleFlow.collect { sample ->
+                            val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                            if (sample != null && (nowElapsed - lastEmitMs) < minFrameGapMs) {
+                                return@collect
+                            }
+                            lastEmitMs = nowElapsed
+                            val monSnap = SentinelMonitorService.state.value
+                            vm.observeMonitorStream(
+                                isRunning = monSnap.isRunning,
+                                sample = sample,
+                                monitorHistory = monSnap.spectrumHistory,
+                                isRussian = isRu,
+                                latestWaterfallMode = monSnap.latestWaterfallMode,
+                                suppressedBySelfAudio = monSnap.activeSelfAudioFilterReason != null,
+                                maskingInterventionsCount = monSnap.maskingInterventionsCount
+                            )
+                        }
                     }
                     LaunchedEffect(
                         unlocked,
@@ -2444,7 +2471,7 @@ private fun SentinelApp(
                                         roomCalibSecondsLeft = remainSec
                                     }
                                     if (elapsed >= durationMs) break
-                                    val latest = SentinelMonitorService.state.value.latestSample
+                                    val latest = SentinelMonitorService.latestSampleFlow.value
                                     if (latest != null && latest !== lastSampleRef && !latest.isSilencedByOs && !TriggerActionExecutor.playbackState.value.isPlaying) {
                                         lastSampleRef = latest
                                         session.addSample(latest.dbfs, latest.normalized)

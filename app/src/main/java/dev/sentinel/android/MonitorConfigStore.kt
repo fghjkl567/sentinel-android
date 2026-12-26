@@ -6,6 +6,18 @@ internal class MonitorConfigStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
+    fun registerChangeListener(
+        listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener
+    ) {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterChangeListener(
+        listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener
+    ) {
+        runCatching { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     private fun loadReaction(prefix: String, defaultAction: SurveillanceReactionAction): SurveillanceReactionConfig {
         val action = SurveillanceReactionAction.entries.firstOrNull {
             it.name == prefs.getString("${prefix}_action", defaultAction.name)

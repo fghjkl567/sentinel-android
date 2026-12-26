@@ -151,24 +151,27 @@ object UltrasonicSignalClassifier {
         }
         val driftHz = (maxF - minF).coerceAtLeast(0.0)
 
-        // Check whether the most recent tail (last 3+ frames) settled onto a steady carrier (<= 2 FFT bins @ 48k/2048 = 47 Hz)
-        var tailMin = Double.POSITIVE_INFINITY
-        var tailMax = Double.NEGATIVE_INFINITY
-        val tailStart = (n - 3).coerceAtLeast(0)
-        for (i in tailStart until n) {
-            val f = frequenciesHz[i]
-            if (f < tailMin) tailMin = f
-            if (f > tailMax) tailMax = f
+        // Modal carrier cluster check (zero allocations):
+        // Separates steady PSU/display carriers (even with 1-bin jitter, fade-in, startup clicks,
+        // or a 1-frame noise glitch) from both fast-hop AND slow-symbol (250-400 ms) FSK beacons.
+        var maxClusterCount = 0
+        for (i in 0 until n) {
+            val base = frequenciesHz[i]
+            var cluster = 0
+            for (j in 0 until n) {
+                if (abs(frequenciesHz[j] - base) <= 55.0) cluster++
+            }
+            if (cluster > maxClusterCount) maxClusterCount = cluster
         }
-        val tailDriftHz = (tailMax - tailMin).coerceAtLeast(0.0)
+        val nonCarrierFrames = n - maxClusterCount
 
         return when {
-            (driftHz >= 120.0 && hopCount >= 2) || (driftHz >= 65.0 && hopCount >= 2 && tailDriftHz > 50.0) ->
-                UltrasonicClassification.MODULATED_FSK_BEACON
-            signalKindHint == BeaconSignalKind.MODULATED_BEACON && driftHz >= 120.0 && tailDriftHz > 50.0 ->
-                UltrasonicClassification.MODULATED_FSK_BEACON
-            n >= 4 && (driftHz <= 55.0 || (tailDriftHz <= 50.0 && hopCount <= 2)) ->
+            n >= 4 && (driftHz <= 55.0 || nonCarrierFrames <= 1 || (n >= 8 && nonCarrierFrames * 4 < n)) ->
                 UltrasonicClassification.PSU_OR_DISPLAY_INTERFERENCE
+            n >= 4 && nonCarrierFrames >= 2 && driftHz >= 80.0 && (hopCount >= 2 || nonCarrierFrames * 3 >= n) ->
+                UltrasonicClassification.MODULATED_FSK_BEACON
+            signalKindHint == BeaconSignalKind.MODULATED_BEACON && n >= 4 && nonCarrierFrames >= 2 && driftHz >= 120.0 ->
+                UltrasonicClassification.MODULATED_FSK_BEACON
             else -> UltrasonicClassification.UNDETERMINED
         }
     }

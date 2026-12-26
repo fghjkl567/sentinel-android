@@ -94,6 +94,12 @@ class SentinelMonitorService : Service() {
     private var playbackMonitor: DevicePlaybackObserver? = null
     private var rulesPrefs: android.content.SharedPreferences? = null
     private var rulesListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private var monitorConfigStoreRef: MonitorConfigStore? = null
+    private var monitorConfigListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
+    @Volatile
+    private var cachedMonitorConfig: BackgroundMonitorConfig = BackgroundMonitorConfig.Defaults
+    @Volatile
+    private var cachedTriggerConfig: AcousticTriggerConfig = AcousticTriggerConfig()
     @Volatile
     private var cachedBeaconRules: List<BeaconRule> = emptyList()
     @Volatile
@@ -206,6 +212,8 @@ class SentinelMonitorService : Service() {
         devicePlayback.start()
         val store = MonitorConfigStore(applicationContext)
         val profileStore = AppProfileStore(applicationContext)
+        unregisterMonitorConfigListener()
+        registerMonitorConfigListener(store)
         _state.value = _state.value.copy(
             isRunning = true,
             stoppedByUser = false,
@@ -225,13 +233,14 @@ class SentinelMonitorService : Service() {
             try {
                 AudioDiagnostics.capture(
                     context = applicationContext,
-                    sourcePreferenceProvider = { store.loadMonitor().micCaptureSource },
+                    sourcePreferenceProvider = { cachedMonitorConfig.micCaptureSource },
                     onSample = { sample ->
-                        val monCfg = store.loadMonitor()
-                        val trigCfg = store.loadTrigger()
+                        val monCfg = cachedMonitorConfig
+                        val trigCfg = cachedTriggerConfig
                         val now = SystemClock.elapsedRealtime()
                         val wallNow = System.currentTimeMillis()
                         val normalizedSpec = sample.normalized
+                        _latestSampleFlow.value = sample
 
                         val isRussian = UiText.isRussian(applicationContext)
                         val micSilencedNow = sample.isSilencedByOs
@@ -242,21 +251,22 @@ class SentinelMonitorService : Service() {
                             beaconDetector.reset()
                             ultrasonicQualifier.resetStreak()
                             val curSil = _state.value
-                            val nextPending = if (enteredMicSilence) {
-                                val msg = UiText.get(
-                                    applicationContext,
-                                    "Микрофон Sentinel заглушён системой: другое приложение перехватило запись (приходят нули)",
-                                    "Sentinel microphone silenced by OS: another app took capture priority (receiving zeros)"
+                            if (enteredMicSilence || !curSil.micSilencedByOtherApp) {
+                                val nextPending = if (enteredMicSilence) {
+                                    val msg = UiText.get(
+                                        applicationContext,
+                                        "Микрофон Sentinel заглушён системой: другое приложение перехватило запись (приходят нули)",
+                                        "Sentinel microphone silenced by OS: another app took capture priority (receiving zeros)"
+                                    )
+                                    (curSil.pendingTriggerEvents + Triple(wallNow, "AUDIO", msg)).takeLast(16)
+                                } else curSil.pendingTriggerEvents
+                                _state.value = curSil.copy(
+                                    isRunning = true,
+                                    lastDbfs = sample.dbfs,
+                                    micSilencedByOtherApp = true,
+                                    pendingTriggerEvents = nextPending
                                 )
-                                (curSil.pendingTriggerEvents + Triple(wallNow, "AUDIO", msg)).takeLast(16)
-                            } else curSil.pendingTriggerEvents
-                            _state.value = curSil.copy(
-                                isRunning = true,
-                                lastDbfs = sample.dbfs,
-                                latestSample = sample,
-                                micSilencedByOtherApp = true,
-                                pendingTriggerEvents = nextPending
-                            )
+                            }
                             return@capture
                         }
 
@@ -337,29 +347,43 @@ class SentinelMonitorService : Service() {
                         }
                         val cur = _state.value
                         val loggedEntry = histObs?.journalEntryToLog
-                        val nextPendingJournal = if (loggedEntry != null) {
-                            (cur.pendingJournalEntries + loggedEntry).takeLast(64)
-                        } else {
-                            cur.pendingJournalEntries
+                        val nextSuppressedHum = usQualification?.suppressedElectronicsEpisodes ?: cur.suppressedElectronicsHumCount
+                        val nextSuppressedIgnored = usQualification?.suppressedIgnoredRuleEpisodes ?: cur.suppressedIgnoredBeaconCount
+                        val stateChanged = histObs?.uiEntryAdded != null ||
+                            loggedEntry != null ||
+                            enteredMasking ||
+                            cur.micSilencedByOtherApp ||
+                            cur.suppressedSelfAudioCount != selfSuppression.suppressedEpisodes ||
+                            cur.activeSelfAudioFilterReason != suppressionReasonLabel ||
+                            cur.suppressedElectronicsHumCount != nextSuppressedHum ||
+                            cur.suppressedIgnoredBeaconCount != nextSuppressedIgnored ||
+                            cur.latestWaterfallMode != frameMode ||
+                            cur.peakAntiSpamLiftDb != curPeakLift ||
+                            cur.barkAntiSpamLiftDb != curBarkLift
+                        if (stateChanged) {
+                            val nextPendingJournal = if (loggedEntry != null) {
+                                (cur.pendingJournalEntries + loggedEntry).takeLast(64)
+                            } else {
+                                cur.pendingJournalEntries
+                            }
+                            _state.value = cur.copy(
+                                isRunning = true,
+                                lastDbfs = sample.dbfs,
+                                spectrumHistory = histObs?.history ?: cur.spectrumHistory,
+                                pendingJournalEntries = nextPendingJournal,
+                                suppressedSelfAudioCount = selfSuppression.suppressedEpisodes,
+                                activeSelfAudioFilterReason = suppressionReasonLabel,
+                                suppressedElectronicsHumCount = nextSuppressedHum,
+                                suppressedIgnoredBeaconCount = nextSuppressedIgnored,
+                                micSilencedByOtherApp = false,
+                                latestWaterfallMode = frameMode,
+                                maskingInterventionsCount = cur.maskingInterventionsCount + (if (enteredMasking) 1 else 0),
+                                lastHfFloorDbfs = curHfFloor ?: cur.lastHfFloorDbfs,
+                                lastBarkBandDbfs = curBarkFloor ?: cur.lastBarkBandDbfs,
+                                peakAntiSpamLiftDb = curPeakLift,
+                                barkAntiSpamLiftDb = curBarkLift
+                            )
                         }
-                        _state.value = cur.copy(
-                            isRunning = true,
-                            lastDbfs = sample.dbfs,
-                            latestSample = sample,
-                            spectrumHistory = histObs?.history ?: cur.spectrumHistory,
-                            pendingJournalEntries = nextPendingJournal,
-                            suppressedSelfAudioCount = selfSuppression.suppressedEpisodes,
-                            activeSelfAudioFilterReason = suppressionReasonLabel,
-                            suppressedElectronicsHumCount = usQualification?.suppressedElectronicsEpisodes ?: cur.suppressedElectronicsHumCount,
-                            suppressedIgnoredBeaconCount = usQualification?.suppressedIgnoredRuleEpisodes ?: cur.suppressedIgnoredBeaconCount,
-                            micSilencedByOtherApp = false,
-                            latestWaterfallMode = frameMode,
-                            maskingInterventionsCount = cur.maskingInterventionsCount + (if (enteredMasking) 1 else 0),
-                            lastHfFloorDbfs = curHfFloor ?: cur.lastHfFloorDbfs,
-                            lastBarkBandDbfs = curBarkFloor ?: cur.lastBarkBandDbfs,
-                            peakAntiSpamLiftDb = curPeakLift,
-                            barkAntiSpamLiftDb = curBarkLift
-                        )
 
                         if (sentinelMaskingNow || selfSuppression.suppress) {
                             return@capture
@@ -712,6 +736,28 @@ class SentinelMonitorService : Service() {
         }
     }
 
+    private fun registerMonitorConfigListener(store: MonitorConfigStore) {
+        cachedMonitorConfig = store.loadMonitor()
+        cachedTriggerConfig = store.loadTrigger()
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            cachedMonitorConfig = store.loadMonitor()
+            cachedTriggerConfig = store.loadTrigger()
+        }
+        store.registerChangeListener(listener)
+        monitorConfigStoreRef = store
+        monitorConfigListener = listener
+    }
+
+    private fun unregisterMonitorConfigListener() {
+        val store = monitorConfigStoreRef
+        val listener = monitorConfigListener
+        if (store != null && listener != null) {
+            store.unregisterChangeListener(listener)
+        }
+        monitorConfigStoreRef = null
+        monitorConfigListener = null
+    }
+
     private fun registerBeaconRulesListener() {
         val prefs = applicationContext.getSharedPreferences(BEACON_RULES_PREFS, Context.MODE_PRIVATE)
         cachedBeaconRules = BeaconRuleEngine.deserialize(prefs.getString(KEY_BEACON_RULES, null))
@@ -970,7 +1016,9 @@ class SentinelMonitorService : Service() {
         playbackMonitor?.stop()
         playbackMonitor = null
         unregisterBeaconRulesListener()
+        unregisterMonitorConfigListener()
         unregisterCameraCallback()
+        _latestSampleFlow.value = null
         _state.value = _state.value.copy(
             isRunning = false,
             activeCameraIds = emptySet(),
@@ -1199,6 +1247,8 @@ class SentinelMonitorService : Service() {
 
         private val _state = MutableStateFlow(MonitorServiceState())
         internal val state: StateFlow<MonitorServiceState> = _state.asStateFlow()
+        private val _latestSampleFlow = MutableStateFlow<AudioDiagnostics.Sample?>(null)
+        internal val latestSampleFlow: StateFlow<AudioDiagnostics.Sample?> = _latestSampleFlow.asStateFlow()
 
         fun start(context: Context) {
             val intent = Intent(context, SentinelMonitorService::class.java).setAction(ACTION_START)

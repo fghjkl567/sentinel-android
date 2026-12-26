@@ -318,15 +318,15 @@ class UltrasonicTriggerQualificationGate {
                     suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
                 )
             }
-            // If neither clearly FSK nor steady yet (e.g. speaker/charger fade-in), hold briefly up to 6 frames
-            if (quickClass == UltrasonicClassification.UNDETERMINED && sampleCount < UNDETERMINED_HOLD_FRAMES) {
-                return UltrasonicQualificationDecision(
-                    qualified = false,
-                    pendingConfirmation = true,
-                    suppressedElectronicsEpisodes = suppressedElectronicsEpisodes,
-                    suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
-                )
-            }
+            // When steady-hum filtering is enabled, require confirmed modulation (MODULATED_FSK_BEACON)
+            // rather than firing on UNDETERMINED (e.g., 1 random glitch frame during a steady PSU carrier).
+            return UltrasonicQualificationDecision(
+                qualified = false,
+                pendingConfirmation = !inElectronicsSuppressedEpisode,
+                suppressedAsElectronicsHum = inElectronicsSuppressedEpisode,
+                suppressedElectronicsEpisodes = suppressedElectronicsEpisodes,
+                suppressedIgnoredRuleEpisodes = suppressedIgnoredRuleEpisodes
+            )
         }
 
         inElectronicsSuppressedEpisode = false
@@ -355,6 +355,5 @@ class UltrasonicTriggerQualificationGate {
     companion object {
         private const val HISTORY_CAPACITY = 12
         private const val PSU_CLASSIFICATION_MIN_FRAMES = 4
-        private const val UNDETERMINED_HOLD_FRAMES = 6
     }
 }

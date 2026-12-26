@@ -1749,6 +1749,11 @@ internal fun AppProfilesCard(
     var exportPass by remember { mutableStateOf("") }
     var exportPassConfirm by remember { mutableStateOf("") }
     var exportPassError by remember { mutableStateOf<String?>(null) }
+    var showAutoTuning by remember { mutableStateOf(false) }
+    var showZeroTrustWifi by remember { mutableStateOf(false) }
+    var showSelfTest by remember { mutableStateOf(selfTestReport != null) }
+    var showProfileBackup by remember { mutableStateOf(false) }
+    var showManualProfiles by remember(autoProfileConfig.enabled) { mutableStateOf(!autoProfileConfig.enabled) }
     val allProfiles = remember(customProfiles) {
         AppEnvironmentProfileCatalog.builtIns + customProfiles
     }
@@ -1756,6 +1761,39 @@ internal fun AppProfilesCard(
     val nowMs = System.currentTimeMillis()
     val autoPaused = autoProfileConfig.enabled && autoProfileConfig.isPaused(nowMs)
     val pauseRemainMin = autoProfileConfig.remainingPauseMinutes(nowMs)
+
+    @Composable
+    fun SubSectionHeader(
+        title: String,
+        badge: String,
+        tone: StatusTone,
+        expanded: Boolean,
+        onToggle: () -> Unit
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .clickable(onClick = onToggle),
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${if (expanded) "▴" else "▾"} $title",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                StatusPill(text = badge, tone = tone)
+            }
+        }
+    }
 
     Card(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1809,8 +1847,8 @@ internal fun AppProfilesCard(
                     Text(
                         UiText.get(
                             context,
-                            "Локально анализирует Wi-Fi (защищённый/открытый/улица), текущий шумовой фон (dBFS), смену БС, ВЧ/УЗ-пики и ночные часы — сам подбирает профиль, калибрует порог звука и подстраивает все триггеры (УЗ, пик, лай, USB и ЧС БС).",
-                            "Locally evaluates Wi-Fi (secured/open/mobile), live ambient dBFS floor, cell handovers, HF/US peaks and night hours — picking the profile, calibrating thresholds, and auto-tuning all triggers (US, peak, bark, USB & BS blacklist)."
+                            "Локально анализирует Wi-Fi (Zero-Trust/открытый/улица), 3 полосы звука (общий фон, лай 300–2500 Гц, ВЧ 17.5–21.5 кГц), смену БС и ночные часы — сам калибрует и подстраивает все триггеры.",
+                            "Locally evaluates Wi-Fi (Zero-Trust/open/mobile), 3 audio bands (broadband, 300–2500 Hz bark, 17.5–21.5 kHz HF), cell handovers and night hours — calibrating and tuning all triggers."
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1820,7 +1858,127 @@ internal fun AppProfilesCard(
                         checked = autoProfileConfig.enabled,
                         onCheckedChange = { onUpdateAutoProfileConfig(autoProfileConfig.copy(enabled = it)) }
                     )
+                    if (autoProfileConfig.enabled && autoProfileConfig.autoCalibrateNoiseThreshold) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val floorLabel = autoProfileConfig.lastAmbientDbfs?.let {
+                                    "${it.roundToInt()} dBFS"
+                                } ?: UiText.get(context, "нет замера", "not sampled")
+                                val thrLabel = autoProfileConfig.lastCalibratedThresholdDbfs?.let {
+                                    "${it.roundToInt()} dBFS"
+                                } ?: "—"
+                                val barkFloorLabel = autoProfileConfig.lastBarkFloorDbfs?.let {
+                                    "${it.roundToInt()} dBFS"
+                                } ?: "—"
+                                val barkThrLabel = autoProfileConfig.lastCalibratedBarkThresholdDbfs?.let {
+                                    "${it.roundToInt()} dBFS"
+                                } ?: "—"
+                                val hfFloorLabel = autoProfileConfig.lastHfFloorDbfs?.let {
+                                    "${it.roundToInt()} dBFS"
+                                } ?: "—"
+                                val usPeakLabel = autoProfileConfig.lastCalibratedUsMinPeakDbfs?.let {
+                                    "${it.roundToInt()} dBFS"
+                                } ?: "—"
+                                val usSnrLabel = autoProfileConfig.lastCalibratedUsMinSnrDb?.let {
+                                    "${it.roundToInt()} ${if (isRussian) "дБ" else "dB"}"
+                                } ?: "—"
+                                val tsLabel = if (autoProfileConfig.lastAmbientCalibrationEpochMs > 0L) {
+                                    java.text.SimpleDateFormat("HH:mm:ss", Locale.US)
+                                        .format(java.util.Date(autoProfileConfig.lastAmbientCalibrationEpochMs))
+                                } else {
+                                    UiText.get(context, "ещё не было", "never yet")
+                                }
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Общий фон: $floorLabel → Пик: $thrLabel",
+                                        "Broadband: $floorLabel → Peak: $thrLabel"
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Полоса лая (300–2500 Гц): $barkFloorLabel → Лай: $barkThrLabel",
+                                        "Bark band (300–2500 Hz): $barkFloorLabel → Bark: $barkThrLabel"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "ВЧ-пол (17,5–21,5 кГц): $hfFloorLabel → УЗ: $usPeakLabel / SNR $usSnrLabel",
+                                        "HF floor (17.5–21.5 kHz): $hfFloorLabel → US: $usPeakLabel / SNR $usSnrLabel"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                val maxLift = maxOf(autoProfileConfig.antiSpamPeakLiftDb, autoProfileConfig.antiSpamBarkLiftDb)
+                                if (maxLift >= 1.0) {
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "Анти-спам сдвиг активен: Пик +${autoProfileConfig.antiSpamPeakLiftDb.roundToInt()} дБ · Лай +${autoProfileConfig.antiSpamBarkLiftDb.roundToInt()} дБ",
+                                            "Anti-spam lift active: Peak +${autoProfileConfig.antiSpamPeakLiftDb.roundToInt()} dB · Bark +${autoProfileConfig.antiSpamBarkLiftDb.roundToInt()} dB"
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Последняя калибровка: $tsLabel · 40-й перцентиль по 3 полосам",
+                                        "Last calibration: $tsLabel · robust 40th percentile across 3 bands"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onCalibrateAutoProfileNow,
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                        ) {
+                            Text(UiText.get(context, "Калибровать", "Calibrate"), maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onStart10sTriggerCalibration,
+                            enabled = roomCalibSecondsLeft <= 0,
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                        ) {
+                            Text(
+                                if (roomCalibSecondsLeft > 0) {
+                                    UiText.get(context, "Тишина: ${roomCalibSecondsLeft}с…", "Quiet: ${roomCalibSecondsLeft}s…")
+                                } else {
+                                    UiText.get(context, "Мастер 10 с", "10s wizard")
+                                },
+                                maxLines = 1
+                            )
+                        }
+                    }
                     if (autoProfileConfig.enabled) {
+                        SubSectionHeader(
+                            title = UiText.get(context, "Тонкие настройки авто-профиля", "Auto-Profile fine tuning"),
+                            badge = autoProfileConfig.defenseLevel.shortLabel(isRussian),
+                            tone = if (autoPaused) StatusTone.WARN else StatusTone.OK,
+                            expanded = showAutoTuning,
+                            onToggle = { showAutoTuning = !showAutoTuning }
+                        )
+                    }
+                    if (autoProfileConfig.enabled && showAutoTuning) {
                         RowSwitch(
                             label = UiText.get(context, "Применять автоматически (иначе только подсказка)", "Auto-apply switches (otherwise suggest only)"),
                             checked = autoProfileConfig.applyMode == AutoProfileApplyMode.AUTO_APPLY,
@@ -1854,90 +2012,6 @@ internal fun AppProfilesCard(
                                 },
                                 valueRange = 0f..AutoProfileConfig.MAX_AMBIENT_RECALIBRATE_MINUTES.toFloat()
                             )
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                            ) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    val floorLabel = autoProfileConfig.lastAmbientDbfs?.let {
-                                        "${it.roundToInt()} dBFS"
-                                    } ?: UiText.get(context, "нет замера", "not sampled")
-                                    val thrLabel = autoProfileConfig.lastCalibratedThresholdDbfs?.let {
-                                        "${it.roundToInt()} dBFS"
-                                    } ?: "—"
-                                    val barkFloorLabel = autoProfileConfig.lastBarkFloorDbfs?.let {
-                                        "${it.roundToInt()} dBFS"
-                                    } ?: "—"
-                                    val barkThrLabel = autoProfileConfig.lastCalibratedBarkThresholdDbfs?.let {
-                                        "${it.roundToInt()} dBFS"
-                                    } ?: "—"
-                                    val hfFloorLabel = autoProfileConfig.lastHfFloorDbfs?.let {
-                                        "${it.roundToInt()} dBFS"
-                                    } ?: "—"
-                                    val usPeakLabel = autoProfileConfig.lastCalibratedUsMinPeakDbfs?.let {
-                                        "${it.roundToInt()} dBFS"
-                                    } ?: "—"
-                                    val usSnrLabel = autoProfileConfig.lastCalibratedUsMinSnrDb?.let {
-                                        "${it.roundToInt()} ${if (isRussian) "дБ" else "dB"}"
-                                    } ?: "—"
-                                    val tsLabel = if (autoProfileConfig.lastAmbientCalibrationEpochMs > 0L) {
-                                        java.text.SimpleDateFormat("HH:mm:ss", Locale.US)
-                                            .format(java.util.Date(autoProfileConfig.lastAmbientCalibrationEpochMs))
-                                    } else {
-                                        UiText.get(context, "ещё не было", "never yet")
-                                    }
-                                    Text(
-                                        UiText.get(
-                                            context,
-                                            "Общий фон: $floorLabel → Пик: $thrLabel",
-                                            "Broadband: $floorLabel → Peak: $thrLabel"
-                                        ),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        UiText.get(
-                                            context,
-                                            "Полоса лая (300–2500 Гц): $barkFloorLabel → Лай: $barkThrLabel",
-                                            "Bark band (300–2500 Hz): $barkFloorLabel → Bark: $barkThrLabel"
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        UiText.get(
-                                            context,
-                                            "ВЧ-пол (17,5–21,5 кГц): $hfFloorLabel → УЗ: $usPeakLabel / SNR $usSnrLabel",
-                                            "HF floor (17.5–21.5 kHz): $hfFloorLabel → US: $usPeakLabel / SNR $usSnrLabel"
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    val maxLift = maxOf(autoProfileConfig.antiSpamPeakLiftDb, autoProfileConfig.antiSpamBarkLiftDb)
-                                    if (maxLift >= 1.0) {
-                                        Text(
-                                            UiText.get(
-                                                context,
-                                                "Анти-спам сдвиг активен: Пик +${autoProfileConfig.antiSpamPeakLiftDb.roundToInt()} дБ · Лай +${autoProfileConfig.antiSpamBarkLiftDb.roundToInt()} дБ",
-                                                "Anti-spam lift active: Peak +${autoProfileConfig.antiSpamPeakLiftDb.roundToInt()} dB · Bark +${autoProfileConfig.antiSpamBarkLiftDb.roundToInt()} dB"
-                                            ),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.tertiary
-                                        )
-                                    }
-                                    Text(
-                                        UiText.get(
-                                            context,
-                                            "Последняя калибровка: $tsLabel · 40-й перцентиль по 3 полосам",
-                                            "Last calibration: $tsLabel · robust 40th percentile across 3 bands"
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
                             RowSwitch(
                                 label = UiText.get(
                                     context,
@@ -2057,33 +2131,6 @@ internal fun AppProfilesCard(
                             )
                         }
                     }
-                    Button(
-                        onClick = onCalibrateAutoProfileNow,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
-                    ) {
-                        Text(UiText.get(context, "Откалибровать и подобрать сейчас", "Calibrate & adapt now"))
-                    }
-                    OutlinedButton(
-                        onClick = onStart10sTriggerCalibration,
-                        enabled = roomCalibSecondsLeft <= 0,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
-                    ) {
-                        Text(
-                            if (roomCalibSecondsLeft > 0) {
-                                UiText.get(
-                                    context,
-                                    "Калибровка всех 3 триггеров (тишина): $roomCalibSecondsLeft с…",
-                                    "Calibrating all 3 triggers (stay quiet): ${roomCalibSecondsLeft}s…"
-                                )
-                            } else {
-                                UiText.get(
-                                    context,
-                                    "Мастер калибровки всех 3 триггеров (10 с)",
-                                    "10s room calibration for all 3 triggers"
-                                )
-                            }
-                        )
-                    }
                     roomCalibResult?.let { res ->
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -2150,193 +2197,207 @@ internal fun AppProfilesCard(
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                    Text(
-                        UiText.get(context, "Zero-Trust Wi-Fi (нулевое доверие сетям)", "Zero-Trust Wi-Fi (never trust any network)"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
+                    SubSectionHeader(
+                        title = UiText.get(context, "Zero-Trust Wi-Fi", "Zero-Trust Wi-Fi"),
+                        badge = if (autoProfileConfig.zeroTrustWifi) "Zero-Trust" else UiText.get(context, "Зоны", "Zones"),
+                        tone = if (autoProfileConfig.zeroTrustWifi) StatusTone.OK else StatusTone.WARN,
+                        expanded = showZeroTrustWifi,
+                        onToggle = { showZeroTrustWifi = !showZeroTrustWifi }
                     )
-                    Text(
-                        UiText.get(
-                            context,
-                            "По умолчанию Sentinel не доверяет ни одному Wi-Fi (даже WPA2/WPA3): ЧС БС остаётся строгим (1 пропуск), а УЗ/USB-защита не ослабляется.",
-                            "By default Sentinel never trusts any Wi-Fi (even WPA2/WPA3): BS blacklist stays strict (1 miss) and US/USB defense never relaxes."
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    RowSwitch(
-                        label = UiText.get(context, "Режим Zero-Trust Wi-Fi (не доверять сетям)", "Zero-Trust Wi-Fi mode (trust no networks)"),
-                        checked = autoProfileConfig.zeroTrustWifi,
-                        onCheckedChange = {
-                            onUpdateAutoProfileConfig(autoProfileConfig.copy(zeroTrustWifi = it))
-                        }
-                    )
-                    if (!autoProfileConfig.zeroTrustWifi) {
+                    if (showZeroTrustWifi) {
                         Text(
                             UiText.get(
                                 context,
-                                "Опциональные акустические зоны (SHA-256, без имён сетей): только подсказка акустики помещения.",
-                                "Optional acoustic room zones (SHA-256 only, zero plaintext): room acoustics hint only."
+                                "По умолчанию Sentinel не доверяет ни одному Wi-Fi (даже WPA2/WPA3): ЧС БС остаётся строгим (1 пропуск), а УЗ/USB-защита не ослабляется.",
+                                "By default Sentinel never trusts any Wi-Fi (even WPA2/WPA3): BS blacklist stays strict (1 miss) and US/USB defense never relaxes."
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        RowSwitch(
+                            label = UiText.get(context, "Режим Zero-Trust Wi-Fi (не доверять сетям)", "Zero-Trust Wi-Fi mode (trust no networks)"),
+                            checked = autoProfileConfig.zeroTrustWifi,
+                            onCheckedChange = {
+                                onUpdateAutoProfileConfig(autoProfileConfig.copy(zeroTrustWifi = it))
+                            }
+                        )
+                        if (!autoProfileConfig.zeroTrustWifi) {
+                            Text(
+                                UiText.get(
+                                    context,
+                                    "Опциональные акустические зоны (SHA-256, без имён сетей): только подсказка акустики помещения.",
+                                    "Optional acoustic room zones (SHA-256 only, zero plaintext): room acoustics hint only."
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onMarkCurrentWifiZone(TrustedWifiZone.HOME) },
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                ) {
+                                    Text(UiText.get(context, "Зона → Дом", "Zone → Home"), maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { onMarkCurrentWifiZone(TrustedWifiZone.OFFICE) },
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                ) {
+                                    Text(UiText.get(context, "Зона → Офис", "Zone → Office"), maxLines = 1)
+                                }
+                            }
+                        }
+                        for (entry in autoProfileConfig.trustedWifiZones) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${entry.zone.label(isRussian)} · ${entry.shortTag}" + if (autoProfileConfig.zeroTrustWifi) UiText.get(context, " (игнор: Zero-Trust)", " (ignored: Zero-Trust)") else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = { onRemoveTrustedWifi(entry.hashHex) },
+                                    modifier = Modifier.heightIn(min = 36.dp)
+                                ) {
+                                    Text(UiText.get(context, "Убрать", "Remove"))
+                                }
+                            }
+                        }
+                    }
+
+                    SubSectionHeader(
+                        title = UiText.get(context, "Самотест триггеров (Dry-Run)", "Trigger self-test (Dry-Run)"),
+                        badge = selfTestReport?.let { "${it.passedCount}/${it.items.size} OK" } ?: "Dry-Run",
+                        tone = when (selfTestReport?.overallStatus) {
+                            SelfTestStatus.PASS -> StatusTone.OK
+                            SelfTestStatus.WARN -> StatusTone.WARN
+                            SelfTestStatus.FAIL -> StatusTone.ALERT
+                            null -> StatusTone.NEUTRAL
+                        },
+                        expanded = showSelfTest,
+                        onToggle = { showSelfTest = !showSelfTest }
+                    )
+                    if (showSelfTest) {
+                        OutlinedButton(
+                            onClick = onRunTriggerSelfTest,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                        ) {
+                            Text(UiText.get(context, "Запустить самотест (FSK + БП + Лай + ОС)", "Run self-test (FSK + PSU + Bark + OS)"))
+                        }
+                        selfTestReport?.let { report ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                            ) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            UiText.get(
+                                                context,
+                                                "Итог: ${report.passedCount}/${report.items.size} ОК",
+                                                "Summary: ${report.passedCount}/${report.items.size} PASS"
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        StatusPill(
+                                            text = when (report.overallStatus) {
+                                                SelfTestStatus.PASS -> UiText.get(context, "Готово", "Ready")
+                                                SelfTestStatus.WARN -> UiText.get(context, "Внимание", "Attention")
+                                                SelfTestStatus.FAIL -> UiText.get(context, "Требует правок", "Action needed")
+                                            },
+                                            tone = when (report.overallStatus) {
+                                                SelfTestStatus.PASS -> StatusTone.OK
+                                                SelfTestStatus.WARN -> StatusTone.WARN
+                                                SelfTestStatus.FAIL -> StatusTone.ALERT
+                                            }
+                                        )
+                                    }
+                                    for (item in report.items) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = item.title(isRussian),
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                StatusPill(
+                                                    text = when (item.status) {
+                                                        SelfTestStatus.PASS -> "OK"
+                                                        SelfTestStatus.WARN -> if (isRussian) "Вним." else "Warn"
+                                                        SelfTestStatus.FAIL -> if (isRussian) "Сбой" else "Fail"
+                                                    },
+                                                    tone = when (item.status) {
+                                                        SelfTestStatus.PASS -> StatusTone.OK
+                                                        SelfTestStatus.WARN -> StatusTone.WARN
+                                                        SelfTestStatus.FAIL -> StatusTone.ALERT
+                                                    }
+                                                )
+                                            }
+                                            Text(
+                                                text = item.detail(isRussian),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    if (report.items.any { it.id == "battery_doze" && it.status != SelfTestStatus.PASS }) {
+                                        OutlinedButton(
+                                            onClick = onOpenBatterySettings,
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+                                        ) {
+                                            Text(UiText.get(context, "Открыть настройки батареи Android", "Open Android battery settings"))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SubSectionHeader(
+                        title = UiText.get(context, "Бэкап профилей и правил (.sprofile)", "Profiles & rules backup (.sprofile)"),
+                        badge = "AES-256",
+                        tone = StatusTone.NEUTRAL,
+                        expanded = showProfileBackup,
+                        onToggle = { showProfileBackup = !showProfileBackup }
+                    )
+                    if (showProfileBackup) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
-                                onClick = { onMarkCurrentWifiZone(TrustedWifiZone.HOME) },
+                                onClick = {
+                                    exportPass = ""
+                                    exportPassConfirm = ""
+                                    exportPassError = null
+                                    showProfileExportDialog = true
+                                },
                                 modifier = Modifier.weight(1f).heightIn(min = 44.dp)
                             ) {
-                                Text(UiText.get(context, "Зона → Дом", "Zone → Home"), maxLines = 1)
+                                Text(UiText.get(context, "Экспорт (.sprofile)", "Export (.sprofile)"), maxLines = 1)
                             }
                             OutlinedButton(
-                                onClick = { onMarkCurrentWifiZone(TrustedWifiZone.OFFICE) },
+                                onClick = onRequestImportProfileBackup,
                                 modifier = Modifier.weight(1f).heightIn(min = 44.dp)
                             ) {
-                                Text(UiText.get(context, "Зона → Офис", "Zone → Office"), maxLines = 1)
+                                Text(UiText.get(context, "Импорт (.sprofile)", "Import (.sprofile)"), maxLines = 1)
                             }
-                        }
-                    }
-                    for (entry in autoProfileConfig.trustedWifiZones) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${entry.zone.label(isRussian)} · ${entry.shortTag}" + if (autoProfileConfig.zeroTrustWifi) UiText.get(context, " (игнор: Zero-Trust)", " (ignored: Zero-Trust)") else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedButton(
-                                onClick = { onRemoveTrustedWifi(entry.hashHex) },
-                                modifier = Modifier.heightIn(min = 36.dp)
-                            ) {
-                                Text(UiText.get(context, "Убрать", "Remove"))
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                    Text(
-                        UiText.get(context, "Самотест триггеров и готовности (Dry-Run)", "Trigger & readiness self-test (Dry-Run)"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    OutlinedButton(
-                        onClick = onRunTriggerSelfTest,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
-                    ) {
-                        Text(UiText.get(context, "Запустить самотест (FSK + БП + Лай + ОС)", "Run self-test (FSK + PSU + Bark + OS)"))
-                    }
-                    selfTestReport?.let { report ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                        ) {
-                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        UiText.get(
-                                            context,
-                                            "Итог: ${report.passedCount}/${report.items.size} ОК",
-                                            "Summary: ${report.passedCount}/${report.items.size} PASS"
-                                        ),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    StatusPill(
-                                        text = when (report.overallStatus) {
-                                            SelfTestStatus.PASS -> UiText.get(context, "Готово", "Ready")
-                                            SelfTestStatus.WARN -> UiText.get(context, "Внимание", "Attention")
-                                            SelfTestStatus.FAIL -> UiText.get(context, "Требует правок", "Action needed")
-                                        },
-                                        tone = when (report.overallStatus) {
-                                            SelfTestStatus.PASS -> StatusTone.OK
-                                            SelfTestStatus.WARN -> StatusTone.WARN
-                                            SelfTestStatus.FAIL -> StatusTone.ALERT
-                                        }
-                                    )
-                                }
-                                for (item in report.items) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = item.title(isRussian),
-                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            StatusPill(
-                                                text = when (item.status) {
-                                                    SelfTestStatus.PASS -> "OK"
-                                                    SelfTestStatus.WARN -> if (isRussian) "Вним." else "Warn"
-                                                    SelfTestStatus.FAIL -> if (isRussian) "Сбой" else "Fail"
-                                                },
-                                                tone = when (item.status) {
-                                                    SelfTestStatus.PASS -> StatusTone.OK
-                                                    SelfTestStatus.WARN -> StatusTone.WARN
-                                                    SelfTestStatus.FAIL -> StatusTone.ALERT
-                                                }
-                                            )
-                                        }
-                                        Text(
-                                            text = item.detail(isRussian),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                if (report.items.any { it.id == "battery_doze" && it.status != SelfTestStatus.PASS }) {
-                                    OutlinedButton(
-                                        onClick = onOpenBatterySettings,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
-                                    ) {
-                                        Text(UiText.get(context, "Открыть настройки батареи Android", "Open Android battery settings"))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                    Text(
-                        UiText.get(context, "Бэкап профилей и правил маяков (.sprofile)", "Encrypted profiles & beacon rules backup (.sprofile)"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                exportPass = ""
-                                exportPassConfirm = ""
-                                exportPassError = null
-                                showProfileExportDialog = true
-                            },
-                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
-                        ) {
-                            Text(UiText.get(context, "Экспорт (.sprofile)", "Export (.sprofile)"), maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = onRequestImportProfileBackup,
-                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
-                        ) {
-                            Text(UiText.get(context, "Импорт (.sprofile)", "Import (.sprofile)"), maxLines = 1)
                         }
                     }
                 }
@@ -2423,70 +2484,79 @@ internal fun AppProfilesCard(
                     }
                 )
             }
-            for (profile in allProfiles) {
-                val selected = profile.id == activeProfileId
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
-                        .clickable { onApplyProfile(profile) },
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(
-                        if (selected) 1.5.dp else 1.dp,
-                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                    )
-                ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = profile.displayName(isRussian),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (selected) {
-                                StatusPill(text = UiText.get(context, "Активен", "Active"), tone = StatusTone.OK)
-                            }
-                        }
-                        Text(
-                            text = profile.displayDescription(isRussian),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+            SubSectionHeader(
+                title = UiText.get(context, "Готовые и свои профили (${allProfiles.size})", "Built-in & custom profiles (${allProfiles.size})"),
+                badge = activeProfile?.displayName(isRussian) ?: UiText.get(context, "Свой", "Custom"),
+                tone = if (activeProfile != null) StatusTone.OK else StatusTone.NEUTRAL,
+                expanded = showManualProfiles,
+                onToggle = { showManualProfiles = !showManualProfiles }
+            )
+            if (showManualProfiles) {
+                for (profile in allProfiles) {
+                    val selected = profile.id == activeProfileId
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable { onApplyProfile(profile) },
+                        shape = MaterialTheme.shapes.medium,
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(
+                            if (selected) 1.5.dp else 1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                         )
-                        if (!profile.builtIn) {
-                            OutlinedButton(
-                                onClick = { onDeleteCustomProfile(profile.id) },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(UiText.get(context, "Удалить профиль", "Delete profile"))
+                                Text(
+                                    text = profile.displayName(isRussian),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (selected) {
+                                    StatusPill(text = UiText.get(context, "Активен", "Active"), tone = StatusTone.OK)
+                                }
+                            }
+                            Text(
+                                text = profile.displayDescription(isRussian),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (!profile.builtIn) {
+                                OutlinedButton(
+                                    onClick = { onDeleteCustomProfile(profile.id) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                                ) {
+                                    Text(UiText.get(context, "Удалить профиль", "Delete profile"))
+                                }
                             }
                         }
                     }
                 }
-            }
-            OutlinedTextField(
-                value = newProfileName,
-                onValueChange = { newProfileName = it.take(48) },
-                label = { Text(UiText.get(context, "Название нового профиля (например: Дача / Кафе)", "New profile name (e.g. Cafe / Meeting)")) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = {
-                    val trimmed = newProfileName.trim()
-                    if (trimmed.isNotEmpty()) {
-                        onSaveCustomProfile(trimmed)
-                        newProfileName = ""
-                    }
-                },
-                enabled = newProfileName.trim().isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) {
-                Text(UiText.get(context, "Сохранить текущие настройки как профиль", "Save current settings as profile"))
+                OutlinedTextField(
+                    value = newProfileName,
+                    onValueChange = { newProfileName = it.take(48) },
+                    label = { Text(UiText.get(context, "Название нового профиля (например: Дача / Кафе)", "New profile name (e.g. Cafe / Meeting)")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        val trimmed = newProfileName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onSaveCustomProfile(trimmed)
+                            newProfileName = ""
+                        }
+                    },
+                    enabled = newProfileName.trim().isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(UiText.get(context, "Сохранить текущие настройки как профиль", "Save current settings as profile"))
+                }
             }
             statusMessage?.let { msg ->
                 Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
