@@ -177,6 +177,122 @@ internal fun DeviceHygieneScreen(
                 }
             }
 
+            // Active Microphone Occupancy & Candidates Spoiler
+            if (snapshot != null) {
+                val micReport = remember(snapshot) {
+                    MicOccupancyAnalyzer.evaluate(
+                        activeRecordingCount = snapshot.activeRecordingCount,
+                        sessions = snapshot.activeRecordingSessions,
+                        candidates = snapshot.micPermissionApps
+                    )
+                }
+                var micCandidatesExpanded by remember { mutableStateOf(false) }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (micReport.isBusy) {
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (micReport.isBusy) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                    )
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                UiText.get(context, "Кто занимает микрофон", "Active microphone occupant"),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatusPill(
+                                text = if (micReport.isBusy) {
+                                    UiText.get(context, "Занят: ${micReport.activeCount}", "Busy: ${micReport.activeCount}")
+                                } else {
+                                    UiText.get(context, "Свободен", "Idle")
+                                },
+                                tone = if (micReport.isBusy) StatusTone.ALERT else StatusTone.OK
+                            )
+                        }
+                        Text(
+                            micReport.headline(isRussian),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (micReport.isBusy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                        for (sessionLine in micReport.sessionLines(isRussian)) {
+                            Text("• $sessionLine", style = MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedButton(
+                            onClick = { micCandidatesExpanded = !micCandidatesExpanded },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+                        ) {
+                            Text(
+                                if (micCandidatesExpanded) {
+                                    UiText.get(context, "Скрыть приложения с доступом к микрофону ▲", "Hide apps with microphone access ▲")
+                                } else {
+                                    UiText.get(
+                                        context,
+                                        "Приложения с правом микрофона (${micReport.candidates.size}) ▼",
+                                        "Apps with microphone permission (${micReport.candidates.size}) ▼"
+                                    )
+                                }
+                            )
+                        }
+                        if (micCandidatesExpanded) {
+                            if (micReport.candidates.isEmpty()) {
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Среди видимых приложений сторонних программ с выданным доступом к микрофону не найдено.",
+                                        "No visible third-party apps with granted microphone permission found."
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                for (cand in micReport.candidates.take(12)) {
+                                    val tags = buildList {
+                                        if (cand.hasInternet) add(if (isRussian) "+Интернет" else "+Internet")
+                                        if (cand.isSystemApp) add(if (isRussian) "Системное" else "System")
+                                        if (cand.isTrusted) add(if (isRussian) "Доверенное" else "Trusted")
+                                    }.joinToString(" · ")
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(cand.label, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium))
+                                            if (tags.isNotEmpty()) {
+                                                Text(tags, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = { AppPermissionAuditInspector.openAppPermissions(context, cand.packageName) },
+                                            modifier = Modifier.heightIn(min = 36.dp)
+                                        ) {
+                                            Text(UiText.get(context, "Права", "Perms"))
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                micReport.androidLimit(isRussian),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
             // Camera Activity Monitor + Android 12+ Privacy Dashboard
             Surface(
                 modifier = Modifier.fillMaxWidth(),

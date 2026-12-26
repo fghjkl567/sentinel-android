@@ -157,21 +157,91 @@ internal fun AcousticScreen(
                 }
             }
             if (state.micSilencedByOtherApp) {
+                var micSpoilerExpanded by remember { mutableStateOf(false) }
+                val micReport = remember(state.micSilencedByOtherApp, micSpoilerExpanded) {
+                    if (micSpoilerExpanded) DeviceHygieneInspector.inspectMicOccupancy(context, micSilencedByOtherApp = true) else null
+                }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.errorContainer,
                     shape = MaterialTheme.shapes.medium
                 ) {
-                    Text(
-                        UiText.get(
-                            context,
-                            "Микрофон заглушён Android — другое приложение перехватило запись (в Sentinel приходят нули). Остановите конкурирующее приложение для честного анализа.",
-                            "Microphone silenced by Android — another app took capture priority (Sentinel is receiving zeros). Stop the competing app for live analysis."
-                        ),
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            UiText.get(
+                                context,
+                                "Микрофон заглушён Android — другое приложение перехватило запись (в Sentinel приходят нули). Остановите конкурирующее приложение для честного анализа.",
+                                "Microphone silenced by Android — another app took capture priority (Sentinel is receiving zeros). Stop the competing app for live analysis."
+                            ),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedButton(
+                            onClick = { micSpoilerExpanded = !micSpoilerExpanded },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+                        ) {
+                            Text(
+                                if (micSpoilerExpanded) {
+                                    UiText.get(context, "Скрыть разбор занятости микрофона ▲", "Hide microphone occupant details ▲")
+                                } else {
+                                    UiText.get(context, "Кто занял микрофон? (тип и кандидаты) ▼", "Who claimed the microphone? (type & candidates) ▼")
+                                }
+                            )
+                        }
+                        if (micSpoilerExpanded && micReport != null) {
+                            Text(
+                                micReport.headline(isRussian),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            for (line in micReport.sessionLines(isRussian)) {
+                                Text("• $line", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                            }
+                            if (micReport.candidates.isNotEmpty()) {
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Установленные приложения с правом микрофона (${micReport.candidates.size}):",
+                                        "Installed apps with granted microphone permission (${micReport.candidates.size}):"
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                for (cand in micReport.candidates.take(6)) {
+                                    val netTag = if (cand.hasInternet) UiText.get(context, " · +Интернет", " · +Internet") else ""
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "${cand.label}$netTag",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedButton(
+                                            onClick = { AppPermissionAuditInspector.openAppPermissions(context, cand.packageName) },
+                                            modifier = Modifier.heightIn(min = 36.dp)
+                                        ) {
+                                            Text(UiText.get(context, "Права", "Perms"))
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                micReport.androidLimit(isRussian),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Button(
+                                onClick = { AppPermissionAuditInspector.openPrivacyDashboard(context) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                            ) {
+                                Text(UiText.get(context, "Privacy Dashboard Android (точное имя ПП)", "Android Privacy Dashboard (exact app name)"))
+                            }
+                        }
+                    }
                 }
             }
             Text(
@@ -403,19 +473,63 @@ internal fun AcousticScreen(
                                     BeaconSignalKind.MODULATED_BEACON -> UiText.get(context, "модулированный сигнал", "modulated signal")
                                 }
                                 val classification = UltrasonicSignalClassifier.classify(ultrasonicHistory.toList(), d.kind)
+                                val matchedRule = state.beaconRules.firstOrNull { it.matches(d.frequencyHz) }
+                                val attribution = UltrasonicBeaconIdentifier.identify(
+                                    detection = d,
+                                    classification = classification,
+                                    history = ultrasonicHistory.toList(),
+                                    matchedRule = matchedRule
+                                )
+                                var beaconDetailsExpanded by remember(detailedView) { mutableStateOf(detailedView) }
                                 StatusPill(
-                                    text = "${if (isRussian) classification.titleRu else classification.titleEn} (${classification.confidencePercent}%)",
-                                    tone = when (classification.classification) {
-                                        UltrasonicClassification.MODULATED_FSK_BEACON -> StatusTone.ALERT
-                                        UltrasonicClassification.PSU_OR_DISPLAY_INTERFERENCE -> StatusTone.OK
+                                    text = "${attribution.headline(isRussian)} (${attribution.confidencePercent}%)",
+                                    tone = when {
+                                        attribution.isLikelyThreat -> StatusTone.ALERT
+                                        attribution.family == UltrasonicBeaconFamily.PSU_DISPLAY_CARRIER -> StatusTone.OK
                                         else -> StatusTone.WARN
                                     }
                                 )
                                 Text(
-                                    text = if (isRussian) classification.detailRu else classification.detailEn,
+                                    text = attribution.summary(isRussian),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                OutlinedButton(
+                                    onClick = { beaconDetailsExpanded = !beaconDetailsExpanded },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+                                ) {
+                                    val count = attribution.reasons(isRussian).size
+                                    Text(
+                                        if (beaconDetailsExpanded) {
+                                            UiText.get(context, "Скрыть идентификацию и параметры маяка ▲", "Hide beacon identification & parameters ▲")
+                                        } else {
+                                            UiText.get(context, "Подробный разбор маяка ($count парам.) ▼", "Beacon identification details ($count) ▼")
+                                        }
+                                    )
+                                }
+                                if (beaconDetailsExpanded) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        shape = MaterialTheme.shapes.small
+                                    ) {
+                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            for (reason in attribution.reasons(isRussian)) {
+                                                Text("• $reason", style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            Text(
+                                                UiText.get(context, "Что делать: ", "Next step: ") + attribution.advice(isRussian),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                attribution.honestLimit(isRussian),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
                                 if (d.action == BeaconAction.IGNORE) {
                                     Text(
                                         UiText.get(

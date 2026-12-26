@@ -335,19 +335,137 @@ internal fun CellularScreen(
                         }
                     }
                 }
-                for (finding in state.findings) {
-                    val severity = when (finding.severity) {
-                        CellularRiskAnalyzer.Severity.INFO -> UiText.get(context, "Информация", "Info")
-                        CellularRiskAnalyzer.Severity.LOW -> UiText.get(context, "Низкий", "Low")
-                        CellularRiskAnalyzer.Severity.MODERATE -> UiText.get(context, "Умеренный риск", "Moderate risk")
+                val servingKey = remember(state.snapshot.serving) {
+                    val s = state.snapshot.serving
+                    val mcc = s?.mcc?.takeIf { it.isNotBlank() }
+                    val mnc = s?.mnc?.takeIf { it.isNotBlank() }
+                    val area = s?.areaCode?.takeIf { it >= 0L }
+                    val cid = s?.cellId?.takeIf { it >= 0L }
+                    if (s != null && mcc != null && mnc != null && area != null && cid != null) {
+                        CellTowerKey(s.technology, mcc, mnc, area, cid)
+                    } else null
+                }
+                val servingBlacklisted = servingKey != null && state.blacklistRules.blacklistEnabled &&
+                    state.blacklistedCells.any { it.key == servingKey }
+                val servingTrusted = servingKey != null && servingKey in state.trustedCells
+                val servingVerdict = remember(state.findings, servingBlacklisted, servingTrusted, state.snapshot.serving?.technology) {
+                    CellTowerVerdictAnalyzer.evaluateServingVerdict(
+                        findings = state.findings,
+                        isBlacklisted = servingBlacklisted,
+                        isTrusted = servingTrusted,
+                        servingTechnology = state.snapshot.serving?.technology
+                    )
+                }
+                if (state.findings.isNotEmpty()) {
+                    var verdictSpoilerExpanded by remember(detailedView, servingVerdict.level) {
+                        mutableStateOf(detailedView)
                     }
-                    val titleColor = when (finding.severity) {
-                        CellularRiskAnalyzer.Severity.MODERATE -> MaterialTheme.colorScheme.error
-                        CellularRiskAnalyzer.Severity.LOW -> MaterialTheme.colorScheme.tertiary
-                        CellularRiskAnalyzer.Severity.INFO -> MaterialTheme.colorScheme.onSurface
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = when (servingVerdict.level) {
+                            CellVerdictLevel.DANGEROUS -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f)
+                            CellVerdictLevel.SUSPICIOUS -> MaterialTheme.colorScheme.surfaceContainerHigh
+                            else -> MaterialTheme.colorScheme.surface
+                        },
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(
+                            if (servingVerdict.level == CellVerdictLevel.DANGEROUS) 1.5.dp else 1.dp,
+                            when (servingVerdict.level) {
+                                CellVerdictLevel.DANGEROUS -> MaterialTheme.colorScheme.error
+                                CellVerdictLevel.SUSPICIOUS -> MaterialTheme.colorScheme.tertiary
+                                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            }
+                        )
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    servingVerdict.headline(isRussian),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = when (servingVerdict.level) {
+                                        CellVerdictLevel.DANGEROUS -> MaterialTheme.colorScheme.error
+                                        CellVerdictLevel.SUSPICIOUS -> MaterialTheme.colorScheme.tertiary
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StatusPill(
+                                    text = when (servingVerdict.level) {
+                                        CellVerdictLevel.DANGEROUS -> UiText.get(context, "Опасно", "Dangerous")
+                                        CellVerdictLevel.SUSPICIOUS -> UiText.get(context, "Подозрительно", "Suspicious")
+                                        CellVerdictLevel.WATCH -> UiText.get(context, "Внимание", "Watch")
+                                        CellVerdictLevel.NORMAL -> UiText.get(context, "Норма", "Normal")
+                                    },
+                                    tone = when (servingVerdict.level) {
+                                        CellVerdictLevel.DANGEROUS -> StatusTone.ALERT
+                                        CellVerdictLevel.SUSPICIOUS -> StatusTone.WARN
+                                        CellVerdictLevel.WATCH -> StatusTone.NEUTRAL
+                                        CellVerdictLevel.NORMAL -> StatusTone.OK
+                                    }
+                                )
+                            }
+                            Text(
+                                servingVerdict.summary(isRussian),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(
+                                onClick = { verdictSpoilerExpanded = !verdictSpoilerExpanded },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                            ) {
+                                val factorCount = servingVerdict.factors.size
+                                Text(
+                                    if (verdictSpoilerExpanded) {
+                                        UiText.get(context, "Скрыть разбор причин БС ▲", "Hide tower risk breakdown ▲")
+                                    } else {
+                                        UiText.get(
+                                            context,
+                                            "Почему БС так оценена? ($factorCount фактор.) ▼",
+                                            "Why this tower verdict? ($factorCount factor(s)) ▼"
+                                        )
+                                    }
+                                )
+                            }
+                            if (verdictSpoilerExpanded) {
+                                for (factor in servingVerdict.factors) {
+                                    val severity = when (factor.severity) {
+                                        CellularRiskAnalyzer.Severity.INFO -> UiText.get(context, "Информация", "Info")
+                                        CellularRiskAnalyzer.Severity.LOW -> UiText.get(context, "Низкий", "Low")
+                                        CellularRiskAnalyzer.Severity.MODERATE -> UiText.get(context, "Умеренный риск", "Moderate risk")
+                                    }
+                                    val titleColor = when (factor.severity) {
+                                        CellularRiskAnalyzer.Severity.MODERATE -> MaterialTheme.colorScheme.error
+                                        CellularRiskAnalyzer.Severity.LOW -> MaterialTheme.colorScheme.tertiary
+                                        CellularRiskAnalyzer.Severity.INFO -> MaterialTheme.colorScheme.onSurface
+                                    }
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        shape = MaterialTheme.shapes.small
+                                    ) {
+                                        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("$severity: ${factor.title}", style = MaterialTheme.typography.labelLarge, color = titleColor)
+                                            Text(factor.explanation, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                                Text(
+                                    UiText.get(context, "Рекомендация: ", "Advice: ") + servingVerdict.advice(isRussian),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    servingVerdict.honestLimit(isRussian),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
-                    Text("$severity: ${finding.title}", style = MaterialTheme.typography.labelLarge, color = titleColor)
-                    Text(finding.explanation, style = MaterialTheme.typography.bodySmall)
                 }
                 val servingCells = remember(observations) { observations.filter { it.registered } }
                 val neighborCells = remember(observations) { observations.filterNot { it.registered } }
@@ -449,11 +567,61 @@ internal fun CellularScreen(
                                     }
                                 )
                             }
-                            RadioChannelDecoder.decode(cell.technology, cell.channelNumber, state.activeRegion?.ituRegion)?.let { decoded ->
+                            val decodedChannel = remember(cell.technology, cell.channelNumber, state.activeRegion?.ituRegion) {
+                                RadioChannelDecoder.decode(cell.technology, cell.channelNumber, state.activeRegion?.ituRegion)
+                            }
+                            decodedChannel?.let { decoded ->
                                 Text(
                                     UiText.get(context, "Диапазон: ", "Band: ") + DiagnosticsDisplay.decodedChannel(decoded, isRussian),
                                     style = MaterialTheme.typography.bodySmall
                                 )
+                            }
+                            val towerSuspicion = remember(
+                                cell, isBlacklisted, isTrusted, checkStatus, state.activeRegion, decodedChannel, state.findings
+                            ) {
+                                CellTowerVerdictAnalyzer.evaluateTowerCardReason(
+                                    technology = cell.technology,
+                                    signalDbm = cell.signalDbm,
+                                    isBlacklisted = isBlacklisted,
+                                    isTrusted = isTrusted,
+                                    checkStatus = checkStatus,
+                                    activeRegion = state.activeRegion,
+                                    decodedBand = decodedChannel,
+                                    isServing = cell.registered,
+                                    servingFindings = if (cell.registered) state.findings else emptyList()
+                                )
+                            }
+                            if (towerSuspicion != null) {
+                                var towerReasonExpanded by remember(key) { mutableStateOf(false) }
+                                OutlinedButton(
+                                    onClick = { towerReasonExpanded = !towerReasonExpanded },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp)
+                                ) {
+                                    Text(
+                                        "${towerSuspicion.shortReason(isRussian)} ${if (towerReasonExpanded) "▲" else "▼"}"
+                                    )
+                                }
+                                if (towerReasonExpanded) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                        shape = MaterialTheme.shapes.small
+                                    ) {
+                                        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            for (line in towerSuspicion.reasons(isRussian)) {
+                                                Text(
+                                                    "• $line",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (towerSuspicion.level == CellVerdictLevel.DANGEROUS) {
+                                                        MaterialTheme.colorScheme.error
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             if (detailedView) {
                                 Text(cell.identity, style = MaterialTheme.typography.bodySmall)

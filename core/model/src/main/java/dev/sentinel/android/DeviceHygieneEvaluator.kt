@@ -31,7 +31,9 @@ data class DeviceHygieneSnapshot(
     val usbDataConnected: Boolean? = null,
     val enabledAccessibilityServiceCount: Int? = null,
     val buildTestKeys: Boolean? = null,
-    val uptimeDays: Int? = null
+    val uptimeDays: Int? = null,
+    val activeRecordingSessions: List<ActiveRecordingSessionInfo> = emptyList(),
+    val micPermissionApps: List<MicCandidateApp> = emptyList()
 )
 
 data class HygieneItem(

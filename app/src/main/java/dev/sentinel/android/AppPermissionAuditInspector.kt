@@ -113,6 +113,64 @@ internal object AppPermissionAuditInspector {
         )
     }
 
+    /**
+     * Zero-extra-permission list of launcher-visible installed apps (excluding Sentinel itself)
+     * that currently hold a GRANTED RECORD_AUDIO permission.
+     */
+    fun inspectRecordAudioHolders(context: Context): List<MicCandidateApp> {
+        val appContext = context.applicationContext
+        val pm = appContext.packageManager
+        val selfPackage = appContext.packageName
+        val trusted = loadTrusted(appContext)
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(launcherIntent, 0)
+            }
+        }.getOrDefault(emptyList())
+
+        val seen = hashSetOf<String>()
+        val result = mutableListOf<MicCandidateApp>()
+        for (ri in resolved) {
+            val pkgName = ri.activityInfo?.packageName ?: continue
+            if (pkgName == selfPackage || !seen.add(pkgName)) continue
+            val info = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(pkgName, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(pkgName, PackageManager.GET_PERMISSIONS)
+                }
+            }.getOrNull() ?: continue
+            val appInfo = info.applicationInfo ?: continue
+            val req = info.requestedPermissions ?: emptyArray()
+            val flags = info.requestedPermissionsFlags ?: IntArray(0)
+            var hasMic = false
+            var hasNet = false
+            for (i in req.indices) {
+                if (i >= flags.size || (flags[i] and PackageInfo.REQUESTED_PERMISSION_GRANTED) == 0) continue
+                when (req[i]) {
+                    android.Manifest.permission.RECORD_AUDIO -> hasMic = true
+                    android.Manifest.permission.INTERNET -> hasNet = true
+                }
+            }
+            if (!hasMic) continue
+            val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            val label = runCatching { pm.getApplicationLabel(appInfo).toString() }.getOrDefault(pkgName)
+            result += MicCandidateApp(
+                packageName = pkgName,
+                label = label,
+                hasInternet = hasNet,
+                isSystemApp = isSystem,
+                isTrusted = pkgName in trusted
+            )
+        }
+        return result
+    }
+
     fun openAppPermissions(context: Context, packageName: String) {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.fromParts("package", packageName, null)

@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
+import android.media.MediaRecorder
 import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
@@ -47,11 +49,15 @@ internal object DeviceHygieneInspector {
         }.getOrNull()
 
         val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val activeSessions = readActiveRecordingSessions(audioManager)
         val activeRecordingCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && audioManager != null) {
-            runCatching { audioManager.activeRecordingConfigurations.size }.getOrNull()
+            activeSessions?.size
         } else {
             null
         }
+        val micPermissionApps = runCatching {
+            AppPermissionAuditInspector.inspectRecordAudioHolders(app)
+        }.getOrDefault(emptyList())
         val externalInputs = if (audioManager != null) {
             runCatching {
                 audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
@@ -75,7 +81,62 @@ internal object DeviceHygieneInspector {
             usbDataConnected = usbDataConnected,
             enabledAccessibilityServiceCount = enabledAccessibilityCount,
             buildTestKeys = buildTestKeys,
-            uptimeDays = uptimeDays
+            uptimeDays = uptimeDays,
+            activeRecordingSessions = activeSessions.orEmpty(),
+            micPermissionApps = micPermissionApps
+        )
+    }
+
+    fun inspectMicOccupancy(context: Context, micSilencedByOtherApp: Boolean = false): MicOccupancyReport {
+        val app = context.applicationContext
+        val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val sessions = readActiveRecordingSessions(audioManager)
+        val candidates = runCatching {
+            AppPermissionAuditInspector.inspectRecordAudioHolders(app)
+        }.getOrDefault(emptyList())
+        return MicOccupancyAnalyzer.evaluate(
+            activeRecordingCount = sessions?.size,
+            sessions = sessions.orEmpty(),
+            candidates = candidates,
+            micSilencedByOtherApp = micSilencedByOtherApp
+        )
+    }
+
+    private fun readActiveRecordingSessions(audioManager: AudioManager?): List<ActiveRecordingSessionInfo>? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || audioManager == null) return null
+        return runCatching {
+            audioManager.activeRecordingConfigurations.map { cfg -> mapRecordingConfig(cfg) }
+        }.getOrNull()
+    }
+
+    private fun mapRecordingConfig(cfg: AudioRecordingConfiguration): ActiveRecordingSessionInfo {
+        val sourceKind = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            when (cfg.clientAudioSource) {
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION -> MicAudioSourceKind.VOICE_COMMUNICATION
+                MediaRecorder.AudioSource.VOICE_RECOGNITION -> MicAudioSourceKind.VOICE_RECOGNITION
+                MediaRecorder.AudioSource.CAMCORDER -> MicAudioSourceKind.CAMCORDER
+                MediaRecorder.AudioSource.MIC -> MicAudioSourceKind.MIC
+                MediaRecorder.AudioSource.UNPROCESSED -> MicAudioSourceKind.UNPROCESSED
+                MediaRecorder.AudioSource.VOICE_PERFORMANCE -> MicAudioSourceKind.VOICE_PERFORMANCE
+                else -> MicAudioSourceKind.OTHER
+            }
+        } else {
+            MicAudioSourceKind.OTHER
+        }
+        val deviceLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { cfg.audioDevice?.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() } }.getOrNull()
+        } else null
+        val sampleRate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { cfg.format?.sampleRate?.takeIf { it > 0 } }.getOrNull()
+        } else null
+        val silenced = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { cfg.isClientSilenced }.getOrNull()
+        } else null
+        return ActiveRecordingSessionInfo(
+            sourceKind = sourceKind,
+            deviceLabel = deviceLabel,
+            sampleRateHz = sampleRate,
+            silenced = silenced
         )
     }
 
