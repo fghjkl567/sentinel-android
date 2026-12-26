@@ -1,10 +1,19 @@
-# Building and publishing a signed release
+# Сборка и публикация подписанного релиза
 
-Before reading signing credentials, the workflow checks the tag, version and latest push CI for the exact default-branch (`main`) tip. The required jobs are `build`, `vault-instrumented`, `audio-api23` and `release-validation`. Local checks cannot satisfy this gate.
+[English](RELEASING.en.md) · [Распространение](DISTRIBUTION.md) · [CI/CD](CI_CD.md) · [Разработка](DEVELOPMENT.md)
 
-## One-time signing setup
+Все официальные релизы Sentinel (`v0.1.0`–`v0.2.5+`) подписываются единым сертификатом, чтобы обновления устанавливались поверх без потери PIN, журнала и зашифрованных API-ключей.
 
-Generate the release keystore on a trusted offline machine. Keep at least one encrypted backup in a separate secure location.
+- **SHA-256 сертификата подписи:** `f939981b73abab0e33b797c93358d5dbc5b160869c6d0b111f2459b142bccb90`
+- **Заголовок GitHub Release:** `Sentinel <version>` (без `Android` и префикса `v` в заголовке; git-тег — `v<version>`)
+- **Именование артефактов:**
+  - `sentinel-<version>.apk` — полная сборка (совместима с фильтром [obtainium.json](obtainium.json));
+  - `sentinel-offline-<version>.apk` — автономная сборка без разрешения `android.permission.INTERNET`;
+  - `SHA256SUMS.txt` — контрольные суммы всех файлов релиза.
+
+## 1. Первичная настройка ключа подписи
+
+Создайте release-keystore на доверенной офлайн-машине и храните зашифрованную резервную копию отдельно. Никогда не коммитьте keystore, `signing.env` или пароли в Git.
 
 ```bash
 keytool -genkeypair -v \
@@ -14,41 +23,35 @@ keytool -genkeypair -v \
   -validity 10000
 ```
 
-Do not commit `sentinel-release.jks` or its passwords to Git.
+Для CI-публикации закодируйте keystore в одну строку Base64 (`base64 -w0 sentinel-release.jks`) и добавьте секреты в **Settings → Secrets and variables → Actions**:
 
-Encode the keystore as one Base64 line:
-
-- Linux: `base64 -w0 sentinel-release.jks`
-- macOS: `base64 < sentinel-release.jks | tr -d '\n'`
-
-In GitHub, open **Settings → Secrets and variables → Actions** and create these repository secrets:
-
-| Secret | Value |
+| Secret | Значение |
 |---|---|
-| `ANDROID_KEYSTORE_BASE64` | Base64 output of the keystore file |
-| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
-| `ANDROID_KEY_ALIAS` | `sentinel` (or the alias selected above) |
-| `ANDROID_KEY_PASSWORD` | Private-key password |
+| `ANDROID_KEYSTORE_BASE64` | Base64 содержимое keystore |
+| `ANDROID_KEYSTORE_PASSWORD` | Пароль keystore |
+| `ANDROID_KEY_ALIAS` | `sentinel` или выбранный alias |
+| `ANDROID_KEY_PASSWORD` | Пароль приватного ключа |
 
-The workflow decodes the keystore into the ephemeral runner's temporary directory. The file is not committed or uploaded as an artifact.
+## 2. Предрелизная подготовка
 
-## Publish
+1. Обновите `versionCode` и `versionName` в [app/build.gradle.kts](../app/build.gradle.kts).
+2. Добавьте заметки версии в `fastlane/metadata/android/{ru-RU,en-US}/changelogs/<versionCode>.txt` и [CHANGELOG.md](CHANGELOG.md).
+3. Выполните последовательно (не одной командой Gradle):
+   ```bash
+   ./gradlew fastCheck
+   ./gradlew assembleRelease
+   ./gradlew -Psentinel.offline=true assembleRelease
+   ```
+4. Проверьте подпись обоих APK через `apksigner verify --print-certs` (совпадение SHA-256 сертификата) и отсутствие `android.permission.INTERNET` в `sentinel-offline-<version>.apk`.
+5. Проверьте `AndroidKeyStoreIntegrationTest` (`scripts/run-local-ci.sh`) и in-place обновление `adb install -r` на тестовом устройстве без потери PIN/ключей.
 
-Only after RC acceptance, physical-device and same-signature upgrade checks, verified production signing and explicit owner approval, create a version tag on the approved commit. The workflow is triggered by matching `v*` tags, but the release ref gate requires a stable `vMAJOR.MINOR.PATCH` tag matching versionName, the exact current default-branch (`main`) tip and a successful latest Android CI push run with all four required jobs. It checks these before signing secrets are read. This does not replace protected branches/tags or an approval-protected signing environment. Do not push a test tag to exercise CI. Example for an authorized future release:
+## 3. Публикация релиза
 
-```bash
-git tag -a v0.1.0 -m "Sentinel Android v0.1.0"
-git push origin v0.1.0
-```
+Публикация выполняется только после явного одобрения владельца проекта на проверенном `HEAD` ветки `main`.
 
-The read-only `release` job calls `tools/build_signed_release.sh` via Gradle Wrapper 8.9, with build cache and parallel execution, no `clean` or configuration cache. It runs `testReleaseUnitTest`, `lintRelease`, `assembleRelease` and `bundleRelease`, verifies the APK/AAB, creates `SHA256SUMS.txt`, and stages curated release notes from `docs/releases/<tag>.md`. The key is removed before artifact upload. Only the separate tag-only `publish` job has `contents: write`; it downloads the verified files, rechecks the manifest, and publishes the release with `app-release.apk`, `app-release.aab` and `SHA256SUMS.txt`.
+- **Через CI (`.github/workflows/release.yml`):** запускается аннотированным тегом `vMAJOR.MINOR.PATCH` (`git tag -a v0.2.5 -m "Sentinel 0.2.5"`). До чтения секретов `tools/verify_release_ref.py` сверяет тег, `versionName`, вершину `main` и успешный Android CI (`build`, `vault-instrumented`, `audio-api23`, `release-validation`). Отдельная job `publish` публикует проверенные артефакты и `SHA256SUMS.txt`.
+- **Локальная публикация владельцем:** после прохождения `fastCheck`, проверки подписей `apksigner` и формирования `SHA256SUMS.txt` для `sentinel-<version>.apk` и `sentinel-offline-<version>.apk` создаётся аннотированный тег `v<version>` и релиз через GitHub API/CLI.
 
-## Key custody
+## 4. Хранение ключа
 
-The signing key is part of the app's long-term update identity. Restrict access to the GitHub Actions secrets, keep an encrypted offline backup, and never rotate or replace the keystore casually. Anyone with repository write access and access to the signing secrets can publish an update under the same signing identity.
-
-A release is not considered successful until the tag workflow completes successfully and the APK/AAB signatures and installation/update path have been verified on physical devices.
-
-## Signature validation
-
-CI exercises release APK/AAB using an ephemeral key, without production secrets or publishing. The tag workflow runs `tools/verify_release.sh`: APK verification with `apksigner`, certificate comparison with the configured alias, AAB verification with `jarsigner -strict`, and SHA-256 output before publishing. The temporary keystore is removed even on failure. Ephemeral-key validation does not establish production-key availability or identity.
+Ключ подписи определяет идентичность приложения при обновлениях. Ограничьте доступ к keystore и секретам, держите зашифрованную офлайн-копию и не меняйте ключ без крайней необходимости.

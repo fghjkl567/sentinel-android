@@ -60,7 +60,7 @@ The debug APK is created under `app/build/outputs/apk/debug/`. CI publishes it a
 - Test OpenCellID with invalid key, unknown cell, timeout and network failure.
 - Verify APK/AAB signing and in-place upgrade.
 
-See [RELEASING.md](RELEASING.md) for signing details.
+See [RELEASING.en.md](RELEASING.en.md) for signing details.
 
 ## Sentinel design
 

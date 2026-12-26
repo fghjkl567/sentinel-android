@@ -1,94 +1,69 @@
-# Sentinel Duress Mode — security design
+# Sentinel Duress Mode — проектирование безопасности
 
-Status: implemented in Android (`DuressAndGuestPinStore`, `DuressDestructionCoordinator`, `VaultDestructionMarker`, `LockScreens`). Opt-in only after explicit consequence acknowledgement.
+Статус: реализовано в Android (`DuressAndGuestPinStore`, `DuressDestructionCoordinator`, `VaultDestructionMarker`, `LockScreens`). Включается пользователем явно после подтверждения последствий.
 
-## Goal
+## Цель
 
-Offer an optional app-level lock with two independent credentials:
+Два независимых кода:
+- **Основной PIN/пароль** открывает Sentinel.
+- **Duress PIN/пароль** запускает настроенное экстренное действие и никогда не открывает защищённое хранилище.
 
-- **Primary PIN/password** unlocks Sentinel normally.
-- **Duress PIN/password** starts the user-configured emergency response and never opens the protected vault.
+Функция выключена по умолчанию. Пользователь явно включает её, задаёт оба кода, подтверждает последствия и проверяет настройку.
 
-The feature is opt-in. The user must explicitly enable it, set both credentials, confirm the recovery consequences, and test the configuration before activation.
+## Кроссплатформенные требования
 
-## Cross-platform compatibility requirements
+- Хранилище, маршрутизацию credentials, события и политику держать за платформенно-независимыми интерфейсами.
+- Документировать криптографические форматы и версии схем.
+- Использовать нативные хранилища ключей: Android Keystore, Apple Keychain/Secure Enclave и механизмы настольных ОС.
+- Не предполагать одинаковые аппаратные гарантии, биометрию, фоновые ограничения или семантику удаления.
+- Платформенный код держать в адаптерах; Android API не должны проникать в общий core.
+- Поддерживать матрицу ОС, архитектур, минимальных версий и форматов дистрибуции.
+- Не понижать шифрование и не экспортировать ключи открытым текстом ради совместимости.
+- Если платформа не обеспечивает гарантию, отключить функцию и объяснить ограничение.
 
-Sentinel is intended to support a broad platform and device matrix, not become an Android-only product. The Android implementation is the first platform adapter, not the definition of the whole security design.
+## Область действия
 
-- Keep vault, credential-routing, event and policy logic behind platform-neutral interfaces.
-- Keep cryptographic formats and versioned data schemas documented and interoperable across supported clients.
-- Use each platform's native secure key store: Android Keystore, Apple Keychain/Secure Enclave where available, and the appropriate OS credential/key store on desktop.
-- Never assume identical hardware-backed key support, biometric behavior, background execution, or secure deletion semantics across platforms. Detect capabilities and report limitations.
-- Keep platform-specific code in adapters; do not leak Android-only APIs such as Android Keystore into the shared core.
-- Maintain a build matrix for supported operating systems, CPU architectures, minimum OS versions, and distribution formats. Build variants are not separate security implementations.
-- Test vault migration and recovery compatibility between supported Sentinel versions and platforms. Do not silently downgrade encryption or export plaintext keys to achieve compatibility.
-- If a platform cannot safely provide a required guarantee, disable that specific feature there and explain why rather than simulate support.
+Duress Mode может отозвать доступ только к данным Sentinel. Обычное Android-приложение не может стереть ОС, данные других приложений или всё устройство.
 
-## Scope and honest limits
+Экстренное действие использует криптографическое стирание: уничтожает ключ vault и обёрнутые копии под контролем Sentinel, затем удаляет зашифрованные записи и кэш приложения по возможности. Wear-leveling флеш-памяти не позволяет гарантировать перезапись физических ячеек. Чувствительные данные должны быть зашифрованы с момента создания. Удалённое стирание и сетевые запросы не выполняются.
 
-Duress Mode can revoke access to Sentinel's own protected data. A normal Android application cannot erase Android itself, other applications' data, or the whole device. Desktop and mobile platform permissions also differ; Sentinel must not claim a universal device wipe.
+## Сценарий
 
-The emergency action should use cryptographic erasure: destroy the app-held vault key (and any wrapped copies under Sentinel's control), then remove the app's encrypted records and metadata best-effort. Flash storage wear-levelling means overwriting individual physical flash cells cannot be guaranteed. The cryptographic key must therefore protect all sensitive vault content from the moment it is created.
+1. App Lock необязателен и выключен по умолчанию.
+2. Пользователь задаёт основной и отдельный Duress PIN; одинаковые значения запрещены.
+3. Приложение объясняет необратимое уничтожение защищённого vault Sentinel.
+4. Пользователь повторно вводит оба кода.
+5. Основной PIN открывает приложение; Duress PIN запускает экстренное действие без отличимого визуального сообщения.
+6. Отдельное действие удаления данных Sentinel защищено основной аутентификацией.
 
-It does not remotely wipe a device, contact a server, disable an operating system, or attempt to bypass OS security controls.
+## Криптографическая схема
 
-## Proposed user experience
+- Определить платформенно-независимые интерфейсы vault/key-provider.
+- Генерировать случайный DEK криптографически стойким генератором.
+- Шифровать записи AEAD, например AES-256-GCM, с уникальным nonce.
+- Оборачивать DEK системным защищённым ключом; не хранить DEK открытым текстом.
+- Для PIN использовать уникальную соль и дорогую password KDF; предпочтителен проверенный Argon2id.
+- Сравнивать verifier в constant time; не логировать PIN, соли, verifier и ключи.
+- Не смешивать ключ vault с обычными настройками.
 
-1. Optional app lock: off by default; user may enable it in Settings.
-2. User chooses a primary credential and a distinct duress credential. Reject identical credentials.
-3. Explain clearly that the duress credential permanently destroys Sentinel's protected vault and cannot be undone.
-4. Require the user to re-enter both credentials to verify setup.
-5. On the lock screen, either credential is accepted. Primary opens the app; duress starts the configured response and does not reveal which path was taken.
-6. Provide a separate, clearly labelled ordinary “Erase Sentinel data” action in Settings, protected by primary authentication.
+## Экстренное действие и ошибки
 
-## Cryptographic design
+[Контракт M27](VAULT_EVENT_CONTRACT.md) требует сначала завершить M26 и проверку безопасности. В приложении доступна экстренная блокировка без удаления данных. Сценарий ниже пока отключён. Настройка, подтверждение и пробная проверка PIN не должны его запускать.
 
-- Define a platform-neutral vault/key-provider interface; implement its first adapter using Android Keystore.
-- Generate a random data-encryption key (DEK) using the platform's cryptographically secure random source.
-- Encrypt vault records with an authenticated encryption scheme such as AES-256-GCM, using a unique nonce per encryption. Document the format and parameters so other clients can interoperate.
-- Wrap the DEK with a key held in the platform secure key store; do not store the DEK in plaintext.
-- Derive credential verifiers using a deliberately costly password KDF with a unique random salt per credential. Prefer a vetted Argon2id implementation; if dependency and platform review do not permit it, choose a vetted, platform-compatible alternative with calibrated work factor. Never store PINs/passwords.
-- Compare verifiers in constant time. Do not log credentials, verifiers, salts, or key material.
-- Keep primary and duress verifiers indistinguishable in storage layout and metadata as far as practical.
-- Keep the vault key separate from non-sensitive app preferences so deleting the vault does not corrupt the OS or unrelated app state.
+1. Остановить диагностику и заблокировать интерфейс. До необратимых действий записать маркер уничтожения и проверить его чтением. Закрыть все сеансы даже при ошибке записи.
+2. При запуске проверить маркер до открытия сеанса и создания ключей. Неполный, нечитаемый или неизвестный маркер блокирует доступ и удаление. Сообщить о незавершённой операции без раскрытия причины активации. Отсутствие отдельного файла не подтверждает завершение.
+3. При полном маркере повторить отзыв всех применимых ключей, включая оба формата при прерванной миграции. Проверить отсутствие имён ключей и недоступность самих ключей. Убедиться, что обычный вход не открывает старый журнал. При проверке не создавать ключи взамен отозванных.
+4. Только после подтверждения отзыва по возможности удалить шифротекст, файлы миграции, временные копии и кэши приложения. Сохранять маркер при сбоях и повторных попытках. Восстановление должно работать без сети.
+5. Разрешать создание нового хранилища только после проверки очистки и отдельного подтверждения сброса. Создавать независимые ключи. Перезапуск, обычный PIN и повторное срабатывание не должны снимать маркер или возвращать доступ к старым записям.
 
-## Emergency response
+При запуске и возврате на экран приложение блокирует доступ, если найден маркер или его файл `.new` либо `.bak`. Незавершённая или неоднозначная запись запрещает очистку. При запуске данные не удаляются и не сбрасываются.
 
-The [M27 contract](VAULT_EVENT_CONTRACT.en.md) requires M26 and security review first. The app currently exposes only non-destructive Emergency Lock. The steps below describe a future response. Setup, confirmation and rehearsal must never enter it.
+**До выпуска** остаются единое восстановление при запуске, проверка сценария сброса, испытания прерываний с обоими форматами и проверка на физическом устройстве. Пока проверки очистки работают в отдельных хранилищах. Для уведомлений контактам нужны отдельное согласие и проверка безопасности.
 
-1. Stop diagnostics and lock the interface. Persist the destruction marker and read it back before irreversible work. Close all sessions even if the write fails.
-2. On startup check the marker before opening a session or creating keys. A partial, unreadable or unknown marker blocks access and deletion. Report an unresolved state without exposing the trigger. Never infer completion from a missing file.
-3. With a complete marker, retry revocation of all applicable keys, including both sides of interrupted migration. Check alias absence and key lookup. Confirm that ordinary unlock cannot read the old journal. Do not create replacement keys during verification.
-4. Only after confirmed revocation, remove remaining ciphertext, migration files, temporary copies and app-owned caches where possible. Keep the marker across failures and retries. Local recovery must work offline.
-5. Allow a new vault only through a separate, explicitly confirmed reset after cleanup is verified. Generate independent keys. A restart, ordinary PIN or repeated trigger must never reset the marker or reopen old records.
+Если удаление ключа не удалось, сообщить, что стирание не подтверждено. При прерывании повторить отзыв ключа и очистку, не восстанавливая старый ключ. Не переходить на plaintext storage и не сохранять резервные ключи в preferences, логах или облаке.
 
-On launch and resume, the app blocks access if the marker or its `.new` or `.bak` file exists. An unfinished or ambiguous write cannot authorize cleanup. Startup never triggers deletion or reset.
+## Тестирование и этапы
 
-**Open release checks.** The isolated stores enforce local cleanup checks. A coordinated startup recovery path, reviewed reset flow, interruption tests across both formats and physical device validation are still pending. Contact notification requires separate consent and review.
+Проверить маршрутизацию primary/duress, запрет одинаковых кодов, rate limiting, отзыв ключа, невозможность расшифровать старый ciphertext, остановку процесса во время очистки и отсутствие секретов в логах. Деструктивное поведение объяснять явно; скрытые триггеры запрещены.
 
-## Failure handling
-
-- If secure key deletion fails, report that erasure could not be confirmed and do not claim success.
-- If cleanup is interrupted, retry key revocation and cleanup on next launch, without restoring the old key.
-- Never silently fall back to plaintext storage.
-- Never store backups of the vault key in preferences, logs, cloud sync, or exported diagnostic files.
-
-## Safety and testing
-
-- Unit-test primary and duress credential routing, identical-credential rejection, lockout/rate limiting, and disabled-mode behavior.
-- Instrumentation-test secure key revocation and verify old ciphertext cannot be decrypted afterward.
-- Test process death and reboot during emergency cleanup.
-- Verify logs and crash reports contain no credential or key material.
-- Make the destructive behavior explicit during setup; no hidden trigger or deceptive UI.
-- Document that cryptographic erasure applies only to Sentinel-controlled data and cannot guarantee forensic removal of every physical flash remnant.
-- Run the same shared-core test vectors on every supported platform and maintain platform-specific security tests.
-
-## Implementation milestones
-
-1. Define platform-neutral vault, credential and key-provider interfaces plus versioned encrypted data format.
-2. Implement the Android secure-storage adapter and encrypted local vault.
-3. Add optional lock screen and primary credential.
-4. Add duress credential routing with explicit setup confirmation.
-5. Add cryptographic erasure and restart-safe cleanup.
-6. Add platform adapters incrementally; verify compatibility with the shared test vectors.
-7. Complete security review and device testing before enabling the feature in a release build.
+Этапы: платформенно-независимые интерфейсы; Android secure-storage adapter; основной PIN; Duress routing; криптографическое стирание и восстановление после прерывания; дополнительные платформы; security review и тестирование устройств.

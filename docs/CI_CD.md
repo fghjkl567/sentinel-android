@@ -1,12 +1,13 @@
 # CI/CD Sentinel — архитектура и эксплуатация (M39)
 
-[English](CI_CD.en.md) · [Разработка](DEVELOPMENT.md) · [Релиз](RELEASING.ru.md)
+[English](CI_CD.en.md) · [Разработка](DEVELOPMENT.md) · [Релиз](RELEASING.md)
 
 
-## Актуальная конфигурация (`main`)
+## Актуальная конфигурация (`main` / `0.2.5`)
 
-- Основной workflow `.github/workflows/android-ci.yml`: `build` запускает `:app:fastCheck` (JVM-тесты `:core:model:test` + `:app:testDebugUnitTest`, JaCoCo >= 80%/80% на критических классах хранилища, Android Lint) и собирает debug + instrumentation APK; `vault-instrumented` проверяет smoke и реальный набор `AndroidKeyStoreIntegrationTest` + `deviceTest` на API 29 (после переноса unit-тестов на JVM); `audio-api23` проверяет smoke и `AudioDiagnosticsTest` на API 23; `release-validation` собирает и проверяет подпись release APK/AAB на временном ключе.
-- Релизный workflow `.github/workflows/release.yml` и `tools/verify_release_ref.py`: проверяют тег `vMAJOR.MINOR.PATCH` на вершине ветки по умолчанию (`main`, с совместимостью для `master`), успешный push CI, затем подписывают и публикуют `app-release.apk`, `app-release.aab`, `SHA256SUMS.txt` и курируемые заметки `docs/releases/<tag>.md`.
+- Основной workflow `.github/workflows/android-ci.yml`: `build` запускает `:app:fastCheck` (`535` JVM-тестов: `:core:model:test` + `:app:testDebugUnitTest`, JaCoCo >= 80%/80% на 8 критических классах хранилища — фактически `98.0% / 87.3%`, Android Lint `0` ошибок) и собирает debug + instrumentation APK; `vault-instrumented` проверяет smoke и `AndroidKeyStoreIntegrationTest` + `deviceTest` на API 29; `audio-api23` проверяет smoke и `AudioDiagnosticsTest` на API 23; `release-validation` собирает и проверяет подпись release APK/AAB на временном ключе.
+- Локальный полный контур `scripts/run-local-ci.sh [--offline]`: прогоняет `fastCheck` и `AndroidKeyStoreIntegrationTest` на выделенных AOSP-эмуляторах API 23 / 34 / 35 (`SENTINEL_API`).
+- Релизный workflow `.github/workflows/release.yml` и [RELEASING.md](RELEASING.md): проверяют тег `vMAJOR.MINOR.PATCH` на вершине `main`; каноничные артефакты релизов именуются `sentinel-<version>.apk`, `sentinel-offline-<version>.apk` и `SHA256SUMS.txt`.
 
 ## Исторический срез конфигурации — 2026-12-18
 

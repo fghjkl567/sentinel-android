@@ -3,10 +3,11 @@
 [Russian](CI_CD.md) · [Development](DEVELOPMENT.en.md) · [Release](RELEASING.en.md)
 
 
-## Current configuration (`main`)
+## Current configuration (`main` / `0.2.5`)
 
-- Primary workflow `.github/workflows/android-ci.yml`: `build` runs `:app:fastCheck` (`:core:model:test` + `:app:testDebugUnitTest`, JaCoCo >= 80%/80% on critical vault classes, Android Lint) and builds debug + instrumentation APKs; `vault-instrumented` runs smoke and the real `AndroidKeyStoreIntegrationTest` + `deviceTest` suite on API 29 (after unit tests migrated to JVM); `audio-api23` runs smoke and `AudioDiagnosticsTest` on API 23; `release-validation` builds and verifies release APK/AAB signatures using an ephemeral key.
-- Release workflow `.github/workflows/release.yml` and `tools/verify_release_ref.py`: validate `vMAJOR.MINOR.PATCH` against the default branch (`main`, retaining `master` compatibility) and latest successful push CI before reading signing secrets, then sign and publish `app-release.apk`, `app-release.aab`, `SHA256SUMS.txt`, and curated notes from `docs/releases/<tag>.md`.
+- Primary workflow `.github/workflows/android-ci.yml`: `build` runs `:app:fastCheck` (`535` JVM tests across `:core:model:test` + `:app:testDebugUnitTest`, JaCoCo >= 80%/80% on 8 critical vault classes — currently `98.0% / 87.3%`, `0` Android Lint errors) and builds debug + instrumentation APKs; `vault-instrumented` runs smoke and `AndroidKeyStoreIntegrationTest` + `deviceTest` on API 29; `audio-api23` runs smoke and `AudioDiagnosticsTest` on API 23; `release-validation` builds and verifies release APK/AAB signatures with an ephemeral key.
+- Local verification runner `scripts/run-local-ci.sh [--offline]`: runs `fastCheck` plus `AndroidKeyStoreIntegrationTest` on dedicated AOSP API 23 / 34 / 35 emulators (`SENTINEL_API`).
+- Release workflow `.github/workflows/release.yml` and [RELEASING.en.md](RELEASING.en.md): validate `vMAJOR.MINOR.PATCH` against `main`; canonical release assets are named `sentinel-<version>.apk`, `sentinel-offline-<version>.apk`, and `SHA256SUMS.txt`.
 
 ## Historical operational snapshot — 2026-12-18
 

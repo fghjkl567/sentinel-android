@@ -38,7 +38,7 @@
 - [x] Add adjustable room noise-floor calibration (3–30 s median baseline with `+dB` delta) and automatic 50/60 Hz mains-hum markers from the regional profile
 - [x] GitHub Actions debug build, JVM tests, Android Lint and APK artifact workflow
 - [x] Tag-triggered signed APK/AAB workflow (requires signing secrets)
-- [ ] Configure signing secrets and publish first signed release
+- [x] Configure signing and publish signed releases (`v0.1.0`–`v0.2.5`: `sentinel-<version>.apk` and `sentinel-offline-<version>.apk`, see [CHANGELOG](CHANGELOG.md))
 
 ## 0.2 — device privacy
 - [x] Installed-app permission inventory honoring Android 11+ package-visibility rules (`AppAuditScreen` / `AppPermissionAuditor` / `AppPermissionAuditInspector`, without `QUERY_ALL_PACKAGES`)
@@ -190,7 +190,7 @@
 ## Security notes
 - In Diagnostics the PIN initially gates app access. **Protect journal with PIN** optionally migrates the AES-256-GCM journal to a random key protected by both the PIN and Android Keystore. After migration a cold start requires the PIN, even with auto-lock off.
 - The PIN verifier is a salted PBKDF2 result additionally keyed with a non-exportable Android Keystore HMAC key. This is not a substitute for vault encryption.
-- Duress Mode and Guest PIN are implemented (`DuressAndGuestPinStore`, `DuressDestructionCoordinator`, `EmergencyContactNotifier`), disabled by default, and require explicit acknowledgement of irreversible key revocation; setup and verification never erase data. Physical Android 6.0 validation and signed production release remain open.
+- Duress Mode and Guest PIN are implemented (`DuressAndGuestPinStore`, `DuressDestructionCoordinator`, `EmergencyContactNotifier`), disabled by default, and require explicit acknowledgement of irreversible key revocation; setup and verification never erase data. Physical Android 6.0 validation remains open; signed releases `0.1.0`–`0.2.5` are published.
 - Duress Mode must not promise a full-device wipe or reliable NAND overwrite. Its supported target is cryptographic erasure of Sentinel-controlled data followed by best-effort file cleanup.
 - Guest access, if implemented, is a restricted projection of explicitly allowed data; it must not require a second full data store. Storage constraints apply across all features, not only the vault.
 - At least one completed CI run has passed. Debug APKs are temporary CI artifacts, not signed production releases.

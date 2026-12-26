@@ -41,7 +41,7 @@ CI собирает debug и instrumentation APK в `build` с `--build-cache --
 
 - `main` — основная ветка репозитория (default branch); релизные теги `vMAJOR.MINOR.PATCH` ставятся на проверенный `HEAD` ветки `main`.
 - Текущая политика `tools/verify_release_ref.py` проверяет default branch (`main`, с поддержкой `master` для совместимости) перед чтением production-секретов подписи.
-- Физические устройства проверяются отдельно на тестовых данных (см. [RELEASING.ru.md](RELEASING.ru.md)).
+- Физические устройства проверяются отдельно на тестовых данных (см. [RELEASING.md](RELEASING.md)).
 
 ## Результат сборки
 
@@ -73,7 +73,7 @@ CI публикует APK как временный artifact. Он не подп
 - OpenCellID: ошибочный ключ, неизвестная ячейка, timeout, сетевой отказ.
 - Подпись APK/AAB и проверка обновления поверх предыдущей версии.
 
-Подробности подписи см. в [RELEASING.ru.md](RELEASING.ru.md).
+Подробности подписи см. в [RELEASING.md](RELEASING.md).
 
 ## Дизайн Sentinel
 

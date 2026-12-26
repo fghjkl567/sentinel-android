@@ -152,7 +152,7 @@ cd sentinel-android
 | Полная история версий (`0.1.0`–`0.2.5`) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
 | Архитектура и карта исходников | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) |
 | Модель угроз и политика приватности | [docs/THREAT_MODEL_AND_HARDENING.md](docs/THREAT_MODEL_AND_HARDENING.md) · [docs/PRIVACY.md](docs/PRIVACY.md) |
-| Локальный CI, эмуляторы и релиз | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [docs/RELEASING.ru.md](docs/RELEASING.ru.md) |
+| Локальный CI, эмуляторы и релиз | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [docs/RELEASING.md](docs/RELEASING.md) |
 | Полный индекс документации | [docs/README.md](docs/README.md) |
 
 </details>

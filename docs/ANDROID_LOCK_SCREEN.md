@@ -1,51 +1,51 @@
-# Sentinel Android — App Lock and Duress PIN
+# Sentinel Android — блокировка приложения и Duress PIN
 
-Status: implemented in Android (`AppLockStore`, `DuressAndGuestPinStore`, `DuressDestructionCoordinator`, `LockScreens`). Optional PIN lock, optional Duress PIN (with fail-closed cryptographic erasure and offline startup recovery), and optional Guest PIN are available in Settings → Privacy.
+Статус: реализовано в Android (`AppLockStore`, `DuressAndGuestPinStore`, `DuressDestructionCoordinator`, `LockScreens`). Опциональная PIN-блокировка, опциональный Duress PIN (с fail-closed криптографическим стиранием и офлайн-восстановлением при старте) и опциональный Guest PIN доступны в «Настройки → Приватность».
 
-## User flow
+## Сценарий пользователя
 
-### First launch
-- Show the Sentinel dashboard and a clear optional App Lock setup entry.
-- App Lock is disabled by default. Do not silently enable it.
-- Explain that Android device screen lock remains separate; Sentinel's PIN protects only Sentinel.
+### Первый запуск
+- Показать панель Sentinel и необязательную настройку App Lock.
+- App Lock выключен по умолчанию.
+- Объяснить, что системная блокировка Android не зависит от PIN Sentinel.
 
-### Enable App Lock
-1. User enables “Require PIN when opening Sentinel”.
-2. User creates a primary PIN (minimum 6 digits; allow a longer passphrase in a later iteration).
-3. User confirms the primary PIN.
-4. Offer “Set emergency PIN (Duress Mode)” as a separate optional step.
-5. Explain in plain language that entering the emergency PIN destroys Sentinel's encrypted vault and cannot be undone. It does not factory-reset Android or erase other apps.
-6. User creates and confirms a distinct emergency PIN. Reject a PIN equal to the primary PIN.
-7. Show a final review and require explicit confirmation before enabling Duress Mode.
+### Включение App Lock
+1. Пользователь включает требование PIN при открытии Sentinel.
+2. Создаёт основной PIN (не менее 6 цифр).
+3. Подтверждает основной PIN.
+4. Отдельно предложить Duress Mode.
+5. Объяснить, что Duress PIN уничтожит зашифрованный vault Sentinel без возможности восстановления, но не сбросит Android и не удалит другие приложения.
+6. Пользователь создаёт отдельный Duress PIN. Совпадение с основным запрещено.
+7. Показать итоговую сводку и запросить явное подтверждение.
 
-### Subsequent launches
-- Display a neutral numeric keypad and a generic “Unlock Sentinel” prompt.
-- Primary PIN: unlock normally.
-- Duress PIN: stop active Sentinel diagnostics, revoke the Sentinel vault key, remove Sentinel-controlled encrypted records best-effort, then return to a first-run state.
-- Do not display a toast, notification, or distinctive animation that reveals which credential was entered.
-- A wrong PIN gives a generic error. Apply escalating delay and a bounded verification rate; do not lock the user out permanently.
+### Последующие запуски
+- Показывать нейтральную цифровую клавиатуру и запрос «Разблокировать Sentinel».
+- Основной PIN: обычная разблокировка.
+- Duress PIN: остановить диагностику, отозвать ключ vault, удалить Sentinel-записи по возможности и перейти к первому запуску.
+- Не показывать уведомление или анимацию, раскрывающую выбранный сценарий.
+- Неверный PIN вызывает общее сообщение и возрастающую задержку; постоянная блокировка пользователя не допускается.
 
-## Android-specific security requirements
+## Требования безопасности Android
 
-- Store no PIN or password in plaintext, logs, analytics, crash reports, or exported diagnostics.
-- Use Android Keystore for non-exportable key material. Keep the vault key separate from UI preferences and event-log configuration.
-- Use a vetted password KDF and per-credential random salt; calibrate work factor on supported minimum devices. A short numeric PIN has limited entropy, so rate limiting is mandatory.
-- Use authenticated encryption for vault content; never create the vault in plaintext and encrypt it later.
-- Android backup is disabled for sensitive app state; verify backup/data-extraction rules for supported Android versions.
-- Hide sensitive screen content from recent-app previews where feasible; do not claim this prevents all screen capture.
-- Respect Android lifecycle: lock on process recreation and according to the user's configurable background timeout.
-- Biometric unlock may be added later as a convenience path, but must not replace the primary and duress credential distinction. Do not let biometrics accidentally bypass duress routing.
-- If Keystore deletion or cleanup fails, show an accurate failure state on the next normal launch; never claim data was erased when key revocation was not confirmed.
+- Не хранить PIN/пароли в открытом виде, логах, аналитике или crash reports.
+- Использовать Android Keystore для неэкспортируемых ключей; ключ vault отделить от UI preferences.
+- Использовать проверенную password KDF и уникальную соль; для короткого PIN обязательны ограничения частоты попыток.
+- Шифровать vault с самого начала.
+- Отключить Android backup для чувствительных данных и проверить data-extraction rules.
+- По возможности скрывать содержимое в превью недавних приложений, не обещая защиту от любого снимка экрана.
+- Учитывать lifecycle Android и настраиваемую задержку блокировки.
+- Биометрия не должна обходить различие primary/duress credentials.
+- При ошибке удаления ключа не заявлять об успешном стирании.
 
-## Settings
+## Настройки
 
 - App Lock: On/Off.
-- Lock timing: immediately / after 1 minute / after 5 minutes / after 15 minutes.
-- Change primary PIN (requires current primary PIN).
-- Change Duress PIN (requires current primary PIN).
-- Duress Mode: On/Off (turning it off requires primary authentication and clear confirmation).
-- Erase Sentinel vault now (separate, clearly labelled action requiring primary authentication).
+- Интервал блокировки: сразу / 1 / 5 / 15 минут; текущая реализация поддерживает также 30 и 60 минут.
+- Изменение основного PIN — после ввода текущего.
+- Изменение Duress PIN — после основной аутентификации.
+- Duress Mode: On/Off с явным подтверждением.
+- Отдельное удаление vault Sentinel после основной аутентификации.
 
-## Scope boundary
+## Границы
 
-Duress Mode applies only to data Sentinel controls. A standard Android app cannot factory-reset the phone or erase other apps' data. Physical flash remnants and copies outside Sentinel's control cannot be guaranteed erased. The UI and documentation must say this plainly.
+Duress Mode касается только данных Sentinel. Обычное Android-приложение не может сбросить телефон или стереть данные других приложений. Нельзя гарантировать удаление физических остатков на flash и копий вне контроля Sentinel.
