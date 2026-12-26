@@ -1,179 +1,122 @@
-# Sentinel architecture
+# Sentinel Architecture
+
+[Русский](ARCHITECTURE.md) · [Code map](../ARCHITECTURE_MAP.md) · [ADR register](ARCHITECTURE_DECISIONS.en.md) · [Documentation hub](README.en.md)
 
 ## Overview
 
-Sentinel is a native Kotlin and Jetpack Compose Android app. The UI coordinates independent diagnostic components using public Android APIs. Results are processed locally except for an OpenCellID request explicitly initiated by the user.
+Sentinel is a native Kotlin (`2.4.21`) and Jetpack Compose Material 3 Android application split into two Gradle modules: a pure-Kotlin domain/DSP engine (`:core:model`, zero `android.*` dependencies) and the Android shell (`:app`, `minSdk 23`, `targetSdk 35`). The UI coordinates **12 independent toggleable modules** (`11` in the `offline` build with `INTERNET` stripped). Every diagnostic calculation runs locally on-device; external tower lookups (BeaconDB, Unwired Labs, OpenCellID) and online map tiles run only on explicit user choice.
 
-## Components
+## Component Diagram
+
+```mermaid
+flowchart TB
+    UI["Jetpack Compose · MainActivity (5 tabs, 12 modules)"]
+    UI --> Audio["AcousticViewModel · AudioDiagnostics"]
+    UI --> Trig["SentinelMonitorService · TriggerActionExecutor"]
+    UI --> Mask["AudioMaskingViewModel · AudioMaskingEngine"]
+    UI --> Cell["CellularViewModel · HybridCellRepository"]
+    UI --> Map["MapLayerViewModel · MapLayerScreen"]
+    UI --> Priv["PrivacyViewModel · EventLogger"]
+    UI --> Lock["AppLockStore · LockSession · DuressDestructionCoordinator"]
+    Audio -->|PCM in RAM| FFT["SpectrumAnalyzer · UltrasonicBeaconDetector"]
+    Trig -->|in-memory rules| TrEng["AcousticTriggerEngine · DeviceAudioSelfFilter"]
+    Cell -->|Room / heuristics| Risk["CellularRiskAnalyzer · RegionRadioCatalog"]
+    Cell -. opt-in .-> Net["BeaconDbApi · UnwiredLabsApi · OpenCellIdLookup"]
+    Priv -->|AES-256-GCM| Vault["EncryptedVaultStore · PinEncryptedVaultStore"]
+```
+
+## Core Components
 
 | Component | Responsibility | Boundary |
 |---|---|---|
-| `MainActivity` | Thin Compose host: screen routing (`LockScreens`, `PinActionForm`, `*Screen`), permissions, lifecycle and `FLAG_SECURE` | No expensive data processing or inline screen layouts |
-| `AcousticViewModel` | Manages acoustic capture state, threshold and spectrum history (`AcousticUiState`) for `AcousticScreen` | Single `CaptureOwner`; stops capture on backgrounding and clears readings on lock |
-| `AudioDiagnostics` | Starts/stops `AudioRecord`, receives PCM | Raw audio is not persisted by default |
-| `AudioMaskingEngine` | Locally plays generated noise (`NoiseGenerator`: white, pink, speech-shaped) over `AudioTrack` with audio-focus and `ACTION_AUDIO_BECOMING_NOISY` handling | Separate playback path; never captures microphone audio, never emits ultrasound (ADR-04), and does not guarantee protection from every recording method |
-| `NoiseGenerator` | Pure-Kotlin zero-allocation PCM-16 noise generator (`WHITE`, `PINK`, `SPEECH_SHAPED`) | Zero allocations inside the audio loop; enforces an 85% safe gain ceiling |
-| `WirelessPrivacyController` | [planned] Reads radio-interface state and opens system panels | A regular app cannot freely change protected system settings |
-| `LocationFusionAnalyzer` | [planned] Correlates available GNSS, Wi-Fi and cellular observations | Estimates sources and uncertainty; does not guarantee surveillance detection |
-| `MapPresentation` | [planned] Renders the map and observation layers through the selected provider | Does not collect location itself; providers have different APIs, licenses and key requirements |
-| `SpectrumAnalyzer` | FFT and frequency bands | Does not calibrate the microphone or prove ultrasonic sensitivity |
-| `NoiseFloorCalibrator` | Adjustable room noise-floor calibration (3–30 s median baseline and `+dB` delta) | Operates in memory on dBFS; not an SPL calibration |
-| `UltrasonicBeaconDetector` | Isolated `>= 17.5 kHz` narrowband peak analyzer and rule engine (`ASK` / `NOTIFY_LOG` / `IGNORE`) | Requires `>= 44.1 kHz`; narrow peaks may come from electronics rather than beacons |
-| `SpectrumPeakHold` | In-memory FFT band peak-hold tracker (*Peak Hold*) | Resets on lock or explicit clear |
+| `MainActivity` | Thin Compose host: 5 tabs, `LazyModelHandle` for 12 modules, `LockScreens`, `PinActionForm`, permissions, lifecycle and `FLAG_SECURE` | No heavy data processing or blocking I/O on the main thread |
+| `SentinelModule` | Registry of 12 toggleable modules (`11` in `offline`), quick navigation and region policy (`AUTO`/`ISO2`/`OFF`) | Disabling a module immediately stops its resources and clears memory |
+| `AcousticViewModel` | Manages live acoustic capture, thresholds, calibration and rolling spectrum history (`AcousticUiState`) for `AcousticScreen` | Single `CaptureOwner`; tab-gated UI throttling; clears state on lock |
+| `AudioDiagnostics` | Starts/stops `AudioRecord` and reads PCM into reusable buffers | Never writes raw audio to disk; bounded by handset microphone hardware |
+| `SentinelMonitorService` | Opt-in `ForegroundService` (`microphone`) for background ultrasonic monitoring, cached `beacon_rules` matching and mic-hijack detection (`isClientSilenced`, API 29+) | Zero disk I/O in the audio loop; defaults to quiet `NOTIFY_ONLY` alerts and never steals foreground focus |
+| `AcousticTriggerEngine` | Ultrasonic (`17.5–21.5 kHz`), acoustic-peak and bark triggers with modal PSU-hum rejection and post-reaction cooldown restart | Pure Kotlin (`:core:model`); a spectral peak is never forensic proof of surveillance |
+| `TriggerBandCalibrator` | 10-second 3-band room calibration (`1–4`, `4–10`, `17.5–21.5 kHz`) and automatic threshold tuning | Operates on relative dBFS in RAM; not a calibrated SPL meter |
+| `DeviceAudioSelfFilter` | Suppresses false triggers caused by Android's own notifications and media playback together with `AndroidDevicePlaybackMonitor` | Uses public Android playback APIs without root |
+| `TriggerSelfTestEvaluator` | 1-second Self-Test validating synthetic FSK beacon detection, PSU hum filtering and OS permissions | Records and transmits zero user data |
+| `AutoAdaptiveProfile` | Auto-protection profile and context adaptation (including Zero-Trust Wi-Fi by default with SHA-256 trusted-zone hashes) | Never weakens protection on unknown Wi-Fi; stores no plaintext SSIDs in logs |
+| `AudioMaskingEngine` | Local playback of generated noise (`NoiseGenerator`) and/or SAF tracks over `AudioTrack` with audio focus and `ACTION_AUDIO_BECOMING_NOISY` | Separate playback path; never captures mic audio or emits ultrasound (ADR-04) |
+| `AudioMaskingService` | `ForegroundService` (`mediaPlayback`) for background masking playback with persistent notification and Stop action | Stops immediately on lock or explicit user stop |
+| `NoiseGenerator` | Pure-Kotlin zero-allocation PCM-16 noise generator (`WHITE`, `PINK`, `SPEECH_SHAPED`) | Zero allocations inside the audio loop; enforces an 85% amplitude ceiling |
+| `SpectrumAnalyzer` | FFT (`HANN`/`HAMMING`/`BLACKMAN`/`RECTANGULAR`) and bands strictly bounded by the Nyquist limit | Does not calibrate physical mic response or guarantee ultrasonic pickup |
+| `NoiseFloorCalibrator` | Adjustable room noise-floor calibration (3–30 s median baseline and `+dB` delta) | Operates in RAM on dBFS; not an SPL calibration |
+| `UltrasonicBeaconDetector` | Isolated `>= 17.5 kHz` narrowband analyzer, modal PSU-hum filter and rule engine (`ASK` / `NOTIFY_LOG` / `IGNORE`) | Requires `>= 44.1 kHz`; narrowband peaks may come from nearby electronics |
+| `SpectrumPeakHold` | In-memory FFT band peak-hold tracker (*Peak Hold*) | Resets on lock or manual clear |
 | `PitchDownPreviewGenerator` | Synthesizes a quiet audible pitch-down preview of a `>= 17.5 kHz` peak on demand | Triggered only by explicit tap; amplitude capped at 22% |
 | `RoomCheckEvaluator` | Four-step "Room Check" wizard aggregator (noise floor, HF band, device hygiene, radio perimeter) | Reflects device-observable signals, not proof of absence of concealed hardware |
-| `CellularDiagnostics` | Reads cell fields exposed by Android | Availability depends on API, OEM, modem and carrier |
-| `CellularRiskAnalyzer` | Explainable anomaly heuristics (including regional context via `RegionRadioCatalog` and `RadioChannelDecoder`) | Not a forensic conclusion |
-| `RadioChannelDecoder` | Offline 3GPP channel decoder (`ARFCN`/`UARFCN`/`EARFCN`/`NR-ARFCN` to band and MHz) | Does not scan RF directly; relies on Android-exposed fields |
-| `RegionRadioCatalog` | Two-tier offline MCC registry (~240 ITU-T E.212 entries), ITU Regions 1–3, 50/60 Hz mains and 2G/3G sunset overrides | Dated reference table; never forensic proof of spoofing |
-| `DiagnosticReportFormatter` | Formats a redacted Markdown report for Android SAF export (`ACTION_CREATE_DOCUMENT`) | Excludes raw audio, PINs, API keys, Cell ID/TAC/LAC, coordinates and journal entry text |
-| `CellularViewModel` | Manages local cell snapshots, risk findings and OpenCellID lookup state (`CellularUiState`) for `CellularScreen` | On lock, cancels in-flight work, clears key, cache and observations, and discards late results |
-| `OpenCellIdLookup` | Explicit external database lookup | No request without user action; API key is not persisted |
-| `HybridCellRepository` | Offline-first hybrid cell verification (`CellTowerDatabase` Room → BeaconDB API → Unwired Labs API), automatic Room caching and 2G downgrade detection (`Downgrade2GAlert`) | International providers only; redirects disabled and no silent network requests |
-| `SafeTelephonyCellProvider` | Safe wrapper over `TelephonyManager` for reading serving and neighbor `CellTower` entries | Requires `ACCESS_FINE_LOCATION`; handles `SecurityException` and OEM quirks |
-| `PrivacyViewModel` | Owns Sentinel permission inspection and local event journal UI state (`PrivacyUiState`) for `PrivacyScreen` | Serializes journal updates; on lock, cancels in-flight I/O, clears loaded events from memory and discards late results |
-| `DeviceHygieneEvaluator` | Evaluates local device hygiene (screen lock, ADB, security patch, active recording sessions, external audio inputs / `Mic-Lock`) | Pure Kotlin without Android SDK; cannot reveal third-party recording app names without root |
-| `DeviceHygieneInspector` | Reads public system flags and `AudioManager` input/recording state with zero extra permissions | Field availability depends on API level (active recordings API 24+) and OEM behavior |
-| `DeviceHygieneViewModel` | Refreshes device hygiene off the main thread (`DeviceHygieneUiState`) for `DeviceHygieneScreen` | On lock or module disable, cancels refresh and clears in-memory snapshot |
-| `RadioPerimeterEvaluator` | Evaluates the "Private meeting" / passive radio-perimeter checklist (airplane mode, Wi-Fi, Bluetooth, NFC, location) | Pure Kotlin without Android SDK; reflects OS flags rather than physical RF silence |
-| `RadioPerimeterInspector` | Passively reads radio-interface flags via public Android APIs with zero extra permissions | Never toggles protected system settings silently |
-| `RadioPerimeterViewModel` | Refreshes radio-perimeter state off the main thread (`RadioPerimeterUiState`) for `RadioPerimeterScreen` | On lock or module disable, cancels refresh and clears in-memory snapshot |
-| `BleTrackerEvaluator` | Passive BLE tracker advertising classifier (Apple Find My, Samsung SmartTag, Tile, Google FMDN, Chipolo) | No background scanning by default; nearby trackers may belong to passersby |
-| `WifiSecurityEvaluator` | Passive Wi-Fi cipher classifier (Open, WEP, WPA1, WPA2, WPA3, OWE) and duplicate-SSID mismatch detector | Does not prove an evil-twin attack on its own |
-| `WirelessAuditInspector` | Passively reads Android's Wi-Fi scan cache on explicit user refresh | Never runs hidden background BLE/Wi-Fi scans |
-| `PrivacyInspector` | Inspects Sentinel's own declared permissions | Does not inventory all installed apps |
-| `AppLockStore` | PIN verifier, retry delays and lock preferences | PIN is not cryptographically bound to vault access |
-| `ProfileViewModel` | Refreshes the snapshot off the main thread and exposes `ProfileUiState` to the host of `ProfileScreen` | Keeps the latest result in memory and honors permission changes during inspection |
-| `DeviceCapabilityProfile` | Local OS, hardware, permission, audio-stream and Keystore snapshot | No microphone calibration or network transfer |
-| `EventLogger` | Bounded local event journal and verified legacy-log migration | Must not receive audio, PINs, API keys, cell identifiers or precise location |
-| `EncryptedVaultStore` | AES-256-GCM with Android Keystore key and atomic writes | Encrypts journal at rest; no guarantee of physical flash erasure |
+| `CellularViewModel` | Manages local Dual-SIM snapshots, anomaly heuristics, Cell Blacklist policy and opt-in lookups (`CellularUiState`) for `CellularScreen` | On lock, cancels work, clears keys/cache/snapshots and discards late results |
+| `CellularDiagnostics` | Reads Android-exposed cell metadata without `READ_PHONE_STATE` | Field availability depends on API, OEM, modem and carrier |
+| `CellularRiskAnalyzer` | Explainable anomaly heuristics (2G/3G downgrades, regional sunsets, intra-RAT signal jumps, blacklisted towers) | Contextual indicator, never a forensic conclusion |
+| `RadioChannelDecoder` | Offline 3GPP channel decoder (`ARFCN`/`UARFCN`/`EARFCN`/`NR-ARFCN` to band and MHz) | Relies on Android-exposed fields; does not scan RF directly |
+| `RegionRadioCatalog` | Two-tier offline MCC registry (~240 ITU-T E.212 codes), ITU Regions 1–3, 50/60 Hz mains and 2G/3G sunset overrides | Dated reference table; never standalone proof of spoofing |
+| `HybridCellRepository` | Offline-first tower verification (`CellTowerDatabase` Room → `BeaconDbApi` → `UnwiredLabsApi`), automatic Room caching and 2G downgrade detection | International providers only; HTTP redirects disabled; zero silent network requests |
+| `SafeTelephonyCellProvider` | Safe wrapper over `TelephonyManager` for Dual-SIM serving and neighbor `CellTower` entries | Handles `SecurityException` and OEM quirks without `READ_PHONE_STATE` |
+| `OpenCellIdLookup` | Explicit opt-in OpenCellID lookup (`HttpsURLConnection`, redirects disabled, TTL LRU cache) | Never sends requests without user action; disabled in `offline` builds |
+| `MapLayerViewModel` | Coordinates provider-neutral map overlays (OSM, Google, Yandex, offline Canvas), Safe/Blacklist filters and GeoJSON SAF for `MapLayerScreen` | No background location tracking; no commercial API keys embedded in APK |
+| `LocationContextEvaluator` | Correlates available cellular, Wi-Fi and GNSS observations with observation age and confidence | Estimates context and uncertainty, not proof of spoofing |
+| `NetworkDiagnosticsViewModel` | Manages opt-in local DNS-VPN inspection (`LocalDnsVpnService`), passive `LinkProperties` audit and SAF PCAP/JSON export | Strictly opt-in; does not intercept or decrypt application traffic |
+| `DeviceHygieneEvaluator` | Evaluates local device hygiene (screen lock, ADB, security patch, active recording sessions, external audio inputs / `Mic-Lock`) | Pure Kotlin; cannot reveal third-party recording app names without root |
+| `DeviceHygieneInspector` | Reads public system flags and `AudioManager` input/recording state with zero extra permissions | Field availability depends on API level and OEM behavior |
+| `DeviceHygieneViewModel` | Refreshes device hygiene off the main thread (`DeviceHygieneUiState`) for `DeviceHygieneScreen` | Clears in-memory snapshot on lock or module disable |
+| `RadioPerimeterEvaluator` | Evaluates the "Private meeting" / passive radio-perimeter checklist (airplane mode, Wi-Fi, Bluetooth, NFC, location) | Reflects OS flags; regular apps cannot silently toggle protected settings |
+| `RadioPerimeterInspector` | Passively reads radio-interface flags via public APIs with zero extra permissions | Opens Android system panels when direct control is restricted |
+| `RadioPerimeterViewModel` | Refreshes radio-perimeter state off the main thread (`RadioPerimeterUiState`) for `RadioPerimeterScreen` | Clears in-memory snapshot on lock or module disable |
+| `BleTrackerEvaluator` | Passive BLE tracker advertising classifier (Apple Find My, Samsung SmartTag, Tile, Google FMDN, Chipolo) | No hidden background scanning; nearby tags may belong to passersby |
+| `WifiSecurityEvaluator` | Passive Wi-Fi cipher classifier (Open, WEP, WPA1, WPA2, WPA3, OWE) and duplicate-SSID context | Does not prove an evil-twin attack on its own |
+| `WirelessAuditInspector` | Passively reads Android's Wi-Fi scan cache on explicit user refresh | Never runs hidden background scans |
+| `AppPermissionAuditor` | Audits risky permission combinations across installed apps without `QUERY_ALL_PACKAGES` (with `AppPermissionAuditInspector`) | Honors Android 11+ package-visibility rules |
+| `PrivacyViewModel` | Owns Sentinel permission inspection, journal filters and encrypted journal state (`PrivacyUiState`) for `PrivacyScreen` and `JournalScreen` | Serializes journal I/O; cancels work and clears loaded events on lock |
+| `PrivacyInspector` | Inspects Sentinel's own declared permissions | Distinct from installed-app auditing |
+| `ProfileViewModel` | Refreshes `DeviceCapabilityProfile` off the main thread for `ProfileScreen` | Keeps the last good snapshot in memory and reacts to permission changes |
+| `DeviceCapabilityProfile` | Local OS, hardware, AudioRecord probe, permission and Keystore snapshot | Zero network calls and zero extra permissions |
+| `DiagnosticReportFormatter` | Formats a redacted Markdown report for Android SAF export (`ACTION_CREATE_DOCUMENT`) | Excludes raw audio, PINs, API keys, Cell ID/TAC/LAC, coordinates and raw journal text |
+| `AppLockStore` | PIN verifier (`Pbkdf2HmacSha256` 310k + Keystore HMAC), escalating retry delays, auto-lock and manual lock | Never stores plaintext PIN; fail-closed on storage errors |
+| `EventLogger` | Bounded local journal (`EncryptedVaultStore` / `PinEncryptedVaultStore`), verified migration, retention pruning and manual clear | Never receives raw audio, PINs, API keys or precise coordinates |
+| `EncryptedVaultStore` | AES-256-GCM with an Android Keystore key and atomic writes (`AtomicFile`) | Protects journal at rest; does not promise physical NAND overwrite |
+| `PinEncryptedVaultStore` | PIN-session AES-256-GCM vault with a random DEK wrapped by PIN + Keystore HMAC and `VaultDestructionMarker` checks | Holds unwrapped DEK only in a short-lived in-memory session |
+| `VaultMigrationCoordinator` | Crash-safe journal migration transaction (`v2`/`v3` manifests, intent marker, read-back verification before deleting old key) | On interruption or `ENOSPC`, preserves one intact decryptable copy |
+| `DuressDestructionCoordinator` | Irreversible Duress PIN workflow: revokes/destroys wrapped key first, confirms decryption fails, then runs best-effort file cleanup | Scoped strictly to Sentinel data; setup and verification never erase data |
+| `DuressAndGuestPinStore` | Stores Guest PIN policy (restricted `GuestAccessScope` projection, no duplicate vault) and Duress PIN policy | Disabled by default; requires explicit user confirmation |
+| `ProfileBackupCrypto` | Password-encrypted configuration (`.sprofile`) and key (`.skeys`) backup/restore (`PBKDF2` 310k + `AES-256-GCM`) | Password is never stored on disk; fail-safe recovery if Keystore fails |
 
-## Data flow
+## Data Flows
 
-### Audio
-1. The user starts a measurement and grants microphone permission.
-2. `AudioDiagnostics` receives PCM from the available Android audio input.
-3. Signal level and spectrum are calculated in memory.
-4. Raw audio is not written to disk by default.
+### 1. Acoustics, Background Triggers and Masking
+- **Live observation (`AcousticViewModel`):** `AudioRecord` reads PCM into reusable in-memory buffers (`SpectrumAnalyzer`, `UltrasonicBeaconDetector`, `NoiseFloorCalibrator`); raw audio is never written to disk.
+- **Background monitoring (`SentinelMonitorService`):** Strictly opt-in `ForegroundService` (`microphone`) applying cached `beacon_rules`, modal PSU-hum filtering, Android playback suppression (`DeviceAudioSelfFilter`) and zero-permission mic-hijack detection (`isClientSilenced`, API 29+). Defaults to quiet `NOTIFY_ONLY` alerts and restarts cooldown after reaction playback finishes.
+- **Masking (`AudioMaskingEngine` / `AudioMaskingService`):** Separate playback path (`AudioTrack`, locally generated white/pink/speech-shaped noise plus SAF URI links without copying media files). Mutually exclusive with microphone capture (ADR-02) and never emits ultrasound (ADR-04).
 
-The accepted sample rate does not prove the microphone's physical frequency response or ultrasonic sensitivity.
+### 2. Cellular, Map and Opt-In Network
+- **Local diagnostics:** `SafeTelephonyCellProvider` reads serving and neighbor cells (including Dual-SIM while Wi-Fi is active) without `READ_PHONE_STATE`; `RadioChannelDecoder`, `RegionRadioCatalog`, `CellBaselineTracker` and `CellularRiskAnalyzer` run fully locally.
+- **Zero-Trust Wi-Fi:** Connecting to Wi-Fi never weakens protection by default; user-trusted zones are stored as SHA-256 hashes.
+- **Opt-in external verification and map:** `HybridCellRepository` (Room → BeaconDB → Unwired Labs, redirects disabled), `OpenCellIdLookup` and provider-neutral `MapLayerScreen` (OSM / Google / Yandex / offline Canvas + GeoJSON SAF). In `offline` builds, `INTERNET` is stripped at build time.
+- **Air-interface ciphering:** Negotiated GSM A5 algorithms are shown only when explicitly exposed by the modem/system with provenance and timestamp; otherwise displayed honestly as unknown.
 
-### Acoustic masking (planned)
+### 3. Vault, PIN, Guest Mode and Duress Mode
+- **Default protection:** `EventLogger` and `EncryptedApiKeyStore` seal data with `AES-256-GCM` backed by `AndroidKeyStore` in `noBackupFilesDir`.
+- **PIN-bound vault:** `VaultMigrationCoordinator` migrates the journal to a random 256-bit DEK wrapped by `PBKDF2-HMAC-SHA-256` (310,000 iterations) plus a non-exportable Keystore HMAC key, using authenticated `v3` manifests (with `v2` read compatibility).
+- **Emergency Lock, Guest PIN and Duress PIN:**
+  - *Emergency Lock* immediately ends the session and clears in-memory snapshots, keys, search queries and loaded journal entries without erasing storage.
+  - *Guest PIN* opens a restricted view (`GuestAccessScope`) without duplicating the vault.
+  - *Duress PIN* (`DuressDestructionCoordinator`) revokes the wrapping key first, verifies decryption fails, writes `VaultDestructionMarker`, and runs best-effort file cleanup. Optional `EmergencyContactNotifier` is opt-in without claiming covert or guaranteed delivery.
 
-1. The user explicitly starts generated noise, a selected track or a mix.
-2. `AudioMaskingEngine` plays locally generated audio and/or a user-selected file.
-3. The user controls level, profile, tracks and stop action; the active output route is visible.
-4. Optional background playback uses a foreground service with a persistent notification.
+### 4. Storage Discipline and Quotas
+- Caches, waterfall history (`24..192` frames), journal retention (`JournalRetentionWindow`, 1,000 entries / 2 MiB cap), familiar-cell baseline and Room CSV import limits are configurable via `StorageLimitsStore` / `StorageBudgetCatalog` with manual clear actions.
+- Imported masking tracks stay as SAF URI references without copying files into Sentinel.
+- Cloud backups and device transfers are blocked (`allowBackup="false"`, `data_extraction_rules.xml`); sensitive clipboard copies set `EXTRA_IS_SENSITIVE` on Android 13+.
 
-Audio masking cannot guarantee protection against an external microphone, directional microphone or a device recording locally. Output levels must account for hearing safety. Masking does not use `AudioRecord` and does not persist microphone audio.
+## Modularity and Evolution Boundaries
 
-### Wireless interfaces and privacy modes (planned)
+The pure-Kotlin **`:core:model`** module (62 `.kt` files, 172 unit tests free of Android SDK) isolates DSP, heuristics, parsers and domain contracts. Inside `:app`, dependencies stay strictly one-way (`Screen -> UiState`, `ViewModel -> Domain/Adapter`, `MainActivity -> LazyModelHandle + LockSession`) with zero cross-feature imports. Future Gradle split targets (`:core:vault`, `:core:ui`, `:feature:*`, `:data:*`) are documented in [ADR-09](ARCHITECTURE_DECISIONS.en.md).
 
-Sentinel displays the available state of airplane mode, Wi-Fi, Bluetooth, mobile network and system location. For protected settings, it opens Android system panels and explains the next user action. A Sentinel profile is a workflow/checklist, not a promise of privileged Android control.
+## Architectural Rules
 
-A regular app must not attempt to change protected airplane-mode settings or force a mobile network type through hidden APIs. Direct control depends on Android version, app role, OEM, SIM and carrier privileges.
-
-
-### Acoustic observation
-
-The live display shows the level, FFT bands and up to 48 recent spectra. Adjustable thresholds and peak markers are outside this branch. See [the roadmap](ROADMAP.en.md).
-
-Observation does not identify the signal source: peaks may come from electronics, interference or microphone artifacts. Sentinel does not save raw audio by default; local history may contain metadata and spectrograms without PCM. Observation is separate from masking playback.
-
-### Presentation and themes
-
-Map and acoustic views support a concise overview and an optional detailed technical panel. The user can select System / Light / Dark appearance; the choice is stored locally. Theme changes must not make status meanings depend on color alone.
-
-### Maps and observation layers (planned)
-
-The user selects a map provider: Google Maps, Yandex Maps or OpenStreetMap. Sentinel's internal overlay remains provider-neutral and displays only user-authorized data: current position when requested, observed cellular cells, user annotations and uncertainty areas. The source and age of each observation must remain visible.
-
-Commercial map keys must not be committed to the repository or treated as secret inside an APK; use provider-recommended key restrictions and delivery methods. OpenStreetMap requires attribution and compliance with the selected tile/data provider's policy. The public OSM tile server must not be treated as an unlimited offline service or bulk-downloaded. Offline maps may be added only through permitted downloads/providers.
-
-Map rendering is separate from location acquisition. Background location tracking is off by default.
-
-### Triangulation and location sources (planned)
-
-The analyzer may correlate timestamps and available estimates from GNSS, Wi-Fi and cellular cells. It must show data provenance, observation age, accuracy/radius (when available) and confidence. It must not present an estimated position as exact or treat a missing source as proof of an attack. External geolocation lookup requires separate explicit consent.
-
-### Cellular
-1. The user requests a cell snapshot.
-2. `CellularDiagnostics` reads fields exposed by Android for the device's own serving and neighbour cells.
-3. `CellularRiskAnalyzer` compares the current snapshot with the previous observation and emits conservative indicators.
-4. OpenCellID is contacted only after a separate explicit user action. Required cell identifiers and the API key are sent for that lookup.
-
-Missing fields are not evidence of an attack. Heuristic findings are not proof of an IMSI-catcher.
-
-### Cellular air-interface ciphering
-
-Sentinel should explain radio-interface protection without conflating it with application-layer or end-to-end encryption. For GSM, the reference material covers A5/0 (no GSM air-interface ciphering), legacy A5/1 and A5/2, A5/3 (based on KASUMI), and A5/4 (a 128-bit-key variant). The UI must identify the network generation, algorithm scope and known limitations; a reference list does not imply that a particular network is using any listed algorithm.
-
-Show the actually negotiated cipher only when an explicit value is supplied by a trusted modem/diagnostic source, together with source and observation time. Ordinary public Android APIs generally do not expose the negotiated A5 algorithm. The correct state is therefore “unknown / not exposed by device”, not an inference from signal strength, Cell ID or 2G registration. Lack of radio-interface ciphering does not automatically make HTTPS or other end-to-end protected content readable to an operator or observer.
-
-UMTS, LTE and 5G use different security mechanisms and must not be labelled as A5. Sentinel does not intercept radio traffic, collect other subscribers' identifiers, force network downgrades or perform active network attacks. Risk indicators remain explainable heuristics, not proof of an IMSI catcher.
-
-### Emergency protection and restricted access (planned)
-
-The access model distinguishes ordinary lock, primary PIN, guest PIN and Duress PIN. If implemented, the guest PIN opens a restricted projection of explicitly allowlisted data; it must not create a full duplicate vault. Emergency Lock only ends the session and clears sensitive UI state without destroying keys.
-
-Duress PIN is a separate irreversible flow. After confirmed activation, the app must first revoke/destroy the key protecting the vault DEK, verify that decryption is no longer possible, and only then perform best-effort ciphertext and temporary-file cleanup. PIN-bound protection uses a random DEK wrapped by a PIN-derived key (KDF) and additionally protected by an Android Keystore-held secret; a short PIN is never used directly as an AES key. Migration from the current format must be crash-safe: the old key must remain available until the new format is written and verified. Migration is a transaction with explicit recovery state: (1) generate a random 256-bit DEK; (2) encrypt the new vault to a temporary AES-256-GCM file and read it back for verification; (3) wrap the DEK with a key derived using versioned PBKDF2-HMAC-SHA-256 parameters and a fresh salt, then apply HMAC using a separate non-exportable Android Keystore key; (4) verify DEK unwrapping and read the new vault; (5) atomically switch the manifest to the new format; (6) only after a second verification of the active format delete the old Keystore key and ciphertext. Before the atomic switch, the old format remains authoritative and incomplete temporary files may be discarded during recovery. After the switch, authentication failure must not silently fall back to the old format; report corruption and preserve old artifacts for controlled recovery.
-
-Emergency-contact notification is opt-in only. Recipients and message are configured in advance; delivery state and offline failure must be handled explicitly. Delivery, stealth or operation after device shutdown cannot be guaranteed. Sentinel does not promise to wipe Android, other apps' data or physically overwrite NAND flash.
-
-### Storage constraints
-
-Current journal and spectrum limits are listed below. The other limits are design requirements for future features.
-- journals, caches and observation history have hard bounds and cleanup policies;
-- the waterfall keeps up to 48 spectra in memory. There is no snapshot export in this branch.
-- maps and offline assets use quotas and eviction rules;
-- imported media should use Storage Access Framework references where possible instead of copying files into Sentinel;
-- guest access must not duplicate the complete dataset;
-- exports and copies outside Sentinel's app container are included in the threat model.
-
-### Event journal and vault
-
-`EventLogger` stores bounded event history in `EncryptedVaultStore`. The vault uses AES-256-GCM and a non-exportable Android Keystore key. Legacy plaintext data is deleted only after the encrypted copy has been written and read back successfully. The journal stores event summaries, not raw audio or full cell observations.
-
-The PIN gate and vault key are currently separate. Unlocking the UI does not derive or unlock the vault key. Isolated PIN-bound key wrapping, session storage and migration are implemented but not connected to EventLogger. Guest PIN and Duress Mode are not implemented. See [migration status and limits](APP_LOCK_SECURITY.en.md).
-
-## Modularity and evolution boundaries (forward-looking)
-
-The first pure-Kotlin/JVM Gradle module **`:core:model`** is now extracted (DSP, cellular heuristics, OpenCellID limits, `DiagnosticsDisplay` and the `EventSink` contract, with fast JVM tests free of Android SDK and Robolectric). The remaining Android layers and vault code stay in `:app` until heavy optional SDKs arrive, keeping JaCoCo/Lint straightforward.
-
-Boundaries for the remaining layers are enforced **logically now** so further Gradle splits remain mechanical:
-
-- **Logical boundaries already established:**
-  - each main diagnostics section is an independent `*ViewModel` / `*UiState` / `*Screen` triad (`Profile`, `Acoustic`, `Cellular`, `Privacy`);
-  - lock, setup and blocked-storage screens are isolated in `LockScreens` and `PinActionForm`;
-  - feature ViewModels never reference one another — cross-feature events (`onEvent`, `onLocked()`) flow exclusively through the host (`MainActivity`) and `LockSession`;
-  - pure algorithms and data formats (`SpectrumAnalyzer`, `NormalizedSpectrum`, `AudioLevelSummary`, `AudioSourcePolicy`, `CellularRiskAnalyzer`, `CellularCipherAssessment`, `CellSnapshot`, `DiagnosticsDisplay`, `OpenCellIdLimits`, `DuressPinPolicy`, `Pbkdf2HmacSha256`) stay free of Compose and UI-lifecycle dependencies.
-
-- **Target future Gradle module map:**
-  - `:core:model` (pure Kotlin/JVM, no Android SDK) — domain models, risk heuristics, DSP math, event schemas and display formatters; fast pure-JVM tests without Robolectric and platform-neutral reuse;
-  - `:core:vault` (Android library with strict JaCoCo >= 80% gate) — `AppLockStore`, `EventLogger`, `EncryptedVaultStore`, `PinEncryptedVaultStore`, `VaultKeyManager`, `VaultMigrationCoordinator`, `VaultDestructionMarker`, `KeyStoreBridge`, `CredentialCommit`, `Pbkdf2HmacSha256`, `DuressPinPolicy`; exposes only a narrow event-sink interface so features cannot reach keys or vault files;
-  - `:core:ui` (Compose Material 3) — `SentinelTheme`, `SentinelHeading`, shared accessible primitives (`RowSwitch`, `PinInput`, `StatusCard`) and typography/TalkBack conventions;
-  - `:feature:*` (`profile`, `acoustic`, future separate playback contour `masking`, `cellular`, `privacy`, future `wireless` and `maps`) — independent screens and ViewModels depending only on `:core:*`, never on sibling features;
-  - `:data:opencellid` (and future pluggable map provider adapters for OSM / Google / Yandex) — isolated network/provider adapters behind interfaces, enabling strictly offline or proprietary-free build variants;
-  - `:app` — thin assembly shell (`AndroidManifest.xml`, `MainActivity` with `FLAG_SECURE`, `LockSession`, navigation wiring and dependency composition).
-
-- **Working rules before splitting Gradle:**
-  - keep dependencies one-way (`Screen -> UiState`, `ViewModel -> Domain/Adapter`, `MainActivity -> ViewModels + Screens`), with no back-references to `Activity` or Compose;
-  - separate Android platform adapters from pure domain analyzers so new logic stays testable without `Context`;
-  - place every future external SDK (maps, media engines, network clients) behind an adapter interface from day one;
-  - trigger the physical Gradle split when heavy optional dependencies arrive (map SDKs, audio masking foreground service, flavor-specific stripping of proprietary SDKs) or when `:app` incremental build/test time becomes a bottleneck. See [ADR-09](ARCHITECTURE_DECISIONS.en.md).
-
-## Platform baseline
-
-- Minimum Android: API 23 (Android 6.0).
-- Compile/target SDK: 35.
-- JDK 17, Kotlin and Jetpack Compose.
-- Android 4.4 (API 19) requires a separate legacy client and is not supported by the current app.
-
-## Rules
-
-- Keep collection local unless the user explicitly initiates a network operation.
-- Do not add permissions without a documented feature requirement.
-- Keep secrets out of logs, analytics and persistent preferences.
-- Use bounded storage and versioned encrypted formats.
-- Describe platform limitations in the UI and documentation.
-- Treat anomaly scores as contextual indicators, never as forensic certainty.
+- Minimum permissions (prefer zero-permission APIs) and just-in-time permission requests.
+- Zero hidden background capture; foreground services run only on explicit opt-in with a persistent notification and Stop action.
+- Zero transmission of audio, identifiers or coordinates without explicit consent; full support for `offline` builds without `INTERNET`.
+- Zero secrets, commercial map keys or PII in source code, resources, logs or CI.
+- Expose provenance, age, uncertainty and hardware boundaries on every indicator.
