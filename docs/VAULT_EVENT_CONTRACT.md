@@ -1,6 +1,6 @@
 # Контракт журнала и защищённого хранилища — M23–M28
 
-[English](VAULT_EVENT_CONTRACT.en.md) · [Roadmap](ACOUSTIC_ROADMAP.md)
+[English](VAULT_EVENT_CONTRACT.en.md) · [Roadmap](ROADMAP.md)
 
 [ADDED] Проектный контракт реализации и приёмки; не реализация и не отметка о прохождении тестов. Перед изменением кода сверить фактический SHA.
 

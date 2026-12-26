@@ -1,6 +1,6 @@
 # Active privacy contract — M17–M22
 
-[Russian](PLAYBACK_AUTOMATION_CONTRACT.md) · [Roadmap](ACOUSTIC_ROADMAP.en.md) · [Capture](AUDIO_SESSION_CONTRACT.en.md) · [DSP](DSP_CONTRACT.en.md)
+[Russian](PLAYBACK_AUTOMATION_CONTRACT.md) · [Roadmap](ROADMAP.en.md) · [Capture](AUDIO_SESSION_CONTRACT.en.md) · [DSP](DSP_CONTRACT.en.md)
 
 [ADDED] Design requirements, not implementation. Baseline dev/0.2-diagnostics e5bbb19. Recheck integration before implementation. Baseline manifest has no playback/microphone FGS or TileService; preserve current PIN Lock stop behavior. M17 foreground prototype → M19 background playback → M20 profiles; M18 separate after M13 and safety review; M21/M22 after M04–M09 and M19 for playback. Agree M23 before logging events.
 

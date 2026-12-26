@@ -1,6 +1,6 @@
 # Device, network and map diagnostics contract — M29–M36
 
-[Russian](DEVICE_NETWORK_CONTRACT.md) · [Roadmap](ACOUSTIC_ROADMAP.en.md)
+[Russian](DEVICE_NETWORK_CONTRACT.md) · [Roadmap](ROADMAP.en.md)
 
 [ADDED] Proposed implementation/acceptance contract; not implementation or a claim that tests passed. Recheck actual SHA before code changes.
 

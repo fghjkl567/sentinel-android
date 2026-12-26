@@ -41,7 +41,7 @@ CI собирает debug и instrumentation APK в `build` с `--build-cache --
 
 - `main` — основная ветка репозитория (default branch); релизные теги `vMAJOR.MINOR.PATCH` ставятся на проверенный `HEAD` ветки `main`.
 - Текущая политика `tools/verify_release_ref.py` проверяет default branch (`main`, с поддержкой `master` для совместимости) перед чтением production-секретов подписи.
-- Физические устройства проверяются отдельно на тестовых данных (см. [RELEASING.ru.md](RELEASING.ru.md) и [QA_CHECKPOINT.md](QA_CHECKPOINT.md)).
+- Физические устройства проверяются отдельно на тестовых данных (см. [RELEASING.ru.md](RELEASING.ru.md)).
 
 ## Результат сборки
 

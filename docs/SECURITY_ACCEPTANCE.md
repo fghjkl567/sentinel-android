@@ -1,6 +1,6 @@
 # Матрица приёмки безопасности — M38
 
-[English](SECURITY_ACCEPTANCE.en.md) · [Threat model](THREAT_MODEL.md) · [Release gates](RELEASE_ACCEPTANCE.md)
+[English](SECURITY_ACCEPTANCE.en.md) · [Threat model](THREAT_MODEL.md)
 
 Группы OWASP MASVS v2; онлайн-проверка 2026-12-18. Предлагается адаптированный MAS-L1 baseline, углубление MAS-L2 для local auth/crypto/storage и MAS-P privacy по модели угроз. Не сертификация и не заявление о прохождении всех controls. MAS-R отложен как явное решение по риску, не blanket PASS. Привязка к существующим ID приёмки Sentinel, не второй Roadmap.
 

@@ -32,7 +32,7 @@ CI builds debug and instrumentation APKs once in `build` with `--build-cache --p
 
 - `main` is the repository default branch; release tags `vMAJOR.MINOR.PATCH` target the verified `main` tip.
 - `tools/verify_release_ref.py` validates the repository default branch (`main`, keeping `master` compatibility) before reading production signing secrets.
-- Physical-phone testing requires dedicated test data (see [RELEASING.en.md](RELEASING.en.md) and [QA_CHECKPOINT.md](QA_CHECKPOINT.md)).
+- Physical-phone testing requires dedicated test data (see [RELEASING.en.md](RELEASING.en.md)).
 
 ## Build output
 

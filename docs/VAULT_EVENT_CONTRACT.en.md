@@ -1,6 +1,6 @@
 # Event journal and protected vault contract — M23–M28
 
-[Russian](VAULT_EVENT_CONTRACT.md) · [Roadmap](ACOUSTIC_ROADMAP.en.md)
+[Russian](VAULT_EVENT_CONTRACT.md) · [Roadmap](ROADMAP.en.md)
 
 [ADDED] Proposed implementation/acceptance contract; not implementation or a claim that tests passed. Recheck actual SHA before code changes.
 

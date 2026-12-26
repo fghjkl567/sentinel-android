@@ -1,6 +1,6 @@
 # Реестр архитектурных решений — M01–M40
 
-[English](ARCHITECTURE_DECISIONS.en.md) · [Roadmap](ACOUSTIC_ROADMAP.md) · [Threat model](THREAT_MODEL.md) · [Release gates](RELEASE_ACCEPTANCE.md)
+[English](ARCHITECTURE_DECISIONS.en.md) · [Roadmap](ROADMAP.md) · [Threat model](THREAT_MODEL.md)
 
 Краткий индекс существующих решений и предложений, не второй Roadmap. BASELINE — наблюдаемая архитектура; PROPOSED — документированная рекомендация до review владельца реализации, не автоматическое согласование или реализация. При изменении — superseding ADR и ссылки на доказательства; не переписывать скрыто security-решения.
 

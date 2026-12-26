@@ -1,6 +1,6 @@
 # Контракт активной приватности — M17–M22
 
-[English](PLAYBACK_AUTOMATION_CONTRACT.en.md) · [Roadmap](ACOUSTIC_ROADMAP.md) · [Capture](AUDIO_SESSION_CONTRACT.md) · [DSP](DSP_CONTRACT.md)
+[English](PLAYBACK_AUTOMATION_CONTRACT.en.md) · [Roadmap](ROADMAP.md) · [Capture](AUDIO_SESSION_CONTRACT.md) · [DSP](DSP_CONTRACT.md)
 
 [ADDED] Проектные требования, не реализация. База dev/0.2-diagnostics e5bbb19. До реализации проверить актуальную интеграцию. В манифесте этой базы нет playback/microphone FGS или TileService; действующая остановка при PIN Lock сохраняется. M17 foreground prototype → M19 background playback → M20 profiles; M18 отдельно после M13 и safety review; M21/M22 после M04–M09 и M19 для playback. M23 согласовать до записи событий.
 

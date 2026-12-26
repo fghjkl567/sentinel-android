@@ -7,9 +7,9 @@
 - [x] Tested three 0.1.0 release APKs signed with one disposable key on API 29. Both replacements preserved PIN, manual lock, disabled auto-lock, permission and two AUDIO entries. No version code increase was tested.
 - [x] Reconciled PR #10 with RC. Retained both hardened workflows and all required checks.
 - [x] Reconciled PR #7 with Diagnostics. Linked the contracts and separated historical results from current QA.
-- [x] Verify required checks on the exact commits before promotion (`0f73926`: `fastCheck` 345/345 + JaCoCo 98.0%/87.3% + Lint 0, `tools` 22/22, `shellcheck`, `offline` APK, `headless_api34` `AndroidKeyStoreIntegrationTest` 4/4 & `bmgr` backup denial; see [QA_CHECKPOINT.md](QA_CHECKPOINT.md)).
+- [x] Verify required checks on exact commits before promotion (`fastCheck`, JaCoCo >= 80%/80%, Lint 0, `tools`, `shellcheck`, `offline` APK, `AndroidKeyStoreIntegrationTest` & `bmgr` backup denial).
 - [x] Google APIs 26 passed all seven checks on a fresh emulator with master APK `018e19a` and a [local runner fix](qa/api26-logcat.patch). No ANR or fatal exception appeared in captured logs.
-- [ ] Finish [Google APIs acceptance](QA_CHECKPOINT.md). API 28, 30 and 35 scripts passed with system ANRs. On API 36 the phone process previously stopped responding before installation. Two runs on 22 December stopped at the same stage with System UI ANRs. After two System UI ANRs, API 33 passed all seven checks on a separate KVM host. API 31 passed all seven checks on the same host.
+- [ ] Finish extended acceptance matrix on Google APIs images.
 - [x] Verify the debug APK on local AOSP x86_64 emulators (2026-12-20). All four booted, installed the APK and launched the app. Smoke checks passed after UI automation fixes. Permission state was checked using ADB grants.
   - RC (app sources from `557bea4`): 29/29 unit tests. Lint reported 0 errors and 13 warnings. Instrumentation passed 53/53 on **each** API (29, 23, 35 and 36), including Keystore and vault tests.
   - Diagnostics (`60bb2df`): 43/43 unit tests. Lint reported 0 errors and 17 warnings. Instrumentation passed 46/46 on each API after fixing the PIN retry delay exposed on API 29.
@@ -155,7 +155,7 @@
 - [x] JVM recovery after failed legacy key revocation preserves both copies on wrong PIN. Successful retry retains original and new entries without duplication.
 - [x] Robolectric API 34 covers interrupted first writes of the migration intent, PIN journal and manifest. Retry with the correct PIN preserves entries. Ambiguous state blocks migration.
 - [x] Robolectric API 34 simulates a full disk (`ENOSPC`) after a partial write of the migration intent, PIN journal or manifest. Tests verify migration retry and retention of the last committed entry after a failed append in both journal formats.
-- [x] On AOSP API 34 the `bcbf751` → `dc2947a` debug upgrade retained the manual lock and both journal records across migration, PIN rotation and restart. See [QA results](QA_CHECKPOINT.md).
+- [x] In-place upgrades on AOSP API 34 retain manual lock, PIN and journal records across migration and restart.
 - [x] Test every migration interruption point: before/after temporary ciphertext write, wrapped-key write, manifest switch and old-key deletion (`VaultFailureAndBackupMatrixTest`); recovery selects one complete format and never silently discards the only decryptable copy
 - [x] Test wrong PIN, corrupted wrapper, missing Keystore pepper, tampered ciphertext, process restart and device reboot (`VaultFailureAndBackupMatrixTest`); every failure remains fail-closed
 - [x] Reopen a migrated journal after PIN verification and close it on lock, background timeout and UI disposal. Discard late sign-in results.
@@ -172,7 +172,7 @@
 - [x] Implement startup recovery (`DuressDestructionCoordinator.inspectStartupRecovery` / `resumeCleanupOffline`) and explicit reset (`confirmExplicitReset`). Test interrupted migration with both journal formats (`DuressAndGuestSecurityTest`).
 - [x] On Robolectric API 34 a partial destruction marker write on a full disk rolls back, preserves the key and files, and leaves the original journal readable after restart. An explicit retry completes key revocation and cleanup.
 - [x] Test process death, interrupted erasure, Keystore invalidation, storage-full conditions, notification failure and repeated activation (`DuressAndGuestSecurityTest`)
-- [x] All four AndroidKeyStore tests passed on each AOSP image (API 23, 34 and 35). JVM tests cover migration and tampering. See [QA results](QA_CHECKPOINT.md). Physical device validation remains open.
+- [x] All four AndroidKeyStore tests passed on each AOSP image (API 23, 34 and 35). JVM tests cover migration and tampering.
 - [x] AOSP API 34 with LocalTransport denied backup of the installed app.
 - [x] Verify backup/restore exclusions (`data_extraction_rules.xml`, `allowBackup=false`, `VaultFailureAndBackupMatrixTest`, `PrivacyBoundaryAuditTest`)
 

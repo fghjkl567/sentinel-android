@@ -1,6 +1,6 @@
 # Контракт акустической сессии — M04–M09
 
-[English](AUDIO_SESSION_CONTRACT.en.md) · [Roadmap](ACOUSTIC_ROADMAP.md)
+[English](AUDIO_SESSION_CONTRACT.en.md) · [Roadmap](ROADMAP.md)
 
 [ADDED] Проектный контракт от 2026-12-17; реализация не входит в документационный PR #7. Проверенная база исходников: dev/0.2-diagnostics, e5bbb19. Перед реализацией повторно сверить SHA и интеграцию аудита #5. Сохранить существующий функционал и тесты.
 

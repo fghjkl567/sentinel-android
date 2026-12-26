@@ -1,6 +1,6 @@
 # Threat model, data inventory and risk register — M02/M38
 
-[Russian](THREAT_MODEL.md) · [Roadmap](ACOUSTIC_ROADMAP.en.md) · [Privacy](PRIVACY.en.md) · [Security acceptance](SECURITY_ACCEPTANCE.en.md)
+[Russian](THREAT_MODEL.md) · [Roadmap](ROADMAP.en.md) · [Privacy](PRIVACY.en.md) · [Security acceptance](SECURITY_ACCEPTANCE.en.md)
 
 Read-only source review dated 2026-12-18, baseline dev/0.2-diagnostics ef59ab6. Not a penetration test, legal assessment or production audit. Draft #11/#12/#13 have CI success but are not integrated; #4/#5/#6 cover existing audit work. This document is authoritative for threat/flow classification, not implementation status.
 

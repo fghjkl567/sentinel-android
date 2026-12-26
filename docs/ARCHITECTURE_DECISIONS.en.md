@@ -1,6 +1,6 @@
 # Architecture decision register — M01–M40
 
-[Russian](ARCHITECTURE_DECISIONS.md) · [Roadmap](ACOUSTIC_ROADMAP.en.md) · [Threat model](THREAT_MODEL.en.md) · [Release gates](RELEASE_ACCEPTANCE.en.md)
+[Russian](ARCHITECTURE_DECISIONS.md) · [Roadmap](ROADMAP.en.md) · [Threat model](THREAT_MODEL.en.md)
 
 Short index of existing decisions and proposals, not a second roadmap. BASELINE means observed architecture; PROPOSED means documented recommendation awaiting implementation-owner review, not approved by implication or implemented. Use superseding ADR and evidence links for changes; never silently rewrite a security decision.
 

@@ -1,6 +1,6 @@
 # Контракт DSP и наблюдения ультразвука — M11–M16
 
-[English](DSP_CONTRACT.en.md) · [Roadmap](ACOUSTIC_ROADMAP.md) · [M04–M09](AUDIO_SESSION_CONTRACT.md)
+[English](DSP_CONTRACT.en.md) · [Roadmap](ROADMAP.md) · [M04–M09](AUDIO_SESSION_CONTRACT.md)
 
 [ADDED] Проектные требования, не реализация. База проверки исходников: dev/0.2-diagnostics e5bbb19. До реализации сверить актуальный SHA, результаты M04–M09, M23 и пересечения с PR #5. Не менять существующие версии, API, Vault или CI в документационном PR.
 
@@ -86,6 +86,6 @@ M06: выбирать UNPROCESSED только с API24+ и поддержкой
 
 M13: сначала offline PCM fixtures и пассивный спектр; явный foreground self-test с обычным слышимым тестовым сигналом ограниченного уровня — отдельный lab gate после M04–M09/M17, без фонового duplex. Относительная проверка loopback (latency, пропуски, clipping, повторяемость) не абсолютная калибровка: динамик, помещение и микрофон одновременно влияют на результат. Абсолютный отклик/SPL — только внешний калиброванный измерительный тракт; не из dBFS или процента громкости. Никаких активных высокочастотных sweeps на пользовательских устройствах; M18 остаётся research-only. Reset при route change, Lock/Stop, ошибках и истечении времени.
 
-Статус передачи реализации: #11 и #12 уже созданы, CI прошёл; #13 нормализованный спектр также прошёл все три CI jobs (50169597392). Все остаются неслитыми draft; см. [актуальные статусы и ответственность](RELEASE_ACCEPTANCE.md#ответственность-документационного-потока-и-актуальная-контрольная-точка-2026-12-18). Сохранить существующие поля/частоты-кандидаты, без новых permissions/FGS/Vault для этих scope. Следующие рекомендации владельцу реализации (не задачи документационного потока): проверка source/route quality, переиспользование workspace и синтетическая регрессия до live DSP.
+Инварианты реализации: сохранять существующие поля/частоты-кандидаты, не добавлять новых разрешений/FGS/Vault, переиспользовать буферы без аллокаций в аудиоцикле и проверять регрессии синтетическими тестами в `:core:model`.
 
 Источники: [AudioManager](https://developer.android.com/reference/android/media/AudioManager), [MediaRecorder overview](https://developer.android.com/media/platform/mediarecorder), [Android 16 CDD](https://source.android.com/docs/compatibility/16/android-16-cdd), [AOSP preprocessing](https://source.android.com/docs/core/audio/implement-pre-processing), [audio latency](https://developer.android.com/ndk/guides/audio/audio-latency).
