@@ -518,6 +518,10 @@ private fun SentinelApp(
     var customProfiles by remember(appProfileStore) { mutableStateOf(appProfileStore.loadCustomProfiles()) }
     var autoProfileConfig by remember(appProfileStore) { mutableStateOf(appProfileStore.loadAutoConfig()) }
     var profileApplyStatus by remember { mutableStateOf<String?>(null) }
+    var pendingProfileExportPassphrase by remember { mutableStateOf<CharArray?>(null) }
+    var pendingProfileImportPayload by remember { mutableStateOf<ByteArray?>(null) }
+    var profileImportPassError by remember { mutableStateOf<String?>(null) }
+    var triggerSelfTestReport by remember { mutableStateOf<TriggerSelfTestReport?>(null) }
     var offlineCacheStats by remember { mutableStateOf(OfflineCacheStats()) }
     var offlineStorageStatus by remember { mutableStateOf<String?>(null) }
     var useCategorizedSettings by remember { mutableStateOf(true) }
@@ -600,6 +604,83 @@ private fun SentinelApp(
                     } else {
                         pendingImportPayload = payload
                         importPassphraseError = null
+                    }
+                }
+            }
+        }
+    }
+    val profileBackupExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val pass = pendingProfileExportPassphrase
+        pendingProfileExportPassphrase = null
+        if (uri == null || pass == null) {
+            pass?.fill('\u0000')
+            return@rememberLauncherForActivityResult
+        }
+        val snapshotActiveId = activeProfileId
+        val snapshotCustom = customProfiles
+        val snapshotAuto = autoProfileConfig
+        scope.launch(Dispatchers.IO) {
+            val savedOk = try {
+                val rulesRaw = context.getSharedPreferences("sentinel_acoustic_rules", Context.MODE_PRIVATE)
+                    .getString("beacon_rules", null)
+                val rules = BeaconRuleEngine.deserialize(rulesRaw)
+                val payload = SentinelProfileBackupPayload(
+                    activeProfileId = snapshotActiveId,
+                    customProfiles = snapshotCustom,
+                    autoProfileConfig = snapshotAuto,
+                    beaconRules = rules
+                )
+                val encrypted = ProfileBackupCrypto.encrypt(payload, pass)
+                try {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(encrypted)
+                        out.flush()
+                    } != null
+                } finally {
+                    encrypted.fill(0)
+                }
+            } catch (_: Exception) {
+                false
+            } finally {
+                pass.fill('\u0000')
+            }
+            withContext(Dispatchers.Main) {
+                profileApplyStatus = if (savedOk) {
+                    UiText.get(
+                        context,
+                        "Зашифрованный бэкап профилей и правил (.sprofile) сохранён.",
+                        "Encrypted profiles & beacon rules backup (.sprofile) saved."
+                    )
+                } else {
+                    UiText.get(
+                        context,
+                        "Не удалось сохранить зашифрованный бэкап (.sprofile).",
+                        "Could not save encrypted backup (.sprofile)."
+                    )
+                }
+            }
+        }
+    }
+    val profileBackupImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val bytes = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val data = input.readBytes()
+                        if (data.size > 64 * 1024) null else data
+                    }
+                }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    if (bytes == null || bytes.isEmpty()) {
+                        profileApplyStatus = UiText.get(
+                            context,
+                            "Файл пуст или слишком большой для бэкапа .sprofile.",
+                            "File is empty or too large for a .sprofile backup."
+                        )
+                    } else {
+                        pendingProfileImportPayload?.fill(0)
+                        pendingProfileImportPayload = bytes
+                        profileImportPassError = null
                     }
                 }
             }
@@ -2167,20 +2248,33 @@ private fun SentinelApp(
                         fun applyEnvironmentProfile(
                             prof: AppEnvironmentProfile,
                             triggerPlan: AutoTriggerPlan? = null,
-                            customBanner: String? = null
+                            customBanner: String? = null,
+                            preserveManualTuning: Boolean = false,
+                            adaptUsQualification: Boolean = true
                         ) {
                             val isRu = UiText.isRussian(context)
                             val baseMon = prof.applyToMonitor(monitorConfig)
-                            val nextMon = triggerPlan?.applyToMonitor(baseMon) ?: baseMon
+                            val nextMon = triggerPlan?.applyToMonitor(
+                                current = baseMon,
+                                preserveManualReactionTuning = preserveManualTuning,
+                                adaptUltrasonicQualification = adaptUsQualification
+                            ) ?: baseMon
                             monitorConfig = nextMon
                             monitorConfigStore.saveMonitor(nextMon)
                             val baseTrig = triggerConfig.copy(thresholdDbfs = prof.peakTriggerThresholdDbfs)
-                            val nextTrig = triggerPlan?.applyToTrigger(baseTrig) ?: baseTrig
+                            val nextTrig = triggerPlan?.applyToTrigger(
+                                current = baseTrig,
+                                preserveManualReactionTuning = preserveManualTuning
+                            ) ?: baseTrig
                             triggerConfig = nextTrig
                             monitorConfigStore.saveTrigger(nextTrig)
                             if (triggerPlan != null) {
                                 val physStore = PhysicalSecurityConfigStore(context)
                                 physStore.saveUsb(triggerPlan.applyToUsb(physStore.loadUsb()))
+                            }
+                            appProfileStore.saveQuietShieldSnapshot(active = false)
+                            if (monitorServiceState.isRunning) {
+                                SentinelMonitorService.refreshNotification(context)
                             }
                             val nextOff = prof.applyToOfflineStorage(offlineStorageConfig)
                             offlineStorageConfig = nextOff
@@ -2210,20 +2304,10 @@ private fun SentinelApp(
                         }
 
                         fun sampleEnvironmentContext(): EnvironmentContextSnapshot {
-                            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-                            var onWifi = false
-                            var onCell = false
-                            if (cm != null && android.os.Build.VERSION.SDK_INT >= 23) {
-                                val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull()
-                                if (caps != null) {
-                                    onWifi = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
-                                    onCell = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)
-                                }
-                            }
-                            val openWifi = wirelessState?.snapshot?.wifiNetworks?.any { ap ->
-                                val cap = ap.capabilities.uppercase(Locale.US)
-                                cap.isNotBlank() && !cap.contains("WPA") && !cap.contains("RSN") && !cap.contains("SAE") && !cap.contains("WEP")
-                            } == true
+                            val wifiState = ConnectedWifiInspector.inspect(
+                                context = context,
+                                knownScanResults = wirelessState?.snapshot?.wifiNetworks.orEmpty()
+                            )
                             val calmHistorySamples = (acousticState?.spectrumHistory ?: monitorServiceState.spectrumHistory)
                                 .takeLast(12)
                                 .filter { !it.maskingActive && !it.ultrasonicDetected }
@@ -2233,7 +2317,11 @@ private fun SentinelApp(
                                 recentCalmSamples = calmHistorySamples,
                                 fallbackDbfs = instantDbfs
                             )
-                            val cellChanges = cellularState?.timeline?.size ?: 0
+                            val nowMs = System.currentTimeMillis()
+                            val cellChanges = CellTimelineWindowCounter.countRecentHandovers(
+                                entries = cellularState?.timeline.orEmpty(),
+                                nowMs = nowMs
+                            )
                             val hour24 = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
                             val liveUs = (acousticState?.beaconScan is BeaconScanResult.Detected) ||
                                 (acousticState?.spectrumHistory?.lastOrNull()?.ultrasonicDetected == true)
@@ -2242,9 +2330,10 @@ private fun SentinelApp(
                             } == true
                             val nearbyMics = nearbyDeviceReport?.micBearingCount ?: 0
                             return EnvironmentContextSnapshot(
-                                onWifi = onWifi,
-                                openOrUnsecuredWifi = openWifi,
-                                onCellularData = onCell,
+                                onWifi = wifiState.onWifi,
+                                openOrUnsecuredWifi = wifiState.connectedWifiOpen,
+                                connectedWifiHash = wifiState.connectedWifiHash,
+                                onCellularData = wifiState.onCellularData,
                                 ambientDbfs = ambientDbfs,
                                 recentCellChanges = cellChanges,
                                 hourOfDay24 = hour24,
@@ -2260,28 +2349,35 @@ private fun SentinelApp(
                         ) {
                             val isRu = UiText.isRussian(context)
                             val nowMs = System.currentTimeMillis()
+                            val effectiveCfg = if (forceApply && overrideConfig.isPaused(nowMs)) {
+                                overrideConfig.copy(pausedUntilEpochMs = 0L)
+                            } else {
+                                overrideConfig
+                            }
                             val rec = AutoAdaptiveProfileEngine.evaluate(
                                 context = sampleEnvironmentContext(),
-                                config = overrideConfig,
+                                config = effectiveCfg,
                                 currentDiscreet = discreetConfig,
                                 nowEpochMs = nowMs
                             )
                             val reason = if (isRu) rec.reasonRu else rec.reasonEn
-                            if (!forceApply && rec.cooldownActive) return
-                            if (forceApply || overrideConfig.applyMode == AutoProfileApplyMode.AUTO_APPLY) {
-                                val updatedAuto = overrideConfig.copy(
+                            if (!forceApply && (rec.cooldownActive || rec.pausedActive)) return
+                            if (forceApply || effectiveCfg.applyMode == AutoProfileApplyMode.AUTO_APPLY) {
+                                val updatedAuto = effectiveCfg.copy(
                                     lastAutoSwitchEpochMs = nowMs,
                                     lastDetectedProfileId = rec.baseProfile.id,
-                                    lastAmbientDbfs = rec.observedAmbientDbfs ?: overrideConfig.lastAmbientDbfs,
+                                    lastAmbientDbfs = rec.observedAmbientDbfs ?: effectiveCfg.lastAmbientDbfs,
                                     lastCalibratedThresholdDbfs = rec.calibratedThresholdDbfs,
-                                    lastAmbientCalibrationEpochMs = if (rec.observedAmbientDbfs != null) nowMs else overrideConfig.lastAmbientCalibrationEpochMs
+                                    lastAmbientCalibrationEpochMs = if (rec.observedAmbientDbfs != null) nowMs else effectiveCfg.lastAmbientCalibrationEpochMs
                                 )
                                 autoProfileConfig = updatedAuto
                                 appProfileStore.saveAutoConfig(updatedAuto)
                                 applyEnvironmentProfile(
                                     prof = rec.calibratedProfile,
-                                    triggerPlan = if (overrideConfig.autoAdaptTriggers) rec.triggerPlan else null,
-                                    customBanner = UiText.get(isRu, "Авто-профиль → $reason", "Auto profile → $reason")
+                                    triggerPlan = if (effectiveCfg.autoAdaptTriggers) rec.triggerPlan else null,
+                                    customBanner = UiText.get(isRu, "Авто-профиль → $reason", "Auto profile → $reason"),
+                                    preserveManualTuning = effectiveCfg.preserveManualReactionTuning,
+                                    adaptUsQualification = effectiveCfg.adaptUltrasonicQualification
                                 )
                             } else {
                                 profileApplyStatus = UiText.get(
@@ -2289,6 +2385,123 @@ private fun SentinelApp(
                                     "Рекомендация авто-профиля: $reason",
                                     "Auto profile suggestion: $reason"
                                 )
+                            }
+                        }
+
+                        fun pauseAutoProfile1h() {
+                            val nowMs = System.currentTimeMillis()
+                            val next = autoProfileConfig.copy(
+                                pausedUntilEpochMs = nowMs + AutoProfileConfig.DEFAULT_PAUSE_DURATION_MS
+                            )
+                            autoProfileConfig = next
+                            appProfileStore.saveAutoConfig(next)
+                            profileApplyStatus = UiText.get(
+                                context,
+                                "Авто-профиль поставлен на паузу на 1 час (ваши ручные настройки сохранятся).",
+                                "Auto profile paused for 1 hour (manual settings preserved)."
+                            )
+                        }
+
+                        fun resumeAutoProfile() {
+                            val next = autoProfileConfig.copy(pausedUntilEpochMs = 0L)
+                            autoProfileConfig = next
+                            appProfileStore.saveAutoConfig(next)
+                            if (next.enabled) {
+                                runAutoProfileCalibration(forceApply = true, overrideConfig = next)
+                            }
+                        }
+
+                        fun markCurrentWifiZone(zone: TrustedWifiZone) {
+                            val isRu = UiText.isRussian(context)
+                            val wifi = ConnectedWifiInspector.inspect(
+                                context = context,
+                                knownScanResults = wirelessState?.snapshot?.wifiNetworks.orEmpty()
+                            )
+                            val hash = wifi.connectedWifiHash
+                            if (!wifi.onWifi || hash == null) {
+                                profileApplyStatus = UiText.get(
+                                    isRu,
+                                    "Подключитесь к Wi-Fi и выдайте доступ к геолокации, чтобы вычислить локальный хэш сети.",
+                                    "Connect to Wi-Fi and grant location permission so Sentinel can compute the local network hash."
+                                )
+                                return
+                            }
+                            val updatedZones = (autoProfileConfig.trustedWifiZones.filterNot {
+                                it.hashHex.equals(hash, ignoreCase = true)
+                            } + TrustedWifiEntry(hash, zone)).takeLast(TrustedWifiEntry.MAX_ENTRIES)
+                            val next = autoProfileConfig.copy(trustedWifiZones = updatedZones)
+                            autoProfileConfig = next
+                            appProfileStore.saveAutoConfig(next)
+                            profileApplyStatus = UiText.get(
+                                isRu,
+                                "Текущий Wi-Fi сохранён как «${zone.label(true)}» (#${hash.take(6)}, без имени сети).",
+                                "Current Wi-Fi tagged as “${zone.label(false)}” (#${hash.take(6)}, zero plaintext)."
+                            )
+                            if (next.enabled) {
+                                runAutoProfileCalibration(forceApply = true, overrideConfig = next)
+                            }
+                        }
+
+                        fun removeTrustedWifiZone(hashHex: String) {
+                            val updatedZones = autoProfileConfig.trustedWifiZones.filterNot {
+                                it.hashHex.equals(hashHex, ignoreCase = true)
+                            }
+                            val next = autoProfileConfig.copy(trustedWifiZones = updatedZones)
+                            autoProfileConfig = next
+                            appProfileStore.saveAutoConfig(next)
+                            profileApplyStatus = UiText.get(
+                                context,
+                                "Доверенная Wi-Fi зона удалена.",
+                                "Trusted Wi-Fi zone removed."
+                            )
+                        }
+
+                        fun runTriggerSelfTestNow() {
+                            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                            val notifPermOk = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                            } else true
+                            val notificationsEnabledInOs = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                                nm?.areNotificationsEnabled() ?: true
+                            } else true
+                            val notificationsAllowed = notifPermOk && notificationsEnabledInOs
+                            val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                            val batteryIgnored = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                                runCatching { pm?.isIgnoringBatteryOptimizations(context.packageName) == true }.getOrDefault(false)
+                            } else true
+                            val rulesRaw = context.getSharedPreferences("sentinel_acoustic_rules", Context.MODE_PRIVATE)
+                                .getString("beacon_rules", null)
+                            val rules = BeaconRuleEngine.deserialize(rulesRaw)
+                            val report = TriggerSelfTestRunner.run(
+                                monitorConfig = monitorConfig,
+                                barkConfig = triggerConfig,
+                                beaconRules = rules,
+                                env = TriggerSelfTestEnvironment(
+                                    micPermissionGranted = micGranted,
+                                    notificationsAllowed = notificationsAllowed,
+                                    backgroundMonitorRunning = monitorServiceState.isRunning,
+                                    batteryOptimizationIgnored = batteryIgnored,
+                                    micSilencedByOs = monitorServiceState.micSilencedByOtherApp
+                                ),
+                                nowEpochMs = System.currentTimeMillis()
+                            )
+                            triggerSelfTestReport = report
+                            recordEvent(
+                                "TRIGGER",
+                                UiText.get(
+                                    context,
+                                    "Самотест триггеров (Dry-Run): ${report.passedCount}/${report.items.size} ОК (${report.overallStatus.name})",
+                                    "Trigger self-test (Dry-Run): ${report.passedCount}/${report.items.size} PASS (${report.overallStatus.name})"
+                                )
+                            )
+                        }
+
+                        LaunchedEffect(monitorServiceState.lastAutoProfileSyncEpochMs) {
+                            if (monitorServiceState.lastAutoProfileSyncEpochMs > 0L) {
+                                autoProfileConfig = appProfileStore.loadAutoConfig()
+                                activeProfileId = appProfileStore.loadActiveProfileId()
+                                monitorConfig = monitorConfigStore.loadMonitor()
+                                triggerConfig = monitorConfigStore.loadTrigger()
                             }
                         }
 
@@ -2384,6 +2597,7 @@ private fun SentinelApp(
                                                 )
                                             },
                                             onIgnoreBeacon = acoustic::ignoreDetectedBeacon,
+                                            onRemoveBeaconRule = acoustic::removeBeaconRule,
                                             onClearBeaconRules = acoustic::clearBeaconRules,
                                             onTogglePeakHold = acoustic::togglePeakHold,
                                             onResetPeakHold = acoustic::resetPeakHold,
@@ -2976,7 +3190,7 @@ private fun SentinelApp(
                                     profileStatusHint = profileApplyStatus,
                                     onApplyProfile = { prof -> applyEnvironmentProfile(prof) },
                                     onToggleAutoProfile = { enabled ->
-                                        val next = autoProfileConfig.copy(enabled = enabled)
+                                        val next = autoProfileConfig.copy(enabled = enabled, pausedUntilEpochMs = 0L)
                                         autoProfileConfig = next
                                         appProfileStore.saveAutoConfig(next)
                                         if (enabled) {
@@ -2989,6 +3203,8 @@ private fun SentinelApp(
                                             )
                                         }
                                     },
+                                    onPauseAutoProfile1h = { pauseAutoProfile1h() },
+                                    onResumeAutoProfile = { resumeAutoProfile() },
                                     onSelectAutoDefenseLevel = { level ->
                                         val next = autoProfileConfig.copy(
                                             enabled = true,
@@ -3349,9 +3565,10 @@ private fun SentinelApp(
                                                 customProfiles = customProfiles,
                                                 autoProfileConfig = autoProfileConfig,
                                                 statusMessage = profileApplyStatus,
+                                                selfTestReport = triggerSelfTestReport,
                                                 onApplyProfile = { prof ->
                                                     if (autoProfileConfig.enabled) {
-                                                        val disabled = autoProfileConfig.copy(enabled = false)
+                                                        val disabled = autoProfileConfig.copy(enabled = false, pausedUntilEpochMs = 0L)
                                                         autoProfileConfig = disabled
                                                         appProfileStore.saveAutoConfig(disabled)
                                                     }
@@ -3364,7 +3581,14 @@ private fun SentinelApp(
                                                     if (next.enabled && (
                                                             !prev.enabled ||
                                                                 prev.defenseLevel != next.defenseLevel ||
-                                                                prev.autoAdaptTriggers != next.autoAdaptTriggers
+                                                                prev.autoAdaptTriggers != next.autoAdaptTriggers ||
+                                                                prev.preferredUltrasonicNoise != next.preferredUltrasonicNoise ||
+                                                                prev.barkPolicy != next.barkPolicy ||
+                                                                prev.preserveManualReactionTuning != next.preserveManualReactionTuning ||
+                                                                prev.adaptUltrasonicQualification != next.adaptUltrasonicQualification ||
+                                                                prev.nightStartHour != next.nightStartHour ||
+                                                                prev.nightEndHour != next.nightEndHour ||
+                                                                prev.nightReactionMode != next.nightReactionMode
                                                             )
                                                     ) {
                                                         runAutoProfileCalibration(forceApply = true, overrideConfig = next)
@@ -3372,6 +3596,29 @@ private fun SentinelApp(
                                                 },
                                                 onCalibrateAutoProfileNow = {
                                                     runAutoProfileCalibration(forceApply = true)
+                                                },
+                                                onPauseAutoProfile1h = { pauseAutoProfile1h() },
+                                                onResumeAutoProfile = { resumeAutoProfile() },
+                                                onMarkCurrentWifiZone = { zone -> markCurrentWifiZone(zone) },
+                                                onRemoveTrustedWifi = { hash -> removeTrustedWifiZone(hash) },
+                                                onRunTriggerSelfTest = { runTriggerSelfTestNow() },
+                                                onOpenBatterySettings = {
+                                                    runCatching {
+                                                        val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                                                            Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                                        } else {
+                                                            Intent(android.provider.Settings.ACTION_SETTINGS)
+                                                        }
+                                                        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                    }
+                                                },
+                                                onRequestExportProfileBackup = { passChars ->
+                                                    pendingProfileExportPassphrase?.fill('\u0000')
+                                                    pendingProfileExportPassphrase = passChars
+                                                    profileBackupExporter.launch("sentinel-profiles.sprofile")
+                                                },
+                                                onRequestImportProfileBackup = {
+                                                    profileBackupImporter.launch(arrayOf("*/*"))
                                                 },
                                                 onSaveCustomProfile = { customName ->
                                                     val isRu = UiText.isRussian(context)
@@ -4284,6 +4531,72 @@ private fun SentinelApp(
                                 pendingImportPayload?.fill(0)
                                 pendingImportPayload = null
                                 importPassphraseError = null
+                            }
+                        )
+                    }
+                    if (pendingProfileImportPayload != null) {
+                        ProfileBackupImportDialog(
+                            errorText = profileImportPassError,
+                            onConfirm = { passChars ->
+                                val bytes = pendingProfileImportPayload
+                                if (bytes == null || passChars.isEmpty()) {
+                                    passChars.fill('\u0000')
+                                    profileImportPassError = UiText.get(context, "Введите пароль.", "Enter passphrase.")
+                                } else {
+                                    scope.launch(Dispatchers.IO) {
+                                        val restored = try {
+                                            ProfileBackupCrypto.decrypt(bytes, passChars)
+                                        } catch (_: Exception) {
+                                            null
+                                        } finally {
+                                            passChars.fill('\u0000')
+                                        }
+                                        if (restored != null) {
+                                            appProfileStore.replaceAllCustomProfiles(restored.customProfiles)
+                                            appProfileStore.saveAutoConfig(restored.autoProfileConfig)
+                                            appProfileStore.saveActiveProfileId(restored.activeProfileId)
+                                            context.getSharedPreferences("sentinel_acoustic_rules", Context.MODE_PRIVATE)
+                                                .edit()
+                                                .putString("beacon_rules", BeaconRuleEngine.serialize(restored.beaconRules))
+                                                .apply()
+                                        }
+                                        withContext(Dispatchers.Main) {
+                                            if (restored == null) {
+                                                profileImportPassError = UiText.get(
+                                                    context,
+                                                    "Неверный пароль или повреждённый файл .sprofile.",
+                                                    "Wrong passphrase or corrupted .sprofile file."
+                                                )
+                                            } else {
+                                                bytes.fill(0)
+                                                pendingProfileImportPayload = null
+                                                profileImportPassError = null
+                                                customProfiles = appProfileStore.loadCustomProfiles()
+                                                autoProfileConfig = appProfileStore.loadAutoConfig()
+                                                activeProfileId = appProfileStore.loadActiveProfileId()
+                                                acousticHandle.ifInitialized { it.reloadBeaconRules() }
+                                                profileApplyStatus = UiText.get(
+                                                    context,
+                                                    "Восстановлено из .sprofile: профилей ${restored.customProfiles.size}, правил маяков ${restored.beaconRules.size}, Wi-Fi зон ${restored.autoProfileConfig.trustedWifiZones.size}.",
+                                                    "Restored from .sprofile: ${restored.customProfiles.size} custom profiles, ${restored.beaconRules.size} beacon rules, ${restored.autoProfileConfig.trustedWifiZones.size} Wi-Fi zones."
+                                                )
+                                                recordEvent(
+                                                    "PROFILE",
+                                                    UiText.get(
+                                                        context,
+                                                        "Восстановлены профили и beacon_rules из зашифрованного .sprofile",
+                                                        "Restored profiles and beacon_rules from encrypted .sprofile"
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            onDismiss = {
+                                pendingProfileImportPayload?.fill(0)
+                                pendingProfileImportPayload = null
+                                profileImportPassError = null
                             }
                         )
                     }

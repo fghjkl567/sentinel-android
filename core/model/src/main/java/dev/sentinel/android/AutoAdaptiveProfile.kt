@@ -1,12 +1,13 @@
 package dev.sentinel.android
 
+import java.security.MessageDigest
 import kotlin.math.roundToInt
 
 /**
  * Configuration for the local Auto-Adaptive Environment Profile ("Авто-профиль"),
  * which calibrates acoustic thresholds, adapts all defensive triggers (ultrasonic, peak,
- * dog-bark, cellular/USB), and selects the best matching environment profile purely from
- * on-device signals with zero cloud calls.
+ * dog-bark, cellular/USB), recognizes hashed trusted Wi-Fi zones (Zero-PII), and selects
+ * the best matching environment profile purely from on-device signals with zero cloud calls.
  */
 enum class AutoProfileApplyMode {
     SUGGEST_ONLY,
@@ -20,7 +21,7 @@ enum class AutoTriggerDefenseLevel {
 
     fun label(isRussian: Boolean): String = when (this) {
         SILENT_NOTIFY -> if (isRussian) "Тихий (только уведомления)" else "Quiet (notify only)"
-        BALANCED_MASKING -> if (isRussian) "Сбалансированный (маскировка + УЗ на улице)" else "Balanced (masking + outdoor HF)"
+        BALANCED_MASKING -> if (isRussian) "Сбалансированный (белый шум УЗ + улица)" else "Balanced (white-noise US + outdoor HF)"
         MAX_SHIELD -> if (isRussian) "Максимальный щит (полная автозащита)" else "Max Shield (full auto-defense)"
     }
 
@@ -34,6 +35,171 @@ enum class AutoTriggerDefenseLevel {
         SILENT_NOTIFY -> BALANCED_MASKING
         BALANCED_MASKING -> MAX_SHIELD
         MAX_SHIELD -> SILENT_NOTIFY
+    }
+}
+
+enum class AutoUltrasonicMaskingNoise {
+    WHITE_NOISE,
+    PINK_NOISE,
+    SPEECH_SHAPED;
+
+    fun toReactionAction(): SurveillanceReactionAction = when (this) {
+        WHITE_NOISE -> SurveillanceReactionAction.MASKING_WHITE_NOISE
+        PINK_NOISE -> SurveillanceReactionAction.MASKING_PINK_NOISE
+        SPEECH_SHAPED -> SurveillanceReactionAction.MASKING_SPEECH_NOISE
+    }
+
+    fun label(isRussian: Boolean): String = when (this) {
+        WHITE_NOISE -> if (isRussian) "Белый шум (макс. подавление 17–22 кГц)" else "White noise (best 17–22 kHz masking)"
+        PINK_NOISE -> if (isRussian) "Розовый шум (мягче для слуха)" else "Pink noise (softer on ears)"
+        SPEECH_SHAPED -> if (isRussian) "Речеподобный шум (маскировка голоса)" else "Speech-shaped noise (voice masking)"
+    }
+
+    companion object {
+        fun fromPref(name: String?): AutoUltrasonicMaskingNoise =
+            entries.firstOrNull { it.name == name } ?: WHITE_NOISE
+    }
+}
+
+enum class AutoBarkPolicy {
+    OUTDOOR_ONLY,
+    ALWAYS_ON,
+    ALWAYS_OFF;
+
+    fun label(isRussian: Boolean): String = when (this) {
+        OUTDOOR_ONLY -> if (isRussian) "Только на улице (выкл на Wi-Fi)" else "Outdoors only (off on Wi-Fi)"
+        ALWAYS_ON -> if (isRussian) "Всегда включён (включая Wi-Fi)" else "Always on (even on Wi-Fi)"
+        ALWAYS_OFF -> if (isRussian) "Всегда выключен" else "Always off"
+    }
+
+    companion object {
+        fun fromPref(name: String?): AutoBarkPolicy =
+            entries.firstOrNull { it.name == name } ?: OUTDOOR_ONLY
+    }
+}
+
+enum class AutoNightReactionMode {
+    NOTIFY_ONLY,
+    QUIET_MASKING;
+
+    fun label(isRussian: Boolean): String = when (this) {
+        NOTIFY_ONLY -> if (isRussian) "Ночью только тихие уведомления" else "Night: silent notifications only"
+        QUIET_MASKING -> if (isRussian) "Ночью тихая маскировка (35%)" else "Night: quiet masking (35%)"
+    }
+
+    companion object {
+        fun fromPref(name: String?): AutoNightReactionMode =
+            entries.firstOrNull { it.name == name } ?: NOTIFY_ONLY
+    }
+}
+
+enum class TrustedWifiZone {
+    HOME,
+    OFFICE;
+
+    fun label(isRussian: Boolean): String = when (this) {
+        HOME -> if (isRussian) "Дом" else "Home"
+        OFFICE -> if (isRussian) "Офис" else "Office"
+    }
+
+    companion object {
+        fun fromPref(name: String?): TrustedWifiZone? =
+            entries.firstOrNull { it.name == name }
+    }
+}
+
+/**
+ * Zero-PII local Wi-Fi zone marker: stores ONLY a domain-salted SHA-256 fingerprint hash
+ * and zone role (HOME/OFFICE). Never persists plaintext SSID or BSSID.
+ */
+data class TrustedWifiEntry(
+    val hashHex: String,
+    val zone: TrustedWifiZone
+) {
+    val shortTag: String get() = "#${hashHex.take(6)}"
+
+    companion object {
+        const val MAX_ENTRIES = 16
+
+        fun serialize(entries: List<TrustedWifiEntry>): String =
+            entries.takeLast(MAX_ENTRIES).joinToString(";") { e ->
+                "${e.hashHex.lowercase()}:${e.zone.name}"
+            }
+
+        fun deserialize(raw: String?): List<TrustedWifiEntry> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return raw.split(";").mapNotNull { token ->
+                val parts = token.split(":")
+                if (parts.size != 2) return@mapNotNull null
+                val hash = parts[0].trim().lowercase()
+                if (hash.length !in 16..64 || !hash.all { it in '0'..'9' || it in 'a'..'f' }) {
+                    return@mapNotNull null
+                }
+                val zone = TrustedWifiZone.fromPref(parts[1].trim()) ?: return@mapNotNull null
+                TrustedWifiEntry(hash, zone)
+            }.distinctBy { it.hashHex }.takeLast(MAX_ENTRIES)
+        }
+    }
+}
+
+object TrustedWifiFingerprint {
+    private const val DOMAIN_PREFIX = "sentinel-trusted-wifi-v1:"
+
+    /**
+     * Computes a deterministic local SHA-256 hex digest from normalized SSID and/or BSSID.
+     * Returns null for missing/placeholder Android values (`<unknown ssid>`, `02:00:00:00:00:00`).
+     */
+    fun compute(ssid: String?, bssid: String?): String? {
+        val cleanSsid = ssid
+            ?.trim()
+            ?.removeSurrounding("\"")
+            ?.takeIf { it.isNotEmpty() && !it.equals("<unknown ssid>", ignoreCase = true) }
+        val cleanBssid = bssid
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.isNotEmpty() && it != "02:00:00:00:00:00" && it != "00:00:00:00:00:00" }
+        if (cleanSsid == null && cleanBssid == null) return null
+        val material = "$DOMAIN_PREFIX${cleanSsid.orEmpty()}|${cleanBssid.orEmpty()}"
+        val digest = MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(digest.size * 2)
+        for (b in digest) {
+            val v = b.toInt() and 0xFF
+            sb.append(HEX_CHARS[v ushr 4])
+            sb.append(HEX_CHARS[v and 0x0F])
+        }
+        return sb.toString()
+    }
+
+    private const val HEX_CHARS = "0123456789abcdef"
+}
+
+object CellTimelineWindowCounter {
+    const val DEFAULT_WINDOW_MS = 15 * 60_000L
+
+    /**
+     * Counts real tower handovers strictly inside the sliding time window `[nowMs - windowMs, nowMs]`.
+     * Ignores initial snapshots and pure signal-level jitter.
+     */
+    fun countRecentHandovers(
+        entries: List<dev.sentinel.android.cell.CellTimelineEntry>,
+        nowMs: Long,
+        windowMs: Long = DEFAULT_WINDOW_MS
+    ): Int {
+        if (entries.isEmpty()) return 0
+        val safeWindow = windowMs.coerceAtLeast(60_000L)
+        val cutoff = nowMs - safeWindow
+        var count = 0
+        for (e in entries) {
+            if (e.timestampMs < cutoff || e.timestampMs > nowMs + 60_000L) continue
+            val isHandover = e.changedFields.any { field ->
+                field == dev.sentinel.android.cell.CellChangeField.CELL_ID ||
+                    field == dev.sentinel.android.cell.CellChangeField.AREA_CODE ||
+                    field == dev.sentinel.android.cell.CellChangeField.OPERATOR ||
+                    field == dev.sentinel.android.cell.CellChangeField.RADIO_TECH
+            }
+            if (isHandover) count += 1
+        }
+        return count
     }
 }
 
@@ -62,10 +228,19 @@ data class AutoProfileConfig(
     val ambientRecalibrateIntervalMinutes: Int = DEFAULT_AMBIENT_RECALIBRATE_MINUTES,
     val autoAdaptTriggers: Boolean = true,
     val defenseLevel: AutoTriggerDefenseLevel = AutoTriggerDefenseLevel.BALANCED_MASKING,
+    val preferredUltrasonicNoise: AutoUltrasonicMaskingNoise = AutoUltrasonicMaskingNoise.WHITE_NOISE,
+    val barkPolicy: AutoBarkPolicy = AutoBarkPolicy.OUTDOOR_ONLY,
+    val preserveManualReactionTuning: Boolean = false,
+    val adaptUltrasonicQualification: Boolean = true,
     val adaptCellularAndTravelRules: Boolean = true,
     val keepDiscreetUntouched: Boolean = true,
     val respectNightQuietHours: Boolean = true,
+    val nightStartHour: Int = DEFAULT_NIGHT_START_HOUR,
+    val nightEndHour: Int = DEFAULT_NIGHT_END_HOUR,
+    val nightReactionMode: AutoNightReactionMode = AutoNightReactionMode.NOTIFY_ONLY,
     val switchCooldownMinutes: Int = DEFAULT_COOLDOWN_MINUTES,
+    val pausedUntilEpochMs: Long = 0L,
+    val trustedWifiZones: List<TrustedWifiEntry> = emptyList(),
     val lastAutoSwitchEpochMs: Long = 0L,
     val lastDetectedProfileId: String? = null,
     val lastAmbientDbfs: Double? = null,
@@ -77,6 +252,31 @@ data class AutoProfileConfig(
     val safeAmbientRecalibrateMinutes: Int
         get() = if (ambientRecalibrateIntervalMinutes <= 0) 0 else ambientRecalibrateIntervalMinutes.coerceIn(MIN_AMBIENT_RECALIBRATE_MINUTES, MAX_AMBIENT_RECALIBRATE_MINUTES)
     val safeAmbientRecalibrateIntervalMs: Long get() = safeAmbientRecalibrateMinutes * 60_000L
+    val safeNightStartHour: Int get() = nightStartHour.coerceIn(0, 23)
+    val safeNightEndHour: Int get() = nightEndHour.coerceIn(0, 23)
+
+    fun isPaused(nowEpochMs: Long): Boolean =
+        nowEpochMs > 0L && pausedUntilEpochMs > nowEpochMs
+
+    fun remainingPauseMinutes(nowEpochMs: Long): Int =
+        if (!isPaused(nowEpochMs)) 0 else ((pausedUntilEpochMs - nowEpochMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+
+    fun isWithinNightHours(hourOfDay24: Int): Boolean {
+        if (!respectNightQuietHours) return false
+        val h = hourOfDay24.coerceIn(0, 23)
+        val start = safeNightStartHour
+        val end = safeNightEndHour
+        return when {
+            start == end -> false
+            start > end -> h >= start || h < end
+            else -> h in start until end
+        }
+    }
+
+    fun matchTrustedWifiZone(wifiHashHex: String?): TrustedWifiZone? {
+        val norm = wifiHashHex?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        return trustedWifiZones.firstOrNull { it.hashHex.equals(norm, ignoreCase = true) }?.zone
+    }
 
     companion object {
         const val MIN_COOLDOWN_MINUTES = 2
@@ -86,6 +286,9 @@ data class AutoProfileConfig(
         const val MAX_AMBIENT_RECALIBRATE_MINUTES = 60
         const val DEFAULT_AMBIENT_RECALIBRATE_MINUTES = 5
         const val AMBIENT_DRIFT_RECALIBRATE_DB = 4.0
+        const val DEFAULT_NIGHT_START_HOUR = 23
+        const val DEFAULT_NIGHT_END_HOUR = 7
+        const val DEFAULT_PAUSE_DURATION_MS = 60 * 60_000L
         val Defaults = AutoProfileConfig()
     }
 }
@@ -111,9 +314,13 @@ object AmbientNoiseEstimator {
 
 data class EnvironmentContextSnapshot(
     val onWifi: Boolean = false,
+    /** True ONLY when the currently connected Wi-Fi network itself is open/unsecured (not a neighbor AP). */
     val openOrUnsecuredWifi: Boolean = false,
+    /** Local SHA-256 fingerprint of the currently connected Wi-Fi (Zero-PII). */
+    val connectedWifiHash: String? = null,
     val onCellularData: Boolean = false,
     val ambientDbfs: Double? = null,
+    /** Cell tower handovers within the recent sliding window (e.g. last 15 min). */
     val recentCellChanges: Int = 0,
     val hourOfDay24: Int = 12,
     val liveUltrasonicDetected: Boolean = false,
@@ -131,6 +338,11 @@ data class AutoTriggerPlan(
     val ultrasonicAction: SurveillanceReactionAction,
     val ultrasonicDurationSec: Int,
     val ultrasonicVolumePercent: Int,
+    val ultrasonicMinConsecutiveFrames: Int = UltrasonicTriggerConfig.DEFAULT_MIN_CONSECUTIVE_FRAMES,
+    val ultrasonicMinSnrDb: Double = UltrasonicTriggerConfig.DEFAULT_MIN_SNR_DB,
+    val ultrasonicMinPeakDbfs: Double = UltrasonicTriggerConfig.DEFAULT_MIN_PEAK_DBFS,
+    val ultrasonicIgnoreSteadyHum: Boolean = true,
+    val recommendedMicSource: AudioCaptureSourcePreference? = null,
     val peakEnabled: Boolean,
     val peakThresholdDbfs: Double,
     val peakCooldownSec: Int,
@@ -152,29 +364,61 @@ data class AutoTriggerPlan(
     val summaryRu: String,
     val summaryEn: String
 ) {
-    fun applyToMonitor(current: BackgroundMonitorConfig): BackgroundMonitorConfig {
-        val nextUsReaction = current.ultrasonicTrigger.reaction.copy(
-            action = ultrasonicAction,
-            maxVolumePercent = ultrasonicVolumePercent
-        ).withDurationTiming(FlexibleTimingSpec.fromSeconds(ultrasonicDurationSec))
+    fun applyToMonitor(
+        current: BackgroundMonitorConfig,
+        preserveManualReactionTuning: Boolean = false,
+        adaptUltrasonicQualification: Boolean = true
+    ): BackgroundMonitorConfig {
+        val nextUsReaction = if (preserveManualReactionTuning) {
+            current.ultrasonicTrigger.reaction
+        } else {
+            current.ultrasonicTrigger.reaction.copy(
+                action = ultrasonicAction,
+                maxVolumePercent = ultrasonicVolumePercent
+            ).withDurationTiming(FlexibleTimingSpec.fromSeconds(ultrasonicDurationSec))
+        }
 
-        val nextUs = current.ultrasonicTrigger.copy(
+        val usBase = current.ultrasonicTrigger.copy(
             enabled = ultrasonicEnabled,
             notifyOnTrigger = true,
-            reaction = nextUsReaction
-        ).withCooldownTiming(FlexibleTimingSpec.fromSeconds(ultrasonicCooldownSec))
+            reaction = nextUsReaction,
+            minConsecutiveFrames = if (adaptUltrasonicQualification) ultrasonicMinConsecutiveFrames else current.ultrasonicTrigger.minConsecutiveFrames,
+            minSnrDb = if (adaptUltrasonicQualification) ultrasonicMinSnrDb else current.ultrasonicTrigger.minSnrDb,
+            minPeakDbfs = if (adaptUltrasonicQualification) ultrasonicMinPeakDbfs else current.ultrasonicTrigger.minPeakDbfs,
+            ignoreSteadyElectronicsHum = if (adaptUltrasonicQualification) ultrasonicIgnoreSteadyHum else current.ultrasonicTrigger.ignoreSteadyElectronicsHum
+        )
+        val nextUs = if (preserveManualReactionTuning) {
+            usBase
+        } else {
+            usBase.withCooldownTiming(FlexibleTimingSpec.fromSeconds(ultrasonicCooldownSec))
+        }
 
-        val nextPeakReaction = current.spectrumPeakTrigger.reaction.copy(
-            action = peakAction,
-            maxVolumePercent = peakVolumePercent
-        ).withDurationTiming(FlexibleTimingSpec.fromSeconds(peakDurationSec))
+        val nextPeakReaction = if (preserveManualReactionTuning) {
+            current.spectrumPeakTrigger.reaction
+        } else {
+            current.spectrumPeakTrigger.reaction.copy(
+                action = peakAction,
+                maxVolumePercent = peakVolumePercent
+            ).withDurationTiming(FlexibleTimingSpec.fromSeconds(peakDurationSec))
+        }
 
-        val nextPeak = current.spectrumPeakTrigger.copy(
+        val peakBase = current.spectrumPeakTrigger.copy(
             enabled = peakEnabled,
             notifyOnTrigger = true,
             thresholdDbfs = peakThresholdDbfs,
             reaction = nextPeakReaction
-        ).withCooldownTiming(FlexibleTimingSpec.fromSeconds(peakCooldownSec))
+        )
+        val nextPeak = if (preserveManualReactionTuning) {
+            peakBase
+        } else {
+            peakBase.withCooldownTiming(FlexibleTimingSpec.fromSeconds(peakCooldownSec))
+        }
+
+        val nextMicSource = if (!preserveManualReactionTuning && adaptUltrasonicQualification && recommendedMicSource != null) {
+            recommendedMicSource
+        } else {
+            current.micCaptureSource
+        }
 
         return current.copy(
             backgroundMonitoringEnabled = true,
@@ -183,20 +427,33 @@ data class AutoTriggerPlan(
             cellAlertsNotify = cellAlertsNotify,
             monitorBarkTrigger = barkEnabled,
             ultrasonicTrigger = nextUs,
-            spectrumPeakTrigger = nextPeak
+            spectrumPeakTrigger = nextPeak,
+            micCaptureSource = nextMicSource
         )
     }
 
-    fun applyToTrigger(current: AcousticTriggerConfig): AcousticTriggerConfig = current.copy(
-        thresholdDbfs = barkThresholdDbfs,
-        minBurstsInWindow = barkMinBursts,
-        notifyOnTrigger = true,
-        responseMode = barkResponseMode,
-        highFreqHz = barkHighFreqHz,
-        responseDurationMs = barkDurationMs,
-        maxVolumePercent = barkVolumePercent
-    ).withCooldownTiming(FlexibleTimingSpec.fromSeconds(barkCooldownSec))
-        .withDurationTiming(FlexibleTimingSpec.fromSeconds((barkDurationMs / 1_000).coerceAtLeast(1)))
+    fun applyToTrigger(
+        current: AcousticTriggerConfig,
+        preserveManualReactionTuning: Boolean = false
+    ): AcousticTriggerConfig {
+        if (preserveManualReactionTuning) {
+            return current.copy(
+                thresholdDbfs = barkThresholdDbfs,
+                minBurstsInWindow = barkMinBursts,
+                notifyOnTrigger = true
+            )
+        }
+        return current.copy(
+            thresholdDbfs = barkThresholdDbfs,
+            minBurstsInWindow = barkMinBursts,
+            notifyOnTrigger = true,
+            responseMode = barkResponseMode,
+            highFreqHz = barkHighFreqHz,
+            responseDurationMs = barkDurationMs,
+            maxVolumePercent = barkVolumePercent
+        ).withCooldownTiming(FlexibleTimingSpec.fromSeconds(barkCooldownSec))
+            .withDurationTiming(FlexibleTimingSpec.fromSeconds((barkDurationMs / 1_000).coerceAtLeast(1)))
+    }
 
     fun applyToUsb(current: UsbSecurityConfig): UsbSecurityConfig = current.copy(
         monitorEnabled = usbMonitorEnabled,
@@ -210,9 +467,11 @@ data class AutoProfileRecommendation(
     val calibratedThresholdDbfs: Double,
     val observedAmbientDbfs: Double?,
     val triggerPlan: AutoTriggerPlan,
+    val matchedTrustedWifiZone: TrustedWifiZone? = null,
     val reasonRu: String,
     val reasonEn: String,
-    val cooldownActive: Boolean = false
+    val cooldownActive: Boolean = false,
+    val pausedActive: Boolean = false
 )
 
 object AutoAdaptiveProfileEngine {
@@ -222,18 +481,29 @@ object AutoAdaptiveProfileEngine {
         currentDiscreet: DiscreetModeConfig = DiscreetModeConfig.Defaults,
         nowEpochMs: Long = 0L
     ): AutoProfileRecommendation {
-        val isNight = config.respectNightQuietHours && (context.hourOfDay24 >= 23 || context.hourOfDay24 < 7)
+        val isNight = config.isWithinNightHours(context.hourOfDay24)
         val ambient = context.ambientDbfs?.takeIf { it.isFinite() && it in -100.0..0.0 }
-        val highThreat = context.liveUltrasonicDetected || context.cellAnomalyActive || context.openOrUnsecuredWifi
+        val connectedOpenWifi = context.onWifi && context.openOrUnsecuredWifi
+        val matchedZone = if (context.onWifi && !connectedOpenWifi) {
+            config.matchTrustedWifiZone(context.connectedWifiHash)
+        } else null
+        val highThreat = context.liveUltrasonicDetected || context.cellAnomalyActive || connectedOpenWifi
 
         val chosen = when {
-            // Public/unsecured Wi-Fi, frequent cell handovers, or active cellular anomaly -> Travel / high vigilance
-            context.openOrUnsecuredWifi || context.recentCellChanges >= 3 || context.cellAnomalyActive ->
+            // Connected to open/unsecured Wi-Fi, frequent recent cell handovers, or active cellular anomaly -> Travel / high vigilance
+            connectedOpenWifi || context.recentCellChanges >= 3 || context.cellAnomalyActive ->
                 AppEnvironmentProfileCatalog.TRAVEL
             // No Wi-Fi (outdoors / mobile) -> Outdoors
             !context.onWifi ->
                 AppEnvironmentProfileCatalog.OUTDOOR
-            // On secured Wi-Fi + nearby mic devices or moderate speech ambient during daytime -> Office / Meeting
+            // Explicitly marked Trusted Office Wi-Fi -> Office (or Stealth at night without live US attack)
+            matchedZone == TrustedWifiZone.OFFICE && (!isNight || context.liveUltrasonicDetected) ->
+                AppEnvironmentProfileCatalog.OFFICE
+            // Explicitly marked Trusted Home Wi-Fi -> Stealth at night (unless live US attack), otherwise Indoor
+            matchedZone == TrustedWifiZone.HOME ->
+                if (isNight && !context.liveUltrasonicDetected) AppEnvironmentProfileCatalog.STEALTH
+                else AppEnvironmentProfileCatalog.INDOOR
+            // Unmarked secured Wi-Fi + nearby mic devices or moderate speech ambient during daytime -> Office / Meeting
             context.onWifi && !isNight && (context.nearbyMicDevicesCount >= 2 || (ambient != null && ambient in -46.0..-28.0)) ->
                 AppEnvironmentProfileCatalog.OFFICE
             // Secured Wi-Fi + quiet night (unless live ultrasonic attack active) -> Stealth
@@ -285,12 +555,20 @@ object AutoAdaptiveProfileEngine {
             blacklistMinMisses = if (strictBlacklist) 1 else chosen.blacklistMinMisses
         )
 
-        val reasonsRu = ArrayList<String>(6)
-        val reasonsEn = ArrayList<String>(6)
+        val reasonsRu = ArrayList<String>(7)
+        val reasonsEn = ArrayList<String>(7)
         when {
-            context.openOrUnsecuredWifi -> {
-                reasonsRu += "открытый Wi-Fi"
-                reasonsEn += "open Wi-Fi"
+            connectedOpenWifi -> {
+                reasonsRu += "подключён открытый Wi-Fi"
+                reasonsEn += "connected to open Wi-Fi"
+            }
+            matchedZone == TrustedWifiZone.HOME -> {
+                reasonsRu += "доверенный Wi-Fi (Дом)"
+                reasonsEn += "trusted Wi-Fi (Home)"
+            }
+            matchedZone == TrustedWifiZone.OFFICE -> {
+                reasonsRu += "доверенный Wi-Fi (Офис)"
+                reasonsEn += "trusted Wi-Fi (Office)"
             }
             context.onWifi -> {
                 reasonsRu += "защищённый Wi-Fi"
@@ -310,22 +588,23 @@ object AutoAdaptiveProfileEngine {
             reasonsEn += "live HF/US peak"
         }
         if (context.recentCellChanges >= 3) {
-            reasonsRu += "частая смена БС (${context.recentCellChanges})"
-            reasonsEn += "frequent cell handovers (${context.recentCellChanges})"
+            reasonsRu += "частая смена БС за 15 мин (${context.recentCellChanges})"
+            reasonsEn += "frequent 15m cell handovers (${context.recentCellChanges})"
         }
         if (ambient != null) {
             reasonsRu += "фон ${ambient.roundToInt()} dBFS → порог ${calibratedThreshold.roundToInt()} dBFS"
             reasonsEn += "floor ${ambient.roundToInt()} dBFS → threshold ${calibratedThreshold.roundToInt()} dBFS"
         }
         if (isNight) {
-            reasonsRu += "ночное время"
-            reasonsEn += "night quiet hours"
+            reasonsRu += "ночное время (${formatHour(config.safeNightStartHour)}–${formatHour(config.safeNightEndHour)})"
+            reasonsEn += "night hours (${formatHour(config.safeNightStartHour)}–${formatHour(config.safeNightEndHour)})"
         }
         if (config.autoAdaptTriggers) {
             reasonsRu += triggerPlan.summaryRu
             reasonsEn += triggerPlan.summaryEn
         }
 
+        val paused = config.isPaused(nowEpochMs)
         val ambientDriftExceeded = config.autoCalibrateNoiseThreshold &&
             ambient != null &&
             config.lastAmbientDbfs != null &&
@@ -337,12 +616,14 @@ object AutoAdaptiveProfileEngine {
             config.lastAmbientCalibrationEpochMs > 0L &&
             (nowEpochMs - config.lastAmbientCalibrationEpochMs) >= config.safeAmbientRecalibrateIntervalMs
 
-        val inCooldown = nowEpochMs > 0L &&
-            config.lastAutoSwitchEpochMs > 0L &&
-            config.lastDetectedProfileId == chosen.id &&
-            !highThreat &&
-            !(ambientDriftExceeded && periodicAmbientDue) &&
-            (nowEpochMs - config.lastAutoSwitchEpochMs) < config.safeCooldownMs
+        val inCooldown = paused || (
+            nowEpochMs > 0L &&
+                config.lastAutoSwitchEpochMs > 0L &&
+                config.lastDetectedProfileId == chosen.id &&
+                !highThreat &&
+                !(ambientDriftExceeded && periodicAmbientDue) &&
+                (nowEpochMs - config.lastAutoSwitchEpochMs) < config.safeCooldownMs
+            )
 
         return AutoProfileRecommendation(
             baseProfile = chosen,
@@ -350,9 +631,11 @@ object AutoAdaptiveProfileEngine {
             calibratedThresholdDbfs = calibratedThreshold,
             observedAmbientDbfs = ambient,
             triggerPlan = triggerPlan,
+            matchedTrustedWifiZone = matchedZone,
             reasonRu = "${chosen.nameRu}: ${reasonsRu.joinToString(" · ")}",
             reasonEn = "${chosen.nameEn}: ${reasonsEn.joinToString(" · ")}",
-            cooldownActive = inCooldown
+            cooldownActive = inCooldown,
+            pausedActive = paused
         )
     }
 
@@ -369,6 +652,7 @@ object AutoAdaptiveProfileEngine {
         val isOffice = chosen.id == AppEnvironmentProfileCatalog.OFFICE.id
         val isTravel = chosen.id == AppEnvironmentProfileCatalog.TRAVEL.id
         val isStealth = chosen.id == AppEnvironmentProfileCatalog.STEALTH.id
+        val preferredUsMasking = config.preferredUltrasonicNoise.toReactionAction()
 
         // 1. Ultrasonic / HF Surveillance trigger (never hijacks screen into Airplane Settings)
         val usCooldown = when {
@@ -380,23 +664,48 @@ object AutoAdaptiveProfileEngine {
             AutoTriggerDefenseLevel.SILENT_NOTIFY ->
                 Triple(SurveillanceReactionAction.NOTIFY_ONLY, 30, 50)
             AutoTriggerDefenseLevel.BALANCED_MASKING -> when {
-                isStealth && !context.liveUltrasonicDetected ->
+                isStealth && !context.liveUltrasonicDetected && config.nightReactionMode == AutoNightReactionMode.NOTIFY_ONLY ->
                     Triple(SurveillanceReactionAction.NOTIFY_ONLY, 20, 35)
                 isStealth ->
-                    Triple(SurveillanceReactionAction.MASKING_PINK_NOISE, 20, 35)
+                    Triple(preferredUsMasking, 20, 35)
                 isOffice || chosen.id == AppEnvironmentProfileCatalog.INDOOR.id ->
-                    Triple(SurveillanceReactionAction.MASKING_SPEECH_NOISE, 30, 55)
+                    Triple(preferredUsMasking, 20, 60)
                 else ->
-                    Triple(SurveillanceReactionAction.MASKING_PINK_NOISE, 30, 65)
+                    Triple(preferredUsMasking, 25, 70)
             }
             AutoTriggerDefenseLevel.MAX_SHIELD -> when {
+                isStealth && !context.liveUltrasonicDetected && config.nightReactionMode == AutoNightReactionMode.NOTIFY_ONLY ->
+                    Triple(SurveillanceReactionAction.NOTIFY_ONLY, 30, 35)
                 isStealth ->
-                    Triple(SurveillanceReactionAction.MASKING_PINK_NOISE, 30, 35)
+                    Triple(preferredUsMasking, 30, 35)
                 isOffice || chosen.id == AppEnvironmentProfileCatalog.INDOOR.id ->
-                    Triple(SurveillanceReactionAction.MASKING_SPEECH_NOISE, 60, 65)
+                    Triple(preferredUsMasking, 45, 70)
                 else ->
-                    Triple(SurveillanceReactionAction.MASKING_PINK_NOISE, 60, 75)
+                    Triple(preferredUsMasking, 60, 80)
             }
+        }
+
+        // Ultrasonic qualification parameters tuned to environment + defense level
+        val noisyEnvironment = isOutdoor || isTravel || (ambient != null && ambient > -36.0)
+        val usFrames = when {
+            level == AutoTriggerDefenseLevel.MAX_SHIELD && !noisyEnvironment -> 2
+            noisyEnvironment && level != AutoTriggerDefenseLevel.MAX_SHIELD -> 4
+            else -> 3
+        }
+        val usMinSnr = when {
+            level == AutoTriggerDefenseLevel.MAX_SHIELD -> 12.0
+            noisyEnvironment -> 16.0
+            else -> 14.0
+        }
+        val usMinPeak = when {
+            level == AutoTriggerDefenseLevel.MAX_SHIELD -> -82.0
+            noisyEnvironment -> -70.0
+            else -> -76.0
+        }
+        val recommendedMicSource = when (level) {
+            AutoTriggerDefenseLevel.MAX_SHIELD -> AudioCaptureSourcePreference.MIC_BOOSTED
+            AutoTriggerDefenseLevel.BALANCED_MASKING -> AudioCaptureSourcePreference.AUTO_UNPROCESSED
+            AutoTriggerDefenseLevel.SILENT_NOTIFY -> AudioCaptureSourcePreference.AUTO_UNPROCESSED
         }
 
         // 2. Broadband Spectrum Peak trigger
@@ -409,8 +718,12 @@ object AutoAdaptiveProfileEngine {
         val peakDurationSec = if (peakAction == SurveillanceReactionAction.NOTIFY_ONLY) 20 else 30
         val peakVolume = if (isStealth) 35 else 60
 
-        // 3. Dog-bark / impulsive burst trigger (auto-ON outdoors, auto-OFF indoors/night)
-        val barkEnabled = isOutdoor || (isTravel && !context.onWifi)
+        // 3. Dog-bark / impulsive burst trigger (respects user's AutoBarkPolicy)
+        val barkEnabled = when (config.barkPolicy) {
+            AutoBarkPolicy.ALWAYS_ON -> true
+            AutoBarkPolicy.ALWAYS_OFF -> false
+            AutoBarkPolicy.OUTDOOR_ONLY -> isOutdoor || (isTravel && !context.onWifi)
+        }
         val barkThreshold = if (ambient != null) {
             (ambient + 14.0).coerceIn(-32.0, -10.0).roundToInt().toDouble()
         } else {
@@ -429,12 +742,14 @@ object AutoAdaptiveProfileEngine {
 
         val usShortRu = when (usAction) {
             SurveillanceReactionAction.NOTIFY_ONLY -> "уведомл."
+            SurveillanceReactionAction.MASKING_WHITE_NOISE -> "бел. шум ${usDurationSec}с"
             SurveillanceReactionAction.MASKING_SPEECH_NOISE -> "реч. шум ${usDurationSec}с"
             SurveillanceReactionAction.MASKING_PINK_NOISE -> "роз. шум ${usDurationSec}с"
             else -> usAction.label(true)
         }
         val usShortEn = when (usAction) {
             SurveillanceReactionAction.NOTIFY_ONLY -> "notify"
+            SurveillanceReactionAction.MASKING_WHITE_NOISE -> "white mask ${usDurationSec}s"
             SurveillanceReactionAction.MASKING_SPEECH_NOISE -> "speech mask ${usDurationSec}s"
             SurveillanceReactionAction.MASKING_PINK_NOISE -> "pink mask ${usDurationSec}s"
             else -> usAction.label(false)
@@ -456,6 +771,11 @@ object AutoAdaptiveProfileEngine {
             ultrasonicAction = usAction,
             ultrasonicDurationSec = usDurationSec,
             ultrasonicVolumePercent = usVolume,
+            ultrasonicMinConsecutiveFrames = usFrames,
+            ultrasonicMinSnrDb = usMinSnr,
+            ultrasonicMinPeakDbfs = usMinPeak,
+            ultrasonicIgnoreSteadyHum = true,
+            recommendedMicSource = recommendedMicSource,
             peakEnabled = true,
             peakThresholdDbfs = calibratedThreshold,
             peakCooldownSec = peakCooldown,
@@ -478,6 +798,8 @@ object AutoAdaptiveProfileEngine {
             summaryEn = "Triggers → US: $usShortEn · $barkShortEn · USB/BS ON"
         )
     }
+
+    private fun formatHour(hour: Int): String = "${hour.coerceIn(0, 23).toString().padStart(2, '0')}:00"
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 }

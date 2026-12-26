@@ -1420,6 +1420,71 @@ internal fun ImportApiKeyBackupDialog(
 }
 
 @Composable
+internal fun ProfileBackupImportDialog(
+    errorText: String?,
+    onConfirm: (CharArray) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var pass by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = {
+            pass = ""
+            onDismiss()
+        },
+        title = { Text(UiText.get(context, "Импорт профилей и правил (.sprofile)", "Import profiles & rules (.sprofile)")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    UiText.get(
+                        context,
+                        "Введите пароль, который использовался при экспорте файла .sprofile.",
+                        "Enter the passphrase used when exporting this .sprofile file."
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it },
+                    label = { Text(UiText.get(context, "Пароль бэкапа", "Backup passphrase")) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!errorText.isNullOrBlank()) {
+                    Text(
+                        errorText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val chars = pass.toCharArray()
+                    pass = ""
+                    onConfirm(chars)
+                }
+            ) {
+                Text(UiText.get(context, "Восстановить", "Restore"))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    pass = ""
+                    onDismiss()
+                }
+            ) {
+                Text(UiText.get(context, "Отмена", "Cancel"))
+            }
+        }
+    )
+}
+
+@Composable
 internal fun CellVerificationAndBlacklistCard(
     autoVerify: CellAutoVerifyConfig,
     blacklistRules: CellBlacklistRulesConfig,
@@ -1657,9 +1722,18 @@ internal fun AppProfilesCard(
     customProfiles: List<AppEnvironmentProfile>,
     autoProfileConfig: AutoProfileConfig = AutoProfileConfig.Defaults,
     statusMessage: String? = null,
+    selfTestReport: TriggerSelfTestReport? = null,
     onApplyProfile: (AppEnvironmentProfile) -> Unit,
     onUpdateAutoProfileConfig: (AutoProfileConfig) -> Unit = {},
     onCalibrateAutoProfileNow: () -> Unit = {},
+    onPauseAutoProfile1h: () -> Unit = {},
+    onResumeAutoProfile: () -> Unit = {},
+    onMarkCurrentWifiZone: (TrustedWifiZone) -> Unit = {},
+    onRemoveTrustedWifi: (String) -> Unit = {},
+    onRunTriggerSelfTest: () -> Unit = {},
+    onOpenBatterySettings: () -> Unit = {},
+    onRequestExportProfileBackup: (CharArray) -> Unit = {},
+    onRequestImportProfileBackup: () -> Unit = {},
     onSaveCustomProfile: (String) -> Unit,
     onDeleteCustomProfile: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -1667,10 +1741,17 @@ internal fun AppProfilesCard(
     val context = LocalContext.current
     val isRussian = UiText.isRussian(context)
     var newProfileName by remember { mutableStateOf("") }
+    var showProfileExportDialog by remember { mutableStateOf(false) }
+    var exportPass by remember { mutableStateOf("") }
+    var exportPassConfirm by remember { mutableStateOf("") }
+    var exportPassError by remember { mutableStateOf<String?>(null) }
     val allProfiles = remember(customProfiles) {
         AppEnvironmentProfileCatalog.builtIns + customProfiles
     }
     val activeProfile = allProfiles.firstOrNull { it.id == activeProfileId }
+    val nowMs = System.currentTimeMillis()
+    val autoPaused = autoProfileConfig.enabled && autoProfileConfig.isPaused(nowMs)
+    val pauseRemainMin = autoProfileConfig.remainingPauseMinutes(nowMs)
 
     Card(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1821,6 +1902,28 @@ internal fun AppProfilesCard(
                                 selected = autoProfileConfig.defenseLevel,
                                 onSelect = { onUpdateAutoProfileConfig(autoProfileConfig.copy(defenseLevel = it)) }
                             )
+                            SentinelDropdownButton(
+                                label = UiText.get(context, "Шум маскировки при УЗ-атаке", "Ultrasonic masking noise"),
+                                options = AutoUltrasonicMaskingNoise.entries.map { it to it.label(isRussian) },
+                                selected = autoProfileConfig.preferredUltrasonicNoise,
+                                onSelect = { onUpdateAutoProfileConfig(autoProfileConfig.copy(preferredUltrasonicNoise = it)) }
+                            )
+                            SentinelDropdownButton(
+                                label = UiText.get(context, "Политика триггера лая (собак)", "Dog-bark trigger policy"),
+                                options = AutoBarkPolicy.entries.map { it to it.label(isRussian) },
+                                selected = autoProfileConfig.barkPolicy,
+                                onSelect = { onUpdateAutoProfileConfig(autoProfileConfig.copy(barkPolicy = it)) }
+                            )
+                            RowSwitch(
+                                label = UiText.get(context, "Автоподстройка квалификации УЗ и микрофона", "Auto-tune US qualification & mic source"),
+                                checked = autoProfileConfig.adaptUltrasonicQualification,
+                                onCheckedChange = { onUpdateAutoProfileConfig(autoProfileConfig.copy(adaptUltrasonicQualification = it)) }
+                            )
+                            RowSwitch(
+                                label = UiText.get(context, "Сохранять мои громкость / длительность / тип реакции", "Keep my manual reaction volume / duration / type"),
+                                checked = autoProfileConfig.preserveManualReactionTuning,
+                                onCheckedChange = { onUpdateAutoProfileConfig(autoProfileConfig.copy(preserveManualReactionTuning = it)) }
+                            )
                         }
                         RowSwitch(
                             label = UiText.get(context, "Не менять маскировку/ярлык (Discreet) автоматически", "Keep Discreet Mode / launcher icon untouched"),
@@ -1828,10 +1931,44 @@ internal fun AppProfilesCard(
                             onCheckedChange = { onUpdateAutoProfileConfig(autoProfileConfig.copy(keepDiscreetUntouched = it)) }
                         )
                         RowSwitch(
-                            label = UiText.get(context, "Ночной тихий режим (23:00–07:00)", "Night quiet hours (23:00–07:00)"),
+                            label = UiText.get(
+                                context,
+                                "Ночной тихий режим (${autoProfileConfig.safeNightStartHour.toString().padStart(2, '0')}:00–${autoProfileConfig.safeNightEndHour.toString().padStart(2, '0')}:00)",
+                                "Night quiet hours (${autoProfileConfig.safeNightStartHour.toString().padStart(2, '0')}:00–${autoProfileConfig.safeNightEndHour.toString().padStart(2, '0')}:00)"
+                            ),
                             checked = autoProfileConfig.respectNightQuietHours,
                             onCheckedChange = { onUpdateAutoProfileConfig(autoProfileConfig.copy(respectNightQuietHours = it)) }
                         )
+                        if (autoProfileConfig.respectNightQuietHours) {
+                            val hourOptions = remember { (0..23).map { h -> h to "${h.toString().padStart(2, '0')}:00" } }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(Modifier.weight(1f)) {
+                                    SentinelDropdownButton(
+                                        label = UiText.get(context, "Начало ночи", "Night start"),
+                                        options = hourOptions,
+                                        selected = autoProfileConfig.safeNightStartHour,
+                                        onSelect = { onUpdateAutoProfileConfig(autoProfileConfig.copy(nightStartHour = it)) }
+                                    )
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    SentinelDropdownButton(
+                                        label = UiText.get(context, "Конец ночи", "Night end"),
+                                        options = hourOptions,
+                                        selected = autoProfileConfig.safeNightEndHour,
+                                        onSelect = { onUpdateAutoProfileConfig(autoProfileConfig.copy(nightEndHour = it)) }
+                                    )
+                                }
+                            }
+                            SentinelDropdownButton(
+                                label = UiText.get(context, "Реакция в ночные часы", "Night reaction mode"),
+                                options = AutoNightReactionMode.entries.map { it to it.label(isRussian) },
+                                selected = autoProfileConfig.nightReactionMode,
+                                onSelect = { onUpdateAutoProfileConfig(autoProfileConfig.copy(nightReactionMode = it)) }
+                            )
+                        }
                         Text(
                             UiText.get(
                                 context,
@@ -1847,6 +1984,18 @@ internal fun AppProfilesCard(
                             },
                             valueRange = AutoProfileConfig.MIN_COOLDOWN_MINUTES.toFloat()..AutoProfileConfig.MAX_COOLDOWN_MINUTES.toFloat()
                         )
+                        OutlinedButton(
+                            onClick = { if (autoPaused) onResumeAutoProfile() else onPauseAutoProfile1h() },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        ) {
+                            Text(
+                                if (autoPaused) {
+                                    UiText.get(context, "Снять паузу Авто-профиля (ост. $pauseRemainMin мин)", "Resume Auto profile ($pauseRemainMin min left)")
+                                } else {
+                                    UiText.get(context, "Поставить Авто-профиль на паузу (1 час)", "Pause Auto profile (1 hour)")
+                                }
+                            )
+                        }
                     }
                     Button(
                         onClick = onCalibrateAutoProfileNow,
@@ -1854,7 +2003,261 @@ internal fun AppProfilesCard(
                     ) {
                         Text(UiText.get(context, "Откалибровать и подобрать сейчас", "Calibrate & adapt now"))
                     }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Text(
+                        UiText.get(context, "Доверенные Wi-Fi зоны (SHA-256, без имён сетей)", "Trusted Wi-Fi zones (SHA-256 only, zero plaintext)"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        UiText.get(
+                            context,
+                            "Пометьте текущий Wi-Fi как «Дом» или «Офис», чтобы Авто-профиль точно отличал его от чужих сетей. Хранится только локальный хэш.",
+                            "Tag your current Wi-Fi as Home or Office so Auto-Profile distinguishes it from public/other networks. Only a local SHA-256 hash is stored."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onMarkCurrentWifiZone(TrustedWifiZone.HOME) },
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                        ) {
+                            Text(UiText.get(context, "Wi-Fi → Дом", "Wi-Fi → Home"), maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { onMarkCurrentWifiZone(TrustedWifiZone.OFFICE) },
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                        ) {
+                            Text(UiText.get(context, "Wi-Fi → Офис", "Wi-Fi → Office"), maxLines = 1)
+                        }
+                    }
+                    for (entry in autoProfileConfig.trustedWifiZones) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${entry.zone.label(isRussian)} · ${entry.shortTag}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = { onRemoveTrustedWifi(entry.hashHex) },
+                                modifier = Modifier.heightIn(min = 36.dp)
+                            ) {
+                                Text(UiText.get(context, "Убрать", "Remove"))
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Text(
+                        UiText.get(context, "Самотест триггеров и готовности (Dry-Run)", "Trigger & readiness self-test (Dry-Run)"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    OutlinedButton(
+                        onClick = onRunTriggerSelfTest,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                    ) {
+                        Text(UiText.get(context, "Запустить самотест (FSK + БП + Лай + ОС)", "Run self-test (FSK + PSU + Bark + OS)"))
+                    }
+                    selfTestReport?.let { report ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        UiText.get(
+                                            context,
+                                            "Итог: ${report.passedCount}/${report.items.size} ОК",
+                                            "Summary: ${report.passedCount}/${report.items.size} PASS"
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    StatusPill(
+                                        text = when (report.overallStatus) {
+                                            SelfTestStatus.PASS -> UiText.get(context, "Готово", "Ready")
+                                            SelfTestStatus.WARN -> UiText.get(context, "Внимание", "Attention")
+                                            SelfTestStatus.FAIL -> UiText.get(context, "Требует правок", "Action needed")
+                                        },
+                                        tone = when (report.overallStatus) {
+                                            SelfTestStatus.PASS -> StatusTone.OK
+                                            SelfTestStatus.WARN -> StatusTone.WARN
+                                            SelfTestStatus.FAIL -> StatusTone.ALERT
+                                        }
+                                    )
+                                }
+                                for (item in report.items) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = item.title(isRussian),
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            StatusPill(
+                                                text = when (item.status) {
+                                                    SelfTestStatus.PASS -> "OK"
+                                                    SelfTestStatus.WARN -> if (isRussian) "Вним." else "Warn"
+                                                    SelfTestStatus.FAIL -> if (isRussian) "Сбой" else "Fail"
+                                                },
+                                                tone = when (item.status) {
+                                                    SelfTestStatus.PASS -> StatusTone.OK
+                                                    SelfTestStatus.WARN -> StatusTone.WARN
+                                                    SelfTestStatus.FAIL -> StatusTone.ALERT
+                                                }
+                                            )
+                                        }
+                                        Text(
+                                            text = item.detail(isRussian),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (report.items.any { it.id == "battery_doze" && it.status != SelfTestStatus.PASS }) {
+                                    OutlinedButton(
+                                        onClick = onOpenBatterySettings,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+                                    ) {
+                                        Text(UiText.get(context, "Открыть настройки батареи Android", "Open Android battery settings"))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Text(
+                        UiText.get(context, "Бэкап профилей и правил маяков (.sprofile)", "Encrypted profiles & beacon rules backup (.sprofile)"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                exportPass = ""
+                                exportPassConfirm = ""
+                                exportPassError = null
+                                showProfileExportDialog = true
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                        ) {
+                            Text(UiText.get(context, "Экспорт (.sprofile)", "Export (.sprofile)"), maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onRequestImportProfileBackup,
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                        ) {
+                            Text(UiText.get(context, "Импорт (.sprofile)", "Import (.sprofile)"), maxLines = 1)
+                        }
+                    }
                 }
+            }
+            if (showProfileExportDialog) {
+                AlertDialog(
+                    onDismissRequest = {
+                        showProfileExportDialog = false
+                        exportPass = ""
+                        exportPassConfirm = ""
+                        exportPassError = null
+                    },
+                    title = { Text(UiText.get(context, "Экспорт профилей и правил (.sprofile)", "Export profiles & rules (.sprofile)")) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                UiText.get(
+                                    context,
+                                    "Файл шифруется AES-256-GCM (PBKDF2) и включает кастомные профили, настройки Авто-профиля, хэши Wi-Fi и beacon_rules. Придумайте пароль (мин. 8 символов).",
+                                    "Encrypted with AES-256-GCM (PBKDF2). Includes custom profiles, Auto-Profile settings, hashed Wi-Fi zones and beacon_rules. Choose a passphrase (min 8 chars)."
+                                ),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            OutlinedTextField(
+                                value = exportPass,
+                                onValueChange = { exportPass = it.take(64); exportPassError = null },
+                                label = { Text(UiText.get(context, "Пароль шифрования", "Encryption passphrase")) },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = exportPassConfirm,
+                                onValueChange = { exportPassConfirm = it.take(64); exportPassError = null },
+                                label = { Text(UiText.get(context, "Повторите пароль", "Confirm passphrase")) },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            exportPassError?.let { err ->
+                                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                when {
+                                    exportPass.length < ProfileBackupCrypto.MIN_PASSPHRASE_LENGTH -> {
+                                        exportPassError = UiText.get(
+                                            context,
+                                            "Минимум ${ProfileBackupCrypto.MIN_PASSPHRASE_LENGTH} символов.",
+                                            "Minimum ${ProfileBackupCrypto.MIN_PASSPHRASE_LENGTH} characters."
+                                        )
+                                    }
+                                    exportPass != exportPassConfirm -> {
+                                        exportPassError = UiText.get(context, "Пароли не совпадают.", "Passphrases do not match.")
+                                    }
+                                    else -> {
+                                        val chars = exportPass.toCharArray()
+                                        showProfileExportDialog = false
+                                        exportPass = ""
+                                        exportPassConfirm = ""
+                                        exportPassError = null
+                                        onRequestExportProfileBackup(chars)
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(UiText.get(context, "Сохранить .sprofile", "Save .sprofile"))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                showProfileExportDialog = false
+                                exportPass = ""
+                                exportPassConfirm = ""
+                                exportPassError = null
+                            }
+                        ) {
+                            Text(UiText.get(context, "Отмена", "Cancel"))
+                        }
+                    }
+                )
             }
             for (profile in allProfiles) {
                 val selected = profile.id == activeProfileId

@@ -55,7 +55,9 @@ internal data class MonitorServiceState(
     val suppressedIgnoredBeaconCount: Int = 0,
     val micSilencedByOtherApp: Boolean = false,
     val latestWaterfallMode: WaterfallFrameMode = WaterfallFrameMode.NORMAL,
-    val maskingInterventionsCount: Int = 0
+    val maskingInterventionsCount: Int = 0,
+    val quietShieldActive: Boolean = false,
+    val lastAutoProfileSyncEpochMs: Long = 0L
 )
 
 /**
@@ -67,7 +69,13 @@ class SentinelMonitorService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var monitorJob: Job? = null
     private var cellMonitorJob: Job? = null
+    private var autoProfileJob: Job? = null
     private var cameraCallback: CameraManager.AvailabilityCallback? = null
+    private val bgCellHandoverTimes = ArrayDeque<Long>()
+    @Volatile
+    private var lastBgCellAnomalyAtMs: Long = 0L
+    @Volatile
+    private var lastBgUltrasonicAtMs: Long = 0L
     private val barkDetector = BarkBurstDetector()
     private val beaconDetector = UltrasonicBeaconDetector()
     private val ultrasonicQualifier = UltrasonicTriggerQualificationGate()
@@ -110,6 +118,10 @@ class SentinelMonitorService : Service() {
                     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                     nm?.notify(ONGOING_NOTIFICATION_ID, buildOngoingNotification(_state.value.lastAlertSummary, monCfg))
                 }
+                return if (_state.value.isRunning) START_STICKY else START_NOT_STICKY
+            }
+            ACTION_TOGGLE_QUIET_SHIELD -> {
+                toggleQuietShieldFromNotification()
                 return if (_state.value.isRunning) START_STICKY else START_NOT_STICKY
             }
             ACTION_PLAY_MUSIC -> {
@@ -183,6 +195,7 @@ class SentinelMonitorService : Service() {
         playbackMonitor = devicePlayback
         devicePlayback.start()
         val store = MonitorConfigStore(applicationContext)
+        val profileStore = AppProfileStore(applicationContext)
         _state.value = _state.value.copy(
             isRunning = true,
             stoppedByUser = false,
@@ -192,10 +205,12 @@ class SentinelMonitorService : Service() {
             suppressedIgnoredBeaconCount = 0,
             micSilencedByOtherApp = false,
             latestWaterfallMode = WaterfallFrameMode.NORMAL,
-            maskingInterventionsCount = 0
+            maskingInterventionsCount = 0,
+            quietShieldActive = profileStore.isQuietShieldOverrideActive()
         )
         registerCameraCallback(store)
         startBackgroundCellularCheck(store)
+        startBackgroundAutoProfileLoop(store)
         monitorJob = serviceScope.launch {
             try {
                 AudioDiagnostics.capture(
@@ -268,6 +283,9 @@ class SentinelMonitorService : Service() {
                             ultrasonicQualifier.evaluate(beaconScan, usCfg)
                         } else null
                         val ultrasonicDetected = usQualification?.qualified == true
+                        if (ultrasonicDetected) {
+                            lastBgUltrasonicAtMs = wallNow
+                        }
 
                         val frameMode = when {
                             sentinelMaskingNow -> WaterfallFrameMode.MASKING_ACTIVE
@@ -616,6 +634,19 @@ class SentinelMonitorService : Service() {
                             )
                         }
                         if (currentSamples.isNotEmpty()) {
+                            val prevRegistered = previousSamples.firstOrNull { it.registered } ?: previousSamples.firstOrNull()
+                            val curRegistered = currentSamples.firstOrNull { it.registered } ?: currentSamples.firstOrNull()
+                            val nowWall = System.currentTimeMillis()
+                            if (prevRegistered != null && curRegistered != null &&
+                                (prevRegistered.cellId != curRegistered.cellId ||
+                                    prevRegistered.areaCode != curRegistered.areaCode ||
+                                    prevRegistered.technology != curRegistered.technology)
+                            ) {
+                                synchronized(bgCellHandoverTimes) {
+                                    bgCellHandoverTimes.addLast(nowWall)
+                                    while (bgCellHandoverTimes.size > 32) bgCellHandoverTimes.removeFirst()
+                                }
+                            }
                             val findings = CellularRiskAnalyzer.evaluate(
                                 current = currentSamples,
                                 previous = previousSamples,
@@ -623,7 +654,8 @@ class SentinelMonitorService : Service() {
                             )
                             val moderate = findings.filter { it.severity == CellularRiskAnalyzer.Severity.MODERATE }
                             if (moderate.isNotEmpty()) {
-                                val nowMs = System.currentTimeMillis()
+                                val nowMs = nowWall
+                                lastBgCellAnomalyAtMs = nowMs
                                 val msg = moderate.joinToString("; ") { it.title }
                                 val cur = _state.value
                                 _state.value = cur.copy(
@@ -670,11 +702,212 @@ class SentinelMonitorService : Service() {
         rulesListener = null
     }
 
+    private fun startBackgroundAutoProfileLoop(store: MonitorConfigStore) {
+        autoProfileJob?.cancel()
+        autoProfileJob = serviceScope.launch(Dispatchers.IO) {
+            delay(15_000L)
+            while (true) {
+                try {
+                    runBackgroundAutoProfileTick(store)
+                } catch (_: Throwable) {
+                    // Best-effort background auto-profile tick
+                }
+                delay(AUTO_PROFILE_BG_POLL_MS)
+            }
+        }
+    }
+
+    private fun runBackgroundAutoProfileTick(store: MonitorConfigStore) {
+        val profileStore = AppProfileStore(applicationContext)
+        val autoCfg = profileStore.loadAutoConfig()
+        if (!autoCfg.enabled || autoCfg.applyMode != AutoProfileApplyMode.AUTO_APPLY) return
+        val nowMs = System.currentTimeMillis()
+        if (autoCfg.isPaused(nowMs)) return
+
+        val wifiState = ConnectedWifiInspector.inspect(applicationContext)
+        val calmSamples = historyTracker.snapshot()
+            .takeLast(12)
+            .filter { !it.maskingActive && !it.ultrasonicDetected }
+            .map { it.dbfs }
+        val ambientDbfs = AmbientNoiseEstimator.estimateFloorDbfs(calmSamples, _state.value.lastDbfs)
+        val cutoff = nowMs - CellTimelineWindowCounter.DEFAULT_WINDOW_MS
+        val recentCellHandovers = synchronized(bgCellHandoverTimes) {
+            while (bgCellHandoverTimes.isNotEmpty() && bgCellHandoverTimes.first() < cutoff) {
+                bgCellHandoverTimes.removeFirst()
+            }
+            bgCellHandoverTimes.size
+        }
+        val hour24 = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val liveUs = (nowMs - lastBgUltrasonicAtMs) in 0L..60_000L
+        val cellAnomaly = (nowMs - lastBgCellAnomalyAtMs) in 0L..300_000L
+        val discreetStore = DiscreetModeStore(applicationContext)
+        val currentDiscreet = discreetStore.load()
+
+        val rec = AutoAdaptiveProfileEngine.evaluate(
+            context = EnvironmentContextSnapshot(
+                onWifi = wifiState.onWifi,
+                openOrUnsecuredWifi = wifiState.connectedWifiOpen,
+                connectedWifiHash = wifiState.connectedWifiHash,
+                onCellularData = wifiState.onCellularData,
+                ambientDbfs = ambientDbfs,
+                recentCellChanges = recentCellHandovers,
+                hourOfDay24 = hour24,
+                liveUltrasonicDetected = liveUs,
+                cellAnomalyActive = cellAnomaly
+            ),
+            config = autoCfg,
+            currentDiscreet = currentDiscreet,
+            nowEpochMs = nowMs
+        )
+        if (rec.cooldownActive || rec.pausedActive) return
+
+        val updatedAuto = autoCfg.copy(
+            lastAutoSwitchEpochMs = nowMs,
+            lastDetectedProfileId = rec.baseProfile.id,
+            lastAmbientDbfs = rec.observedAmbientDbfs ?: autoCfg.lastAmbientDbfs,
+            lastCalibratedThresholdDbfs = rec.calibratedThresholdDbfs,
+            lastAmbientCalibrationEpochMs = if (rec.observedAmbientDbfs != null) nowMs else autoCfg.lastAmbientCalibrationEpochMs
+        )
+        profileStore.saveAutoConfig(updatedAuto)
+        profileStore.saveActiveProfileId(rec.calibratedProfile.id)
+
+        val currentMon = store.loadMonitor()
+        val nextMon = if (autoCfg.autoAdaptTriggers) {
+            rec.triggerPlan.applyToMonitor(
+                current = rec.calibratedProfile.applyToMonitor(currentMon),
+                preserveManualReactionTuning = autoCfg.preserveManualReactionTuning,
+                adaptUltrasonicQualification = autoCfg.adaptUltrasonicQualification
+            )
+        } else {
+            rec.calibratedProfile.applyToMonitor(currentMon)
+        }
+        store.saveMonitor(nextMon)
+
+        if (autoCfg.autoAdaptTriggers) {
+            val nextTrig = rec.triggerPlan.applyToTrigger(
+                current = store.loadTrigger(),
+                preserveManualReactionTuning = autoCfg.preserveManualReactionTuning
+            )
+            store.saveTrigger(nextTrig)
+            val physStore = PhysicalSecurityConfigStore(applicationContext)
+            physStore.saveUsb(rec.triggerPlan.applyToUsb(physStore.loadUsb()))
+        }
+        if (!autoCfg.keepDiscreetUntouched) {
+            discreetStore.save(rec.calibratedProfile.applyToDiscreet(currentDiscreet))
+        }
+
+        val summary = UiText.get(
+            applicationContext,
+            "Авто-профиль (фон) → ${rec.reasonRu}",
+            "Auto profile (bg) → ${rec.reasonEn}"
+        )
+        val cur = _state.value
+        _state.value = cur.copy(
+            lastAlertSummary = summary,
+            lastAutoProfileSyncEpochMs = nowMs,
+            pendingTriggerEvents = (cur.pendingTriggerEvents + Triple(nowMs, "PROFILE", summary)).takeLast(16)
+        )
+        if (_state.value.isRunning) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.notify(ONGOING_NOTIFICATION_ID, buildOngoingNotification(summary, nextMon))
+        }
+    }
+
+    private fun toggleQuietShieldFromNotification() {
+        val store = MonitorConfigStore(applicationContext)
+        val profileStore = AppProfileStore(applicationContext)
+        val currentlyQuiet = profileStore.isQuietShieldOverrideActive()
+        val nowMs = System.currentTimeMillis()
+        val currentMon = store.loadMonitor()
+        val autoCfg = profileStore.loadAutoConfig()
+        val nextMon: BackgroundMonitorConfig
+        val msg: String
+
+        if (!currentlyQuiet) {
+            TriggerActionExecutor.stopActivePlayback()
+            activeReactionJob?.cancel()
+            activeReactionJob = null
+            profileStore.saveQuietShieldSnapshot(
+                active = true,
+                previousUsAction = currentMon.ultrasonicTrigger.reaction.action,
+                previousPeakAction = currentMon.spectrumPeakTrigger.reaction.action,
+                previousBarkEnabled = currentMon.monitorBarkTrigger,
+                previousDefenseLevel = autoCfg.defenseLevel
+            )
+            nextMon = currentMon.copy(
+                monitorBarkTrigger = false,
+                ultrasonicTrigger = currentMon.ultrasonicTrigger.copy(
+                    reaction = currentMon.ultrasonicTrigger.reaction.copy(action = SurveillanceReactionAction.NOTIFY_ONLY)
+                ),
+                spectrumPeakTrigger = currentMon.spectrumPeakTrigger.copy(
+                    reaction = currentMon.spectrumPeakTrigger.reaction.copy(action = SurveillanceReactionAction.NOTIFY_ONLY)
+                )
+            )
+            store.saveMonitor(nextMon)
+            if (autoCfg.enabled) {
+                profileStore.saveAutoConfig(
+                    autoCfg.copy(
+                        defenseLevel = AutoTriggerDefenseLevel.SILENT_NOTIFY,
+                        pausedUntilEpochMs = nowMs + AutoProfileConfig.DEFAULT_PAUSE_DURATION_MS
+                    )
+                )
+            }
+            msg = UiText.get(
+                applicationContext,
+                "Шторка: включён режим «Тихо» (только уведомления, авто-пауза 1 ч)",
+                "Shade toggle: Quiet mode enabled (notify-only, auto paused 1h)"
+            )
+        } else {
+            val restoredUs = profileStore.loadQuietShieldPrevUsAction()
+            val restoredPeak = profileStore.loadQuietShieldPrevPeakAction()
+            val restoredBark = profileStore.loadQuietShieldPrevBarkEnabled()
+            val restoredLevel = profileStore.loadQuietShieldPrevDefenseLevel()
+            profileStore.saveQuietShieldSnapshot(active = false)
+            nextMon = currentMon.copy(
+                monitorBarkTrigger = restoredBark,
+                ultrasonicTrigger = currentMon.ultrasonicTrigger.copy(
+                    reaction = currentMon.ultrasonicTrigger.reaction.copy(action = restoredUs)
+                ),
+                spectrumPeakTrigger = currentMon.spectrumPeakTrigger.copy(
+                    reaction = currentMon.spectrumPeakTrigger.reaction.copy(action = restoredPeak)
+                )
+            )
+            store.saveMonitor(nextMon)
+            if (autoCfg.enabled) {
+                profileStore.saveAutoConfig(
+                    autoCfg.copy(
+                        defenseLevel = restoredLevel,
+                        pausedUntilEpochMs = 0L
+                    )
+                )
+            }
+            msg = UiText.get(
+                applicationContext,
+                "Шторка: возвращён активный «Щит» (${restoredUs.label(true)})",
+                "Shade toggle: Active Shield restored (${restoredUs.label(false)})"
+            )
+        }
+
+        val cur = _state.value
+        _state.value = cur.copy(
+            quietShieldActive = !currentlyQuiet,
+            lastAlertSummary = msg,
+            lastAutoProfileSyncEpochMs = nowMs,
+            pendingTriggerEvents = (cur.pendingTriggerEvents + Triple(nowMs, "PROFILE", msg)).takeLast(16)
+        )
+        if (_state.value.isRunning) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.notify(ONGOING_NOTIFICATION_ID, buildOngoingNotification(msg, nextMon))
+        }
+    }
+
     private fun stopMonitoring() {
         monitorJob?.cancel()
         monitorJob = null
         cellMonitorJob?.cancel()
         cellMonitorJob = null
+        autoProfileJob?.cancel()
+        autoProfileJob = null
         playbackMonitor?.stop()
         playbackMonitor = null
         unregisterBeaconRulesListener()
@@ -746,6 +979,13 @@ class SentinelMonitorService : Service() {
             Intent(this, SentinelMonitorService::class.java).setAction(ACTION_PLAY_MUSIC),
             flags
         )
+        val toggleQuietIntent = PendingIntent.getService(
+            this,
+            14,
+            Intent(this, SentinelMonitorService::class.java).setAction(ACTION_TOGGLE_QUIET_SHIELD),
+            flags
+        )
+        val quietActive = AppProfileStore(this).isQuietShieldOverrideActive()
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ONGOING)
         } else {
@@ -754,7 +994,11 @@ class SentinelMonitorService : Service() {
         }
         val isRu = UiText.isRussian(this)
         val discreet = DiscreetModeStore(this).load()
-        val rawTitle = UiText.get(this, "Sentinel · мониторинг активен", "Sentinel · monitoring active")
+        val rawTitle = if (quietActive) {
+            UiText.get(this, "Sentinel · тихий режим (только уведомл.)", "Sentinel · quiet mode (notify only)")
+        } else {
+            UiText.get(this, "Sentinel · мониторинг активен", "Sentinel · monitoring active")
+        }
         val rawText = detail ?: UiText.get(this, "Микрофон работает в памяти (0 файлов). Нажмите «Стоп» для выключения.", "In-memory mic monitor (0 files). Tap Stop to disable.")
         val title = discreet.resolveOngoingTitle(rawTitle, isRu)
         val text = discreet.resolveOngoingText(rawText, isRu)
@@ -766,10 +1010,17 @@ class SentinelMonitorService : Service() {
             .setOngoing(true)
             .setContentIntent(openApp)
             .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, UiText.get(this, "Стоп", "Stop"), stopIntent).build())
+        if (!(discreet.enabled && discreet.hideActionLabels)) {
+            val toggleLabel = if (quietActive) {
+                UiText.get(this, "Вкл Щит", "Shield ON")
+            } else {
+                UiText.get(this, "Тихо", "Quiet")
+            }
+            builder.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, toggleLabel, toggleQuietIntent).build())
+        }
         if (config.alertAirplaneShortcut && !(discreet.enabled && discreet.hideActionLabels)) {
             builder.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, UiText.get(this, "Авиарежим", "Airplane"), airplaneIntent).build())
-        }
-        if (config.alertMusicShortcut && !(discreet.enabled && discreet.hideActionLabels)) {
+        } else if (config.alertMusicShortcut && !(discreet.enabled && discreet.hideActionLabels)) {
             builder.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, UiText.get(this, "Музыка", "Music"), musicIntent).build())
         }
         return builder.build()
@@ -876,7 +1127,9 @@ class SentinelMonitorService : Service() {
         const val ACTION_START = "dev.sentinel.android.action.START_MONITOR"
         const val ACTION_STOP = "dev.sentinel.android.action.STOP_MONITOR"
         const val ACTION_PLAY_MUSIC = "dev.sentinel.android.action.PLAY_MUSIC_SHORTCUT"
+        const val ACTION_TOGGLE_QUIET_SHIELD = "dev.sentinel.android.action.TOGGLE_QUIET_SHIELD"
         const val ACTION_REFRESH_NOTIFICATION = "dev.sentinel.android.action.REFRESH_MONITOR_NOTIFICATION"
+        private const val AUTO_PROFILE_BG_POLL_MS = 60_000L
         private const val CHANNEL_ONGOING = "sentinel_monitor_ongoing"
         private const val CHANNEL_ALERTS = "sentinel_monitor_alerts"
         private const val ONGOING_NOTIFICATION_ID = 4101

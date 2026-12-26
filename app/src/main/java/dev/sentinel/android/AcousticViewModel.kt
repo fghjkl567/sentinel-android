@@ -237,6 +237,37 @@ internal class AcousticViewModel(
     }
 
     @MainThread
+    fun removeBeaconRule(frequencyHz: Double) {
+        val updated = state.value.beaconRules.filterNot {
+            kotlin.math.abs(it.frequencyHz - frequencyHz) < 1.0
+        }
+        saveRules(updated)
+        val currentScan = state.value.beaconScan
+        val nextScan = if (currentScan is BeaconScanResult.Detected) {
+            BeaconScanResult.Detected(
+                currentScan.detection.copy(
+                    action = BeaconRuleEngine.evaluate(currentScan.detection.frequencyHz, updated)
+                )
+            )
+        } else currentScan
+        state.value = state.value.copy(beaconRules = updated, beaconScan = nextScan)
+    }
+
+    @MainThread
+    fun reloadBeaconRules() {
+        val loaded = loadRules()
+        val currentScan = state.value.beaconScan
+        val nextScan = if (currentScan is BeaconScanResult.Detected) {
+            BeaconScanResult.Detected(
+                currentScan.detection.copy(
+                    action = BeaconRuleEngine.evaluate(currentScan.detection.frequencyHz, loaded)
+                )
+            )
+        } else currentScan
+        state.value = state.value.copy(beaconRules = loaded, beaconScan = nextScan)
+    }
+
+    @MainThread
     fun clearBeaconRules() {
         saveRules(emptyList())
         val currentScan = state.value.beaconScan

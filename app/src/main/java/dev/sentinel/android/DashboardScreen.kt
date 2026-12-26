@@ -84,6 +84,8 @@ internal fun DashboardScreen(
     profileStatusHint: String? = null,
     onApplyProfile: (AppEnvironmentProfile) -> Unit = {},
     onToggleAutoProfile: (Boolean) -> Unit = {},
+    onPauseAutoProfile1h: () -> Unit = {},
+    onResumeAutoProfile: () -> Unit = {},
     onSelectAutoDefenseLevel: (AutoTriggerDefenseLevel) -> Unit = {},
     onCycleAutoDefenseLevel: () -> Unit = {},
     onToggleQuickMasking: () -> Unit = {},
@@ -191,12 +193,18 @@ internal fun DashboardScreen(
                     AppEnvironmentProfileCatalog.STEALTH.id -> if (isRussian) "Тишина" else "Stealth"
                     else -> currentProfile?.displayName(isRussian)
                 }
+                val nowMs = System.currentTimeMillis()
+                val autoPaused = autoProfileConfig.enabled && autoProfileConfig.isPaused(nowMs)
+                val pauseRemainMin = autoProfileConfig.remainingPauseMinutes(nowMs)
                 val activeProfileLabel = when {
                     overviewHeaderStyle == OverviewHeaderStyle.COMPACT_ROW -> when {
+                        autoPaused -> UiText.get(context, "Пауза", "Paused")
                         autoProfileConfig.enabled -> UiText.get(context, "Авто", "Auto")
                         shortProfileName != null -> shortProfileName
                         else -> UiText.get(context, "Профиль", "Profile")
                     }
+                    autoPaused ->
+                        UiText.get(context, "Авто · пауза ${pauseRemainMin}м", "Auto · paused ${pauseRemainMin}m")
                     autoProfileConfig.enabled && shortProfileName != null ->
                         UiText.get(context, "Авто · $shortProfileName", "Auto · $shortProfileName")
                     autoProfileConfig.enabled ->
@@ -241,6 +249,24 @@ internal fun DashboardScreen(
                                     onToggleAutoProfile(!autoProfileConfig.enabled)
                                 }
                             )
+                            if (autoProfileConfig.enabled) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (autoPaused) {
+                                                UiText.get(context, "▶ Снять паузу Авто (ост. $pauseRemainMin мин)", "▶ Resume Auto ($pauseRemainMin min left)")
+                                            } else {
+                                                UiText.get(context, "⏸ Пауза Авто-профиля на 1 час", "⏸ Pause Auto profile for 1h")
+                                            },
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    },
+                                    onClick = {
+                                        profileMenuOpen = false
+                                        if (autoPaused) onResumeAutoProfile() else onPauseAutoProfile1h()
+                                    }
+                                )
+                            }
                             val maxShieldOn = autoProfileConfig.enabled &&
                                 autoProfileConfig.autoAdaptTriggers &&
                                 autoProfileConfig.defenseLevel == AutoTriggerDefenseLevel.MAX_SHIELD

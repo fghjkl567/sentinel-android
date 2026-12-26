@@ -53,6 +53,7 @@ internal fun AcousticScreen(
     onClearNoiseCalibration: () -> Unit = {},
     onLogBeacon: (BeaconDetection) -> Unit = {},
     onIgnoreBeacon: (Double) -> Unit = {},
+    onRemoveBeaconRule: (Double) -> Unit = {},
     onClearBeaconRules: () -> Unit = {},
     onTogglePeakHold: () -> Unit = {},
     onResetPeakHold: () -> Unit = {},
@@ -458,22 +459,57 @@ internal fun AcousticScreen(
                                         onClick = { onIgnoreBeacon(d.frequencyHz) },
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     ) {
-                                        Text(UiText.get(context, "Игнорировать частоту (±150 Гц)", "Ignore frequency (±150 Hz)"))
+                                        Text(
+                                            UiText.get(
+                                                context,
+                                                "Запомнить помеху комнаты (игнор $khz кГц ±150 Гц)",
+                                                "Remember room hum (ignore $khz kHz ±150 Hz)"
+                                            )
+                                        )
                                     }
                                 }
                             }
                             null -> Unit
                         }
                         if (state.beaconRules.isNotEmpty()) {
-                            Button(
+                            Text(
+                                UiText.get(
+                                    context,
+                                    "Сохранённые помехи комнаты (beacon_rules):",
+                                    "Saved room interference rules (beacon_rules):"
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            for (rule in state.beaconRules) {
+                                val ruleKhz = "%.2f".format(locale, rule.frequencyHz / 1000.0)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "$ruleKhz ${if (isRussian) "кГц" else "kHz"} ±${rule.toleranceHz.toInt()} ${if (isRussian) "Гц" else "Hz"} · ${rule.action.name}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedButton(
+                                        onClick = { onRemoveBeaconRule(rule.frequencyHz) },
+                                        modifier = Modifier.heightIn(min = 36.dp)
+                                    ) {
+                                        Text(UiText.get(context, "Убрать", "Remove"))
+                                    }
+                                }
+                            }
+                            OutlinedButton(
                                 onClick = onClearBeaconRules,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
                             ) {
                                 Text(
                                     UiText.get(
                                         context,
-                                        "Сбросить исключения (${state.beaconRules.size})",
-                                        "Clear ignored rules (${state.beaconRules.size})"
+                                        "Сбросить все исключения (${state.beaconRules.size})",
+                                        "Clear all ignored rules (${state.beaconRules.size})"
                                     )
                                 )
                             }
