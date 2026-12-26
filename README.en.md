@@ -9,7 +9,7 @@
 <h1 align="center">Sentinel</h1>
 
 <p align="center">
-  <strong>Know what your phone hears, which cell tower it trusts, and who touched your mic.</strong>
+  <strong>Know what your phone hears, which cell tower it trusts, and when another app claims your mic.</strong>
 </p>
 
 <p align="center">
