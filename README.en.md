@@ -37,7 +37,7 @@
 
 | Overview & Live Posture | Smart Ultrasonic Triggers | 8 Material 3 Themes |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/home.png" width="250" alt="Sentinel Overview screen in AMOLED Cobalt"> | <img src="docs/screenshots/triggers.png" width="250" alt="Ultrasonic beacon trigger and cooldown controls"> | <img src="docs/screenshots/hacker.png" width="250" alt="Sentinel Hacker Matrix theme"> |
+| <img src="docs/screenshots/en/home.png" width="250" alt="Sentinel Overview screen in AMOLED Cobalt"> | <img src="docs/screenshots/en/triggers.png" width="250" alt="Ultrasonic beacon trigger and cooldown controls"> | <img src="docs/screenshots/en/hacker.png" width="250" alt="Sentinel Hacker Matrix theme"> |
 | Audio, cell tower, and permission health in one glance, with collapsible cards you can reorder. | Catches 17.5–21.5 kHz beacons while skipping notification chimes and steady charger hum. | Switch between 8 built-in palettes, from true-black AMOLED Cobalt to Hacker Matrix. |
 
 <details>
@@ -47,12 +47,12 @@
 
 | Live Spectrum & Waterfall | Cellular Diagnostics | Cell Tower Map |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/acoustic.png" width="240" alt="Live audio spectrum and RMS"> | <img src="docs/screenshots/cellular.png" width="240" alt="Local cellular security and ciphering"> | <img src="docs/screenshots/map.png" width="240" alt="Cell-tower map"> |
+| <img src="docs/screenshots/en/acoustic.png" width="240" alt="Live audio spectrum and RMS"> | <img src="docs/screenshots/en/cellular.png" width="240" alt="Local cellular security and ciphering"> | <img src="docs/screenshots/en/map.png" width="240" alt="Cell-tower map"> |
 | Real-time RMS and FFT bands bounded strictly by your microphone's Nyquist limit. | Dual-SIM 2G/3G downgrade checks, 3GPP channel decoding, and familiar-tower baselines. | Plot observed base stations on OSM, Google, Yandex, or an offline Canvas. |
 
 | Encrypted Event Journal | 12-Module Control Deck | Appearance & Palettes |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/journal.png" width="240" alt="Encrypted event journal"> | <img src="docs/screenshots/modules.png" width="240" alt="Toggleable 12-module deck"> | <img src="docs/screenshots/settings.png" width="240" alt="8 color palettes and appearance"> |
+| <img src="docs/screenshots/en/journal.png" width="240" alt="Encrypted event journal"> | <img src="docs/screenshots/en/modules.png" width="240" alt="Toggleable 12-module deck"> | <img src="docs/screenshots/en/settings.png" width="240" alt="8 color palettes and appearance"> |
 | Local AES-256-GCM timeline with redacted SAF exports and sensitive clipboard flags. | Flip any module off in one tap to halt background work and free its memory. | System, Light, or Dark mode paired with 8 high-contrast Material 3 themes. |
 
 </details>
@@ -170,7 +170,7 @@ cd sentinel-android
 - [ ] Spoken TalkBack accessibility walkthrough on physical hardware
 - [ ] Extended acceptance test matrix on Google APIs emulator images
 - [ ] F-Droid / IzzyOnDroid repository submission (Fastlane metadata and reproducible builds ready)
-- [ ] Fresh bilingual `0.2.5` UI screenshot set
+- [x] Fresh bilingual `0.2.5` UI screenshot set
 
 ---
 
