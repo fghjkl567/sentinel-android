@@ -430,7 +430,9 @@ class MainActivity : ComponentActivity() {
                                 blRegistry.blacklistedEntries.mapNotNull { entry ->
                                     val lat = entry.latitude ?: return@mapNotNull null
                                     val lon = entry.longitude ?: return@mapNotNull null
-                                    val keyStr = "${entry.key.mcc}_${entry.key.mnc}_${entry.key.areaCode}_${entry.key.cellId}"
+                                    val normMcc = entry.key.mcc.toIntOrNull()?.toString() ?: entry.key.mcc.trim()
+                                    val normMnc = entry.key.mnc.toIntOrNull()?.toString() ?: entry.key.mnc.trim()
+                                    val keyStr = "${normMcc}_${normMnc}_${entry.key.areaCode}_${entry.key.cellId}"
                                     if (keyStr in plottedKeys) return@mapNotNull null
                                     val srcTag = entry.locationSource?.let { " · ~$it" } ?: ""
                                     MapPin(
@@ -2073,11 +2075,19 @@ private fun SentinelApp(
                             it.severity == CellularRiskAnalyzer.Severity.MODERATE || it.code == "LEGACY_2G"
                         }
                         val blKeys = cState.blacklistedCells.mapTo(HashSet()) { it.key }
+                        val plottedNormKeys = HashSet<String>()
+                        fun normCellPinKey(mcc: String, mnc: String, lac: Long, cid: Long): String {
+                            val nMcc = mcc.toIntOrNull()?.toString() ?: mcc.trim()
+                            val nMnc = mnc.toIntOrNull()?.toString() ?: mnc.trim()
+                            return "${nMcc}_${nMnc}_${lac}_${cid}"
+                        }
                         // 1. Plot ALL checked cells from the current scan (serving + neighbors)
                         for ((key, check) in cState.cellCheckStatuses) {
                             val lat = check.latitude
                             val lon = check.longitude
                             if (lat != null && lon != null) {
+                                val normKey = normCellPinKey(key.mcc, key.mnc, key.areaCode, key.cellId)
+                                plottedNormKeys += normKey
                                 val is2g = key.technology.equals("GSM", ignoreCase = true)
                                 val isBl = key in blKeys || check.state == dev.sentinel.android.cell.CellTowerCheckState.DOWNGRADE_2G
                                 val blSuffix = if (isBl) " [ЧС]" else ""
@@ -2087,7 +2097,7 @@ private fun SentinelApp(
                                     accuracyMeters = check.accuracyMeters,
                                     label = "${key.technology} ${key.mcc}/${key.mnc} CID=${key.cellId}$blSuffix",
                                     risk = if (isBl || is2g) MapTowerRisk.SUSPICIOUS_DANGEROUS else MapTowerRisk.SAFE_VERIFIED,
-                                    pinId = "room_${key.mcc}_${key.mnc}_${key.areaCode}_${key.cellId}"
+                                    pinId = "room_$normKey"
                                 )
                             }
                         }
@@ -2096,6 +2106,8 @@ private fun SentinelApp(
                             val lat = entry.latitude ?: continue
                             val lon = entry.longitude ?: continue
                             val k = entry.key
+                            val normKey = normCellPinKey(k.mcc, k.mnc, k.areaCode, k.cellId)
+                            if (normKey in plottedNormKeys) continue
                             val srcTag = entry.locationSource?.let { " · ~$it" } ?: ""
                             mapVm.attachCellObservationPin(
                                 latitude = lat,
@@ -2103,7 +2115,7 @@ private fun SentinelApp(
                                 accuracyMeters = entry.accuracyMeters,
                                 label = "${k.technology} ${k.mcc}/${k.mnc} CID=${k.cellId} [ЧС]$srcTag",
                                 risk = MapTowerRisk.SUSPICIOUS_DANGEROUS,
-                                pinId = "bl_${k.mcc}_${k.mnc}_${k.areaCode}_${k.cellId}"
+                                pinId = "bl_$normKey"
                             )
                         }
                         // 3. Plot single serving hybrid / OpenCellID results if not already covered

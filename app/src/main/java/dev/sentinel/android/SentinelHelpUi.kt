@@ -214,20 +214,33 @@ internal fun CardHeadingRow(
     trailing: (@Composable () -> Unit)? = null
 ) {
     val collapseToggle = if (collapsible) LocalCardCollapseToggle.current else null
-    Row(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f).semantics { heading() }
-        )
-        trailing?.invoke()
-        HelpIconButton(topicId = helpTopicId)
-        if (collapseToggle != null) {
-            CardCollapseButton(collapsed = false, onClick = collapseToggle)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f).semantics { heading() }
+            )
+            HelpIconButton(topicId = helpTopicId)
+            if (collapseToggle != null) {
+                CardCollapseButton(collapsed = false, onClick = collapseToggle)
+            }
+        }
+        if (trailing != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                trailing()
+            }
         }
     }
 }
