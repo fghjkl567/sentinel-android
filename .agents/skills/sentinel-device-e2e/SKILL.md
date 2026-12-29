@@ -19,12 +19,13 @@ Use this workflow whenever verifying Sentinel Android on a real USB-connected An
    ```bash
    [[ -f "$HOME/.local/share/sentinel-qa/env.sh" ]] && source "$HOME/.local/share/sentinel-qa/env.sh"
    ```
-2. Verify exactly one target device is `device` (not `unauthorized` or `offline`) and awake:
+2. Verify target device state (`device`, not `unauthorized` or `offline`) and awake status:
    ```bash
    adb devices
    adb shell dumpsys power | grep -E 'mWakefulness='
    ```
-   If `mWakefulness=Asleep`, ask the user to unlock the screen instead of tapping blindly.
+   - When both a physical phone and an emulator (such as `emulator-5584`) are attached simultaneously, pass `-s <phone-serial>` to **every** phone-targeted `adb` command below and `-s emulator-5584` to every emulator/Keystore command (never record the real device serial in replies, reports, docs, or commits).
+   - If `mWakefulness=Asleep`, ask the user to unlock the screen instead of tapping blindly.
 
 ## 1. Clean Install & Permissions (OEM-Safe)
 

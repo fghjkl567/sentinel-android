@@ -4,8 +4,8 @@ description: >-
   Build, verify, and deploy signed Release APKs (Full and Offline flavors) for
   Sentinel Android, and publish local GitHub Releases without CI/CD when
   explicitly requested. Use when building app-release.apk, updating a
-  release-signed phone in-place without losing API keys, verifying R8/ART
-  Baseline Profile compilation, or cutting a GitHub Release.
+  release-signed phone in-place without losing API keys, verifying ART Baseline
+  Profile compilation and release Lint, or cutting a GitHub Release.
 ---
 
 # Sentinel Signed Release Build, Deploy & Publish Runbook
@@ -46,7 +46,7 @@ Confirm:
    adb -s emulator-5584 install -r app/build/outputs/apk/debug/app-debug.apk
    adb -s emulator-5584 install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
    adb -s emulator-5584 shell am instrument -w \
-     -e class dev.sentinel.android.security.AndroidKeyStoreIntegrationTest \
+     -e class dev.sentinel.android.AndroidKeyStoreIntegrationTest \
      dev.sentinel.android.test/androidx.test.runner.AndroidJUnitRunner
    ```
 4. Expect `OK (4 tests)`, then run `adb -s emulator-5584 emu kill` before starting the next API. Never run this against the physical phone serial.

@@ -19,7 +19,7 @@ Use this workflow when updating Sentinel Android documentation or regenerating t
    - **Primary Russian**: `README.md`, `docs/*.md`
    - **English mirror**: `README.en.md`, `docs/*.en.md`
    - Never create `*.ru.md` duplicate files.
-3. Pair with the `copywriting` and `copy-editing` skills for `README.md` / `README.en.md`:
+3. For `README.md` / `README.en.md` prose, apply the plain-language and zero-AI-tells rules from `copywriting` / `copy-editing` (skip sales/FOMO boilerplate and never invent metrics; keep Sentinel's honest open-source tone):
    - Benefit-first, scannable, human voice — zero corporate fluff, zero AI tells, and no awkward/crude phrasing.
    - Link `docs/screenshots/*.png` in Russian docs and `docs/screenshots/en/*.png` in English docs.
 4. **GitHub Camo badge hygiene**:
@@ -62,7 +62,7 @@ Capture both `docs/screenshots/<name>.png` (RU) and `docs/screenshots/en/<name>.
 - **Bottom navigation taps**: tap icon+label center (`y=2045`), not the lower text edge (`y=2089`), which can miss on cold start.
 - **Network tab (`cellular.png` vs `map.png`)**: the Network tab opens on the `Карта` / `Map` chip by default. Explicitly tap the `Сотовая` / `Cellular` chip before capturing `cellular.png`, then switch back to `Карта` / `Map` for `map.png` so the two images are never swapped or duplicated.
 - **Triggers screen (`triggers.png`)**: inside `Мониторинг и триггеры` / `Monitoring & triggers`, explicitly tap the `УЗ-триггер` / `Ultrasonic` chip before capturing (otherwise the screen stays on *Фон и старт*).
-- **Theme reset**: after capturing `hacker.png` (`Хакер` / `Hacker` palette), restore `AMOLED Кобальт` / `AMOLED Cobalt` before finishing.
+- **Theme reset**: after capturing `hacker.png` (`Хакерская` / `Hacker Matrix` palette), restore `AMOLED Кобальт` / `AMOLED Cobalt` before finishing.
 
 ## 3. Mandatory Visual Audit & Cleanup
 
