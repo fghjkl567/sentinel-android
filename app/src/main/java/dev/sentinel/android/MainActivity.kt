@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,13 +23,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,10 +63,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -392,6 +401,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             SentinelApp(
@@ -1366,6 +1379,15 @@ private fun SentinelApp(
         SentinelThemeMode.LIGHT -> false
         SentinelThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
+    val rootView = LocalView.current
+    if (!rootView.isInEditMode) {
+        SideEffect {
+            val window = (rootView.context as? ComponentActivity)?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, rootView)
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
     MaterialTheme(
         colorScheme = sentinelColorScheme(colorPalette, darkTheme),
         shapes = sentinelShapes
@@ -1568,6 +1590,7 @@ private fun SentinelApp(
                 Column(
                     Modifier
                         .fillMaxSize()
+                        .safeDrawingPadding()
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -2098,6 +2121,7 @@ private fun SentinelApp(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .statusBarsPadding()
                                         .padding(horizontal = 16.dp, vertical = 6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
@@ -2323,13 +2347,19 @@ private fun SentinelApp(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
+                            .consumeWindowInsets(innerPadding)
+                            .imePadding()
                     ) {
                         if (activeTab == SentinelTab.NETWORK && netChips.size >= 2) {
-                            val scrollComputedKey = netChips
-                                .mapNotNull { (k, _) -> sectionOffsets[k]?.let { off -> k to off } }
-                                .sortedBy { it.second }
-                                .lastOrNull { (_, off) -> off <= scrollState.value + 160 }
-                                ?.first
+                            val scrollComputedKey by remember(netChips) {
+                                derivedStateOf {
+                                    netChips
+                                        .mapNotNull { (k, _) -> sectionOffsets[k]?.let { off -> k to off } }
+                                        .sortedBy { it.second }
+                                        .lastOrNull { (_, off) -> off <= scrollState.value + 160 }
+                                        ?.first
+                                }
+                            }
                             val activeNetKey = scrollComputedKey ?: selectedNetKey ?: netChips.first().first
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),

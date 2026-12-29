@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,7 +37,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun AcousticScreen(
@@ -95,12 +98,17 @@ internal fun AcousticScreen(
         }
     }
 
+    val latestLiveDbfs by rememberUpdatedState(state.dbfs ?: ambientMonitorDbfs)
+    val latestIsCapturing by rememberUpdatedState(state.isCapturing)
+    val latestOnThresholdChanged by rememberUpdatedState(onThresholdChanged)
+    val latestOnApplyCalibratedTriggerThreshold by rememberUpdatedState(onApplyCalibratedTriggerThreshold)
+
     LaunchedEffect(autoCalibrating) {
         if (!autoCalibrating) return@LaunchedEffect
         val collected = ArrayList<Double>(24)
         for (tick in 0 until 15) {
             autoCalibCountdown = 3 - (tick / 5)
-            val live = state.dbfs ?: ambientMonitorDbfs
+            val live = latestLiveDbfs
             if (live != null && live.isFinite()) {
                 collected.add(live)
             }
@@ -110,10 +118,10 @@ internal fun AcousticScreen(
         autoCalibrating = false
         autoCalibCountdown = 0
         if (res != null) {
-            if (!state.isCapturing) {
-                onThresholdChanged(res.recommendedAcousticThresholdDbfs)
+            if (!latestIsCapturing) {
+                latestOnThresholdChanged(res.recommendedAcousticThresholdDbfs)
             }
-            onApplyCalibratedTriggerThreshold(res.recommendedTriggerThresholdDbfs)
+            latestOnApplyCalibratedTriggerThreshold(res.recommendedTriggerThresholdDbfs)
             val roomLabel = res.roomCategory.label(isRussian)
             autoCalibSummary = UiText.get(
                 context,
@@ -158,8 +166,13 @@ internal fun AcousticScreen(
             }
             if (state.micSilencedByOtherApp) {
                 var micSpoilerExpanded by remember { mutableStateOf(false) }
-                val micReport = remember(state.micSilencedByOtherApp, micSpoilerExpanded) {
-                    if (micSpoilerExpanded) DeviceHygieneInspector.inspectMicOccupancy(context, micSilencedByOtherApp = true) else null
+                var micReport by remember { mutableStateOf<MicOccupancyReport?>(null) }
+                LaunchedEffect(state.micSilencedByOtherApp, micSpoilerExpanded) {
+                    micReport = if (micSpoilerExpanded) {
+                        withContext(Dispatchers.IO) {
+                            DeviceHygieneInspector.inspectMicOccupancy(context, micSilencedByOtherApp = true)
+                        }
+                    } else null
                 }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -188,26 +201,27 @@ internal fun AcousticScreen(
                                 }
                             )
                         }
-                        if (micSpoilerExpanded && micReport != null) {
+                        val currentMicReport = micReport
+                        if (micSpoilerExpanded && currentMicReport != null) {
                             Text(
-                                micReport.headline(isRussian),
+                                currentMicReport.headline(isRussian),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
-                            for (line in micReport.sessionLines(isRussian)) {
+                            for (line in currentMicReport.sessionLines(isRussian)) {
                                 Text("• $line", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
                             }
-                            if (micReport.candidates.isNotEmpty()) {
+                            if (currentMicReport.candidates.isNotEmpty()) {
                                 Text(
                                     UiText.get(
                                         context,
-                                        "Установленные приложения с правом микрофона (${micReport.candidates.size}):",
-                                        "Installed apps with granted microphone permission (${micReport.candidates.size}):"
+                                        "Установленные приложения с правом микрофона (${currentMicReport.candidates.size}):",
+                                        "Installed apps with granted microphone permission (${currentMicReport.candidates.size}):"
                                     ),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onErrorContainer
                                 )
-                                for (cand in micReport.candidates.take(6)) {
+                                for (cand in currentMicReport.candidates.take(6)) {
                                     val netTag = if (cand.hasInternet) UiText.get(context, " · +Интернет", " · +Internet") else ""
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -230,7 +244,7 @@ internal fun AcousticScreen(
                                 }
                             }
                             Text(
-                                micReport.androidLimit(isRussian),
+                                currentMicReport.androidLimit(isRussian),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -850,7 +864,8 @@ internal fun SpectrumWaterfall(
         if (history.isEmpty()) return@Canvas
         val rowHeight = size.height / bound.toFloat()
         val modeOffset = history.size - modes.size
-        history.forEachIndexed { rowIndex, values ->
+        for (rowIndex in history.indices) {
+            val values = history[rowIndex]
             if (values.isNotEmpty()) {
                 val modeIdx = rowIndex - modeOffset
                 val mode = if (modeIdx in modes.indices) modes[modeIdx] else WaterfallFrameMode.NORMAL
@@ -862,7 +877,8 @@ internal fun SpectrumWaterfall(
                 }
                 val cellWidth = size.width / values.size
                 val y = size.height - (history.size - rowIndex) * rowHeight
-                values.forEachIndexed { columnIndex, dbfs ->
+                for (columnIndex in values.indices) {
+                    val dbfs = values[columnIndex]
                     val intensity = ((dbfs + 100.0) / 100.0).coerceIn(0.0, 1.0).toFloat()
                     val alpha = when (mode) {
                         WaterfallFrameMode.MASKING_ACTIVE -> 0.45f + intensity * 0.55f
@@ -896,7 +912,8 @@ internal fun SpectrumBars(values: List<Double>) {
         drawRect(color = trackColor, size = size)
         val gap = size.width * 0.012f
         val barWidth = (size.width - gap * (values.size - 1)) / values.size
-        values.forEachIndexed { index, dbfs ->
+        for (index in values.indices) {
+            val dbfs = values[index]
             val normalized = ((dbfs + 100.0) / 100.0).coerceIn(0.03, 1.0).toFloat()
             val barHeight = size.height * normalized
             drawRect(

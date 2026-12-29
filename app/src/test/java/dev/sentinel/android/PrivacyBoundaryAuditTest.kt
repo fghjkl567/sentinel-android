@@ -3,6 +3,7 @@ package dev.sentinel.android
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.view.WindowManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,6 +70,13 @@ class PrivacyBoundaryAuditTest {
         assertFalse(
             "MainActivity must stay exported=false so Discreet Mode launcher aliases control entry",
             mainActivity!!.exported
+        )
+        @Suppress("DEPRECATION")
+        val expectedResizeMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        assertEquals(
+            "MainActivity must declare adjustResize for edge-to-edge IME handling",
+            expectedResizeMode,
+            mainActivity.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
         )
 
         val privateServices = setOf(
