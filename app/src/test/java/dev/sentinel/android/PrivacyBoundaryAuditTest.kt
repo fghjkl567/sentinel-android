@@ -56,6 +56,38 @@ class PrivacyBoundaryAuditTest {
     }
 
     @Test
+    fun manifestKeepsMainActivityAndServicesPrivate() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pm = context.packageManager
+        val pkgInfo = pm.getPackageInfo(
+            context.packageName,
+            PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or PackageManager.GET_PROVIDERS
+        )
+
+        val mainActivity = pkgInfo.activities?.firstOrNull { it.name == MainActivity::class.java.name }
+        assertTrue("MainActivity must be declared in manifest", mainActivity != null)
+        assertFalse(
+            "MainActivity must stay exported=false so Discreet Mode launcher aliases control entry",
+            mainActivity!!.exported
+        )
+
+        val privateServices = setOf(
+            LocalDnsVpnService::class.java.name,
+            SentinelMonitorService::class.java.name,
+            AudioMaskingService::class.java.name
+        )
+        val servicesByName = pkgInfo.services?.associateBy { it.name }.orEmpty()
+        for (svcName in privateServices) {
+            val svc = servicesByName[svcName]
+            assertTrue("Service $svcName must be declared", svc != null)
+            assertFalse("Service $svcName must stay exported=false", svc!!.exported)
+        }
+
+        val exportedProviders = pkgInfo.providers?.filter { it.exported }.orEmpty()
+        assertTrue("No ContentProvider may be exported: $exportedProviders", exportedProviders.isEmpty())
+    }
+
+    @Test
     fun cellularRiskAnalyzerDetects3gDowngradeAndStrong2gWithoutClaimingImsiProof() {
         val prev = listOf(
             CellularRiskAnalyzer.CellSample("LTE", true, "250/01, CI=10", -95, "250", "01", 100L, 10L)

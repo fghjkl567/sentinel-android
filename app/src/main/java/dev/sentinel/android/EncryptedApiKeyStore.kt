@@ -15,6 +15,17 @@ import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal data class StoredApiKeys(
@@ -479,5 +490,111 @@ internal class EncryptedApiKeyStore internal constructor(
         private const val FIELD_OPEN_CELL_ID = "open_cell_id"
         private const val FIELD_UNWIRED_LABS = "unwired_labs"
         private const val FIELD_MAP_PROVIDER = "map_provider"
+    }
+}
+
+/**
+ * Main-thread-safe in-memory cache + serialized Dispatchers.IO writer over [EncryptedApiKeyStore].
+ * Prevents synchronous AndroidKeyStore IPC and AtomicFile fsync on Compose composition or keystrokes.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class AsyncApiKeyStore(
+    private val store: EncryptedApiKeyStore,
+    private val scope: CoroutineScope,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+) {
+    private val serializedIo = ioDispatcher.limitedParallelism(1)
+    private val stateLock = Any()
+
+    @Volatile
+    private var cachedKeys: StoredApiKeys = StoredApiKeys()
+
+    private val _keys = MutableStateFlow(StoredApiKeys())
+    val keys: StateFlow<StoredApiKeys> = _keys.asStateFlow()
+
+    private val _status = MutableStateFlow(ApiKeyLoadStatus.EMPTY)
+    val status: StateFlow<ApiKeyLoadStatus> = _status.asStateFlow()
+
+    private var pendingWriteJob: Job? = null
+
+    fun loadCached(): StoredApiKeys = cachedKeys
+
+    fun clearRamCacheOnly() {
+        synchronized(stateLock) {
+            cachedKeys = StoredApiKeys()
+            _keys.value = StoredApiKeys()
+        }
+    }
+
+    suspend fun refreshFromDisk(): ApiKeyLoadResult = withContext(serializedIo) {
+        val loaded = store.loadDetailed()
+        synchronized(stateLock) {
+            cachedKeys = loaded.keys
+            _keys.value = loaded.keys
+            _status.value = loaded.status
+        }
+        loaded
+    }
+
+    fun updateDebounced(delayMs: Long = 350L, transform: (StoredApiKeys) -> StoredApiKeys) {
+        val next = synchronized(stateLock) {
+            val updated = transform(cachedKeys).normalized()
+            cachedKeys = updated
+            _keys.value = updated
+            updated
+        }
+        pendingWriteJob?.cancel()
+        pendingWriteJob = scope.launch(serializedIo) {
+            if (delayMs > 0L) delay(delayMs)
+            store.update { next }
+            val result = store.loadDetailed()
+            synchronized(stateLock) {
+                _status.value = result.status
+            }
+        }
+    }
+
+    fun saveAsync(values: StoredApiKeys) {
+        val normalized = values.normalized()
+        synchronized(stateLock) {
+            cachedKeys = normalized
+            _keys.value = normalized
+        }
+        pendingWriteJob?.cancel()
+        pendingWriteJob = scope.launch(serializedIo) {
+            store.save(normalized)
+            val result = store.loadDetailed()
+            synchronized(stateLock) {
+                _status.value = result.status
+            }
+        }
+    }
+
+    suspend fun saveNowOnIo(values: StoredApiKeys): ApiKeyLoadStatus = withContext(serializedIo) {
+        val normalized = values.normalized()
+        pendingWriteJob?.cancel()
+        store.save(normalized)
+        val result = store.loadDetailed()
+        synchronized(stateLock) {
+            cachedKeys = if (result.status == ApiKeyLoadStatus.LOADED) result.keys else normalized
+            _keys.value = cachedKeys
+            _status.value = result.status
+        }
+        result.status
+    }
+
+    fun clearAsync() {
+        synchronized(stateLock) {
+            cachedKeys = StoredApiKeys()
+            _keys.value = StoredApiKeys()
+            _status.value = ApiKeyLoadStatus.EMPTY
+        }
+        pendingWriteJob?.cancel()
+        pendingWriteJob = scope.launch(serializedIo) {
+            store.clear()
+            synchronized(stateLock) {
+                _status.value = ApiKeyLoadStatus.EMPTY
+            }
+        }
     }
 }

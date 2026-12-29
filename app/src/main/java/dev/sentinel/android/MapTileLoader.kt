@@ -265,11 +265,17 @@ internal object MapTileLoader {
         return MapTileMath.isTileSampleHealthy(bitmap.width, bitmap.height, samples)
     }
 
+    internal fun isAllowedTileUrl(urlStr: String): Boolean {
+        val parsed = runCatching { URL(urlStr) }.getOrNull() ?: return false
+        return parsed.protocol.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank()
+    }
+
     private fun downloadBounded(urlStr: String, source: MapTileSource): Pair<ByteArray?, String?> {
+        if (!isAllowedTileUrl(urlStr)) return null to "disallowed-url"
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
+                instanceFollowRedirects = false
                 connectTimeout = 5_000
                 readTimeout = 5_000
                 val ua = when (source) {
