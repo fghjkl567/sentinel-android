@@ -879,12 +879,12 @@ class SentinelMonitorService : Service() {
         val currentMon = store.loadMonitor()
         val nextMon = if (autoCfg.autoAdaptTriggers) {
             rec.triggerPlan.applyToMonitor(
-                current = rec.calibratedProfile.applyToMonitor(currentMon),
+                current = rec.calibratedProfile.applyToMonitor(currentMon, preserveNotificationPrefs = true),
                 preserveManualReactionTuning = autoCfg.preserveManualReactionTuning,
                 adaptUltrasonicQualification = autoCfg.adaptUltrasonicQualification
             )
         } else {
-            rec.calibratedProfile.applyToMonitor(currentMon)
+            rec.calibratedProfile.applyToMonitor(currentMon, preserveNotificationPrefs = true)
         }
         store.saveMonitor(nextMon)
 

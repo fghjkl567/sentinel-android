@@ -223,6 +223,59 @@ class MainActivity : ComponentActivity() {
                                 ?: return@withContext null
                             Triple(entity.latitude, entity.longitude, entity.accuracyMeters)
                         }
+                    },
+                    resolveSightingLocation = {
+                        withContext(Dispatchers.IO) {
+                            val posCfg = offlineStorageStore.load().positioningFallback
+                            val fine = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            val coarse = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            val lm = app.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+                            val candidates = mutableListOf<android.location.Location>()
+                            if ((fine || coarse) && lm != null) {
+                                if (posCfg.preferGps && runCatching { lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
+                                    try {
+                                        lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+                                    } catch (_: SecurityException) {
+                                        null
+                                    } catch (_: Throwable) {
+                                        null
+                                    }?.let { candidates += it }
+                                }
+                                if (candidates.isEmpty() && posCfg.allowOsNetworkFallback) {
+                                    listOf(
+                                        android.location.LocationManager.NETWORK_PROVIDER,
+                                        android.location.LocationManager.PASSIVE_PROVIDER
+                                    ).forEach { p ->
+                                        try {
+                                            lm.getLastKnownLocation(p)
+                                        } catch (_: SecurityException) {
+                                            null
+                                        } catch (_: Throwable) {
+                                            null
+                                        }?.let { candidates += it }
+                                    }
+                                }
+                            }
+                            val bestOs = candidates.maxByOrNull { it.time }
+                            if (bestOs != null) {
+                                return@withContext SightingCoordinate(
+                                    latitude = bestOs.latitude,
+                                    longitude = bestOs.longitude,
+                                    accuracyMeters = bestOs.accuracy.toInt().coerceAtLeast(1),
+                                    sourceLabel = if (bestOs.provider == android.location.LocationManager.GPS_PROVIDER) "GPS" else "NET"
+                                )
+                            }
+                            val recentRoom = runCatching { cellDb.cellTowerDao().listRecent(1).firstOrNull() }.getOrNull()
+                            if (recentRoom != null) {
+                                return@withContext SightingCoordinate(
+                                    latitude = recentRoom.latitude,
+                                    longitude = recentRoom.longitude,
+                                    accuracyMeters = recentRoom.accuracyMeters,
+                                    sourceLabel = "ROOM_AREA"
+                                )
+                            }
+                            null
+                        }
                     }
                 )
             }
@@ -350,7 +403,10 @@ class MainActivity : ComponentActivity() {
                             }
                             val blRegistry = EncryptedCellBlacklistStore(app).load()
                             val blPolicy = CellVerificationPolicyStore(app).loadBlacklistRules()
-                            entities.map { entity ->
+                            val plottedKeys = HashSet<String>()
+                            val roomPins = entities.map { entity ->
+                                val keyStr = "${entity.mcc}_${entity.mnc}_${entity.lac}_${entity.cid}"
+                                plottedKeys += keyStr
                                 val is2g = entity.radioType.equals("GSM", ignoreCase = true)
                                 val isBlacklisted = blPolicy.blacklistEnabled && blRegistry.blacklistedEntries.any {
                                     it.key.mcc.toIntOrNull() == entity.mcc &&
@@ -360,7 +416,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val blSuffix = if (isBlacklisted) " [ЧС]" else ""
                                 MapPin(
-                                    id = "room_${entity.mcc}_${entity.mnc}_${entity.lac}_${entity.cid}",
+                                    id = "room_$keyStr",
                                     latitude = entity.latitude,
                                     longitude = entity.longitude,
                                     accuracyMeters = entity.accuracyMeters,
@@ -370,6 +426,27 @@ class MainActivity : ComponentActivity() {
                                     towerRisk = if (is2g || isBlacklisted) MapTowerRisk.SUSPICIOUS_DANGEROUS else MapTowerRisk.SAFE_VERIFIED
                                 )
                             }
+                            val blacklistPins = if (blPolicy.blacklistEnabled) {
+                                blRegistry.blacklistedEntries.mapNotNull { entry ->
+                                    val lat = entry.latitude ?: return@mapNotNull null
+                                    val lon = entry.longitude ?: return@mapNotNull null
+                                    val keyStr = "${entry.key.mcc}_${entry.key.mnc}_${entry.key.areaCode}_${entry.key.cellId}"
+                                    if (keyStr in plottedKeys) return@mapNotNull null
+                                    val srcTag = entry.locationSource?.let { " · ~$it" } ?: ""
+                                    MapPin(
+                                        id = "bl_$keyStr",
+                                        latitude = lat,
+                                        longitude = lon,
+                                        accuracyMeters = entry.accuracyMeters,
+                                        kind = MapPinKind.CELL_OBSERVATION,
+                                        label = "${entry.key.technology} ${entry.key.mcc}/${entry.key.mnc} CID=${entry.key.cellId} [ЧС]$srcTag",
+                                        timestampMs = entry.lastSeenAtMs,
+                                        confidence = dev.sentinel.android.cell.ObservationConfidenceLevel.LOW,
+                                        towerRisk = MapTowerRisk.SUSPICIOUS_DANGEROUS
+                                    )
+                                }
+                            } else emptyList()
+                            roomPins + blacklistPins
                         }
                     },
                     persistApiKeys = true,
@@ -1975,11 +2052,61 @@ private fun SentinelApp(
                 val mapState = if (moduleConfig.mapLayerEnabled) {
                     val mapVm = mapHandle.get()
                     val st by mapVm.uiState.collectAsStateWithLifecycle()
-                    LaunchedEffect(cellularState?.hybridResult, cellularState?.snapshot?.result, cellularState?.findings) {
+                    LaunchedEffect(unlocked, deferredModulesReady) {
+                        if (unlocked && deferredModulesReady) {
+                            mapVm.loadCachedTowersFromRoom(
+                                unlocked = true,
+                                isRussian = UiText.isRussian(context),
+                                silent = true
+                            )
+                        }
+                    }
+                    LaunchedEffect(
+                        cellularState?.hybridResult,
+                        cellularState?.snapshot?.result,
+                        cellularState?.findings,
+                        cellularState?.cellCheckStatuses,
+                        cellularState?.blacklistedCells
+                    ) {
                         val cState = cellularState ?: return@LaunchedEffect
                         val hasDangerFinding = cState.findings.any {
                             it.severity == CellularRiskAnalyzer.Severity.MODERATE || it.code == "LEGACY_2G"
                         }
+                        val blKeys = cState.blacklistedCells.mapTo(HashSet()) { it.key }
+                        // 1. Plot ALL checked cells from the current scan (serving + neighbors)
+                        for ((key, check) in cState.cellCheckStatuses) {
+                            val lat = check.latitude
+                            val lon = check.longitude
+                            if (lat != null && lon != null) {
+                                val is2g = key.technology.equals("GSM", ignoreCase = true)
+                                val isBl = key in blKeys || check.state == dev.sentinel.android.cell.CellTowerCheckState.DOWNGRADE_2G
+                                val blSuffix = if (isBl) " [ЧС]" else ""
+                                mapVm.attachCellObservationPin(
+                                    latitude = lat,
+                                    longitude = lon,
+                                    accuracyMeters = check.accuracyMeters,
+                                    label = "${key.technology} ${key.mcc}/${key.mnc} CID=${key.cellId}$blSuffix",
+                                    risk = if (isBl || is2g) MapTowerRisk.SUSPICIOUS_DANGEROUS else MapTowerRisk.SAFE_VERIFIED,
+                                    pinId = "room_${key.mcc}_${key.mnc}_${key.areaCode}_${key.cellId}"
+                                )
+                            }
+                        }
+                        // 2. Plot ALL remembered blacklisted / fake BS with sighting coordinates (GPS or GPS-free)
+                        for (entry in cState.blacklistedCells) {
+                            val lat = entry.latitude ?: continue
+                            val lon = entry.longitude ?: continue
+                            val k = entry.key
+                            val srcTag = entry.locationSource?.let { " · ~$it" } ?: ""
+                            mapVm.attachCellObservationPin(
+                                latitude = lat,
+                                longitude = lon,
+                                accuracyMeters = entry.accuracyMeters,
+                                label = "${k.technology} ${k.mcc}/${k.mnc} CID=${k.cellId} [ЧС]$srcTag",
+                                risk = MapTowerRisk.SUSPICIOUS_DANGEROUS,
+                                pinId = "bl_${k.mcc}_${k.mnc}_${k.areaCode}_${k.cellId}"
+                            )
+                        }
+                        // 3. Plot single serving hybrid / OpenCellID results if not already covered
                         when (val hr = cState.hybridResult) {
                             is dev.sentinel.android.cell.CellVerificationResult.Verified -> {
                                 val is2g = hr.tower.radioType == dev.sentinel.android.cell.CellRadioType.GSM
@@ -1989,7 +2116,7 @@ private fun SentinelApp(
                                     accuracyMeters = hr.accuracyMeters,
                                     label = "${hr.tower.radioType} ${hr.tower.mcc}/${hr.tower.mnc} CID=${hr.tower.cid}",
                                     risk = if (hasDangerFinding || is2g) MapTowerRisk.SUSPICIOUS_DANGEROUS else MapTowerRisk.SAFE_VERIFIED,
-                                    pinId = "hybrid_${hr.tower.mcc}_${hr.tower.mnc}_${hr.tower.lac}_${hr.tower.cid}"
+                                    pinId = "room_${hr.tower.mcc}_${hr.tower.mnc}_${hr.tower.lac}_${hr.tower.cid}"
                                 )
                             }
                             else -> Unit
@@ -2412,10 +2539,12 @@ private fun SentinelApp(
                             triggerPlan: AutoTriggerPlan? = null,
                             customBanner: String? = null,
                             preserveManualTuning: Boolean = false,
-                            adaptUsQualification: Boolean = true
+                            adaptUsQualification: Boolean = true,
+                            preserveNotificationPrefs: Boolean = false,
+                            respectKeepDiscreet: Boolean = false
                         ) {
                             val isRu = UiText.isRussian(context)
-                            val baseMon = prof.applyToMonitor(monitorConfig)
+                            val baseMon = prof.applyToMonitor(monitorConfig, preserveNotificationPrefs = preserveNotificationPrefs)
                             val nextMon = triggerPlan?.applyToMonitor(
                                 current = baseMon,
                                 preserveManualReactionTuning = preserveManualTuning,
@@ -2441,9 +2570,11 @@ private fun SentinelApp(
                             val nextOff = prof.applyToOfflineStorage(offlineStorageConfig)
                             offlineStorageConfig = nextOff
                             offlineStorageStore.save(nextOff)
-                            val nextDis = prof.applyToDiscreet(discreetConfig)
-                            discreetConfig = nextDis
-                            discreetModeStore.save(nextDis)
+                            if (!respectKeepDiscreet) {
+                                val nextDis = prof.applyToDiscreet(discreetConfig)
+                                discreetConfig = nextDis
+                                discreetModeStore.save(nextDis)
+                            }
                             cellularHandle.ifInitialized { c ->
                                 c.updateAutoVerifyConfig(prof.applyToAutoVerify(c.uiState.value.autoVerifyConfig))
                                 c.updateBlacklistRules(prof.applyToBlacklist(c.uiState.value.blacklistRules))
@@ -2562,7 +2693,9 @@ private fun SentinelApp(
                                     triggerPlan = if (effectiveCfg.autoAdaptTriggers) rec.triggerPlan else null,
                                     customBanner = UiText.get(isRu, "Авто-профиль → $reason", "Auto profile → $reason"),
                                     preserveManualTuning = effectiveCfg.preserveManualReactionTuning,
-                                    adaptUsQualification = effectiveCfg.adaptUltrasonicQualification
+                                    adaptUsQualification = effectiveCfg.adaptUltrasonicQualification,
+                                    preserveNotificationPrefs = true,
+                                    respectKeepDiscreet = effectiveCfg.keepDiscreetUntouched
                                 )
                             } else {
                                 profileApplyStatus = UiText.get(
@@ -2802,6 +2935,7 @@ private fun SentinelApp(
                                 activeProfileId = appProfileStore.loadActiveProfileId()
                                 monitorConfig = monitorConfigStore.loadMonitor()
                                 triggerConfig = monitorConfigStore.loadTrigger()
+                                discreetConfig = discreetModeStore.load()
                             }
                         }
 

@@ -32,9 +32,12 @@ data class AppEnvironmentProfile(
     fun displayName(isRussian: Boolean): String = if (isRussian) nameRu else nameEn
     fun displayDescription(isRussian: Boolean): String = if (isRussian) descriptionRu else descriptionEn
 
-    fun applyToMonitor(current: BackgroundMonitorConfig): BackgroundMonitorConfig = current.copy(
+    fun applyToMonitor(
+        current: BackgroundMonitorConfig,
+        preserveNotificationPrefs: Boolean = false
+    ): BackgroundMonitorConfig = current.copy(
         backgroundMonitoringEnabled = backgroundMonitoringEnabled,
-        alertPopupMode = alertPopupMode,
+        alertPopupMode = if (preserveNotificationPrefs) current.alertPopupMode else alertPopupMode,
         monitorBarkTrigger = barkTriggerEnabled,
         ultrasonicTrigger = current.ultrasonicTrigger.copy(enabled = ultrasonicTriggerEnabled),
         spectrumPeakTrigger = current.spectrumPeakTrigger.copy(thresholdDbfs = peakTriggerThresholdDbfs)

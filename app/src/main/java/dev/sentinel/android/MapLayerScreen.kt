@@ -53,7 +53,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 internal fun MapLayerScreen(
@@ -263,6 +265,66 @@ internal fun MapLayerScreen(
                         checked = state.filters.showUserAnnotations,
                         onCheckedChange = onToggleUserAnnotations
                     )
+                }
+            }
+
+            val dangerousPins = remember(allPins) {
+                allPins.filter {
+                    it.kind == MapPinKind.CELL_OBSERVATION && it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS
+                }
+            }
+            if (dangerousPins.isNotEmpty()) {
+                var dangerListExpanded by remember { mutableStateOf(false) }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { dangerListExpanded = !dangerListExpanded },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+                        ) {
+                            Text(
+                                if (dangerListExpanded) {
+                                    UiText.get(
+                                        context,
+                                        "Скрыть отмеченные фейк / опасные БС (${dangerousPins.size}) ▲",
+                                        "Hide plotted suspicious / fake BS (${dangerousPins.size}) ▲"
+                                    )
+                                } else {
+                                    UiText.get(
+                                        context,
+                                        "Отмеченные фейк / опасные БС на карте (${dangerousPins.size}) ▼",
+                                        "Plotted suspicious / fake BS on map (${dangerousPins.size}) ▼"
+                                    )
+                                }
+                            )
+                        }
+                        if (dangerListExpanded) {
+                            for (pin in dangerousPins.take(12)) {
+                                Text(
+                                    text = "• ${pin.label} (${"%.4f".format(Locale.US, pin.latitude)}, ${"%.4f".format(Locale.US, pin.longitude)})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (dangerousPins.size > 12) {
+                                Text(
+                                    text = UiText.get(
+                                        context,
+                                        "… и ещё ${dangerousPins.size - 12} БС на слое карты",
+                                        "… and ${dangerousPins.size - 12} more BS on map layer"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -524,7 +586,10 @@ internal fun TacticalMapViewport(
                     // Subtle tactical tint overlay so pins remain ultra-legible
                     drawRect(color = bgColor.copy(alpha = 0.14f), size = size)
 
-                    // Draw pins aligned to exact tile coordinates (Web Mercator or Yandex EPSG:3395)
+                    // Draw pins aligned to exact tile coordinates (Web Mercator or Yandex EPSG:3395),
+                    // fanning out co-located pins (e.g. multiple fake BS captured at the same spot or with GPS off)
+                    // so every marker remains individually visible instead of stacking into one dot.
+                    val rawPoints = ArrayList<Pair<MapPin, Offset>>(pins.size)
                     for (pin in pins) {
                         val pf = MapTileMath.latLonToFractionalTile(
                             pin.latitude,
@@ -535,16 +600,21 @@ internal fun TacticalMapViewport(
                         val px = cx + ((pf.x - centerFrac.x) * tilePx).toFloat()
                         val py = cy + ((pf.y - centerFrac.y) * tilePx).toFloat()
                         if (px in -40f..(w + 40f) && py in -40f..(h + 40f)) {
-                            drawMapPinGlyph(
-                                pin = pin,
-                                center = Offset(px, py),
-                                bgColor = bgColor,
-                                locColor = locColor,
-                                safeTowerColor = safeTowerColor,
-                                dangerousTowerColor = dangerousTowerColor,
-                                noteColor = noteColor
-                            )
+                            rawPoints.add(pin to Offset(px, py))
                         }
+                    }
+                    val fanned = fanOutOverlappingPinPositions(rawPoints)
+                    for (i in fanned.indices) {
+                        val (pin, pos) = fanned[i]
+                        drawMapPinGlyph(
+                            pin = pin,
+                            center = pos,
+                            bgColor = bgColor,
+                            locColor = locColor,
+                            safeTowerColor = safeTowerColor,
+                            dangerousTowerColor = dangerousTowerColor,
+                            noteColor = noteColor
+                        )
                     }
                 } else {
                     // Crisp offline tactical graticule & radar canvas
@@ -582,11 +652,17 @@ internal fun TacticalMapViewport(
                         drawCircle(color = locColor.copy(alpha = 0.22f), radius = 14f, center = Offset(cx, cy))
                         drawCircle(color = locColor, radius = 4.5f, center = Offset(cx, cy))
                     } else {
+                        val rawPoints = ArrayList<Pair<MapPin, Offset>>(pins.size)
                         for (pin in pins) {
                             val pt = MapProjection.project(pin.latitude, pin.longitude, bounds)
+                            rawPoints.add(pin to Offset(pt.xFraction * w, pt.yFraction * h))
+                        }
+                        val fanned = fanOutOverlappingPinPositions(rawPoints)
+                        for (i in fanned.indices) {
+                            val (pin, pos) = fanned[i]
                             drawMapPinGlyph(
                                 pin = pin,
-                                center = Offset(pt.xFraction * w, pt.yFraction * h),
+                                center = pos,
                                 bgColor = bgColor,
                                 locColor = locColor,
                                 safeTowerColor = safeTowerColor,
@@ -734,6 +810,54 @@ private fun LegendDot(color: Color, label: String) {
             maxLines = 1
         )
     }
+}
+
+/**
+ * Deterministically fans out pins whose projected screen positions fall within [clusterRadiusPx]
+ * of an earlier pin (for example, multiple fake/blacklisted BS captured at the same GPS spot or
+ * with GPS disabled using the same offline triangulation/neighbor anchor) so every marker stays visible.
+ */
+internal fun fanOutOverlappingPinPositions(
+    points: List<Pair<MapPin, Offset>>,
+    clusterRadiusPx: Float = 14f
+): List<Pair<MapPin, Offset>> {
+    if (points.size <= 1) return points
+    val thresholdSq = clusterRadiusPx * clusterRadiusPx
+    val placed = ArrayList<Pair<MapPin, Offset>>(points.size)
+    val clusterCounts = IntArray(points.size)
+    val clusterRoots = ArrayList<Offset>(points.size)
+
+    for (i in points.indices) {
+        val (pin, raw) = points[i]
+        var matchedCluster = -1
+        for (c in clusterRoots.indices) {
+            val dx = raw.x - clusterRoots[c].x
+            val dy = raw.y - clusterRoots[c].y
+            if (dx * dx + dy * dy <= thresholdSq) {
+                matchedCluster = c
+                break
+            }
+        }
+        if (matchedCluster < 0) {
+            clusterRoots.add(raw)
+            clusterCounts[clusterRoots.lastIndex] = 1
+            placed.add(pin to raw)
+        } else {
+            val idxInCluster = clusterCounts[matchedCluster]
+            clusterCounts[matchedCluster] = idxInCluster + 1
+            val ring = (idxInCluster - 1) / 6
+            val slot = (idxInCluster - 1) % 6
+            val angleRad = (slot * 60.0 + ring * 30.0) * (Math.PI / 180.0)
+            val radius = (18f + ring * 14f)
+            val root = clusterRoots[matchedCluster]
+            val offset = Offset(
+                x = root.x + (cos(angleRad) * radius).toFloat(),
+                y = root.y + (sin(angleRad) * radius).toFloat()
+            )
+            placed.add(pin to offset)
+        }
+    }
+    return placed
 }
 
 @Preview(showBackground = true)

@@ -1,6 +1,7 @@
 package dev.sentinel.android
 
 import android.content.Context
+import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
@@ -233,6 +234,26 @@ class SecurityHardeningRegressionTest {
         assertTrue(rightPin.all { it == '\u0000' })
         assertEquals(1, sessionRight.logger(base).snapshot().size)
         sessionRight.invalidate()
+    }
+
+    @Test
+    fun fanOutOverlappingPinPositionsSeparatesMultipleCoLocatedFakeBaseStations() {
+        val anchor = Offset(200f, 150f)
+        val pins = listOf(
+            MapPin("bl_1", 55.75, 37.61, 150, MapPinKind.CELL_OBSERVATION, "Fake 1 [ЧС]", 1L, towerRisk = MapTowerRisk.SUSPICIOUS_DANGEROUS) to anchor,
+            MapPin("bl_2", 55.75, 37.61, 150, MapPinKind.CELL_OBSERVATION, "Fake 2 [ЧС]", 2L, towerRisk = MapTowerRisk.SUSPICIOUS_DANGEROUS) to anchor,
+            MapPin("bl_3", 55.75, 37.61, 150, MapPinKind.CELL_OBSERVATION, "Fake 3 [ЧС]", 3L, towerRisk = MapTowerRisk.SUSPICIOUS_DANGEROUS) to anchor
+        )
+        val fanned = fanOutOverlappingPinPositions(pins)
+        assertEquals(3, fanned.size)
+        for (i in fanned.indices) {
+            for (j in i + 1 until fanned.size) {
+                val dx = fanned[i].second.x - fanned[j].second.x
+                val dy = fanned[i].second.y - fanned[j].second.y
+                val distSq = dx * dx + dy * dy
+                assertTrue("Co-located pins $i and $j must be visually separated", distSq >= 14f * 14f)
+            }
+        }
     }
 
     private fun buildIpv4UdpPacket(

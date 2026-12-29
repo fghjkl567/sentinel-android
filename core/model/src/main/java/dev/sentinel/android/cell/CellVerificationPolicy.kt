@@ -116,8 +116,15 @@ data class BlacklistedCellEntry(
     val addedAtMs: Long,
     val lastSeenAtMs: Long,
     val hitCount: Int = 1,
-    val manual: Boolean = false
-)
+    val manual: Boolean = false,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val accuracyMeters: Int? = null,
+    val locationSource: String? = null
+) {
+    val hasCoordinates: Boolean
+        get() = latitude != null && longitude != null && latitude.isFinite() && longitude.isFinite()
+}
 
 data class BlacklistEvaluationInput(
     val key: CellTowerKey,
@@ -288,7 +295,16 @@ class CellBlacklistRegistry(
 
     fun missCount(key: CellTowerKey): Int = missCounts[key] ?: 0
 
-    fun recordHit(key: CellTowerKey, nowMs: Long, extraReasons: Set<String> = emptySet(), extraSummary: String = ""): BlacklistedCellEntry? {
+    fun recordHit(
+        key: CellTowerKey,
+        nowMs: Long,
+        extraReasons: Set<String> = emptySet(),
+        extraSummary: String = "",
+        latitude: Double? = null,
+        longitude: Double? = null,
+        accuracyMeters: Int? = null,
+        locationSource: String? = null
+    ): BlacklistedCellEntry? {
         val existing = blacklisted[key] ?: return null
         val mergedSummary = when {
             extraSummary.isBlank() -> existing.reasonSummary
@@ -296,11 +312,16 @@ class CellBlacklistRegistry(
             existing.reasonSummary.isBlank() -> extraSummary
             else -> "${existing.reasonSummary}; $extraSummary"
         }
+        val hasNewCoords = latitude != null && longitude != null && latitude.isFinite() && longitude.isFinite()
         val updated = existing.copy(
             reasonCodes = existing.reasonCodes + extraReasons,
             reasonSummary = mergedSummary,
             lastSeenAtMs = nowMs,
-            hitCount = existing.hitCount + 1
+            hitCount = existing.hitCount + 1,
+            latitude = if (hasNewCoords) latitude else existing.latitude,
+            longitude = if (hasNewCoords) longitude else existing.longitude,
+            accuracyMeters = if (hasNewCoords) accuracyMeters else existing.accuracyMeters,
+            locationSource = if (hasNewCoords) locationSource else existing.locationSource
         )
         blacklisted[key] = updated
         return updated
@@ -311,17 +332,26 @@ class CellBlacklistRegistry(
         reasonCodes: Set<String>,
         reasonSummary: String,
         nowMs: Long,
-        manual: Boolean
+        manual: Boolean,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        accuracyMeters: Int? = null,
+        locationSource: String? = null
     ): BlacklistedCellEntry {
         trusted.remove(key)
         val existing = blacklisted[key]
+        val hasNewCoords = latitude != null && longitude != null && latitude.isFinite() && longitude.isFinite()
         val entry = if (existing != null) {
             existing.copy(
                 reasonCodes = existing.reasonCodes + reasonCodes,
                 reasonSummary = reasonSummary.ifBlank { existing.reasonSummary },
                 lastSeenAtMs = nowMs,
                 hitCount = existing.hitCount + 1,
-                manual = existing.manual || manual
+                manual = existing.manual || manual,
+                latitude = if (hasNewCoords) latitude else existing.latitude,
+                longitude = if (hasNewCoords) longitude else existing.longitude,
+                accuracyMeters = if (hasNewCoords) accuracyMeters else existing.accuracyMeters,
+                locationSource = if (hasNewCoords) locationSource else existing.locationSource
             )
         } else {
             BlacklistedCellEntry(
@@ -331,12 +361,35 @@ class CellBlacklistRegistry(
                 addedAtMs = nowMs,
                 lastSeenAtMs = nowMs,
                 hitCount = 1,
-                manual = manual
+                manual = manual,
+                latitude = if (hasNewCoords) latitude else null,
+                longitude = if (hasNewCoords) longitude else null,
+                accuracyMeters = if (hasNewCoords) accuracyMeters else null,
+                locationSource = if (hasNewCoords) locationSource else null
             )
         }
         blacklisted[key] = entry
         trimToCap()
         return entry
+    }
+
+    fun updateCoordinatesIfMissing(
+        key: CellTowerKey,
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Int?,
+        locationSource: String?
+    ): Boolean {
+        if (!latitude.isFinite() || !longitude.isFinite()) return false
+        val existing = blacklisted[key] ?: return false
+        if (existing.hasCoordinates) return false
+        blacklisted[key] = existing.copy(
+            latitude = latitude,
+            longitude = longitude,
+            accuracyMeters = accuracyMeters,
+            locationSource = locationSource
+        )
+        return true
     }
 
     fun removeFromBlacklist(key: CellTowerKey): Boolean {
@@ -376,20 +429,42 @@ class CellBlacklistRegistry(
         for (entry in blacklisted.values) {
             val safeSummary = entry.reasonSummary.replace("\n", " ").replace("|", "/")
             val codes = entry.reasonCodes.joinToString(",")
-            lines += listOf(
-                "B",
-                entry.key.technology,
-                entry.key.mcc,
-                entry.key.mnc,
-                entry.key.areaCode.toString(),
-                entry.key.cellId.toString(),
-                codes,
-                entry.addedAtMs.toString(),
-                entry.lastSeenAtMs.toString(),
-                entry.hitCount.toString(),
-                if (entry.manual) "1" else "0",
-                safeSummary
-            ).joinToString("|")
+            if (entry.hasCoordinates) {
+                val safeSrc = entry.locationSource.orEmpty().replace("\n", " ").replace("|", "/")
+                lines += listOf(
+                    "B2",
+                    entry.key.technology,
+                    entry.key.mcc,
+                    entry.key.mnc,
+                    entry.key.areaCode.toString(),
+                    entry.key.cellId.toString(),
+                    codes,
+                    entry.addedAtMs.toString(),
+                    entry.lastSeenAtMs.toString(),
+                    entry.hitCount.toString(),
+                    if (entry.manual) "1" else "0",
+                    entry.latitude.toString(),
+                    entry.longitude.toString(),
+                    entry.accuracyMeters?.toString().orEmpty(),
+                    safeSrc,
+                    safeSummary
+                ).joinToString("|")
+            } else {
+                lines += listOf(
+                    "B",
+                    entry.key.technology,
+                    entry.key.mcc,
+                    entry.key.mnc,
+                    entry.key.areaCode.toString(),
+                    entry.key.cellId.toString(),
+                    codes,
+                    entry.addedAtMs.toString(),
+                    entry.lastSeenAtMs.toString(),
+                    entry.hitCount.toString(),
+                    if (entry.manual) "1" else "0",
+                    safeSummary
+                ).joinToString("|")
+            }
         }
         for (key in trusted) {
             lines += listOf("T", key.technology, key.mcc, key.mnc, key.areaCode.toString(), key.cellId.toString())
@@ -433,6 +508,33 @@ class CellBlacklistRegistry(
                             lastSeenAtMs = seen,
                             hitCount = hits,
                             manual = manual
+                        )
+                    }
+                    "B2" -> if (parts.size >= 16) {
+                        val area = parts[4].toLongOrNull() ?: return@forEach
+                        val cid = parts[5].toLongOrNull() ?: return@forEach
+                        val added = parts[7].toLongOrNull() ?: 0L
+                        val seen = parts[8].toLongOrNull() ?: added
+                        val hits = parts[9].toIntOrNull()?.coerceAtLeast(1) ?: 1
+                        val manual = parts[10] == "1"
+                        val lat = parts[11].toDoubleOrNull()?.takeIf { it.isFinite() }
+                        val lon = parts[12].toDoubleOrNull()?.takeIf { it.isFinite() }
+                        val acc = parts[13].toIntOrNull()?.takeIf { it > 0 }
+                        val locSrc = parts[14].takeIf { it.isNotBlank() }
+                        val codes = parts[6].split(",").filter { it.isNotBlank() }.toSet()
+                        val summary = parts.drop(15).joinToString("|")
+                        bl += BlacklistedCellEntry(
+                            key = CellTowerKey(parts[1], parts[2], parts[3], area, cid),
+                            reasonCodes = codes,
+                            reasonSummary = summary,
+                            addedAtMs = added,
+                            lastSeenAtMs = seen,
+                            hitCount = hits,
+                            manual = manual,
+                            latitude = lat,
+                            longitude = lon,
+                            accuracyMeters = acc,
+                            locationSource = locSrc
                         )
                     }
                     "T" -> if (parts.size >= 6) {

@@ -146,32 +146,40 @@ internal class MapLayerViewModel(
     }
 
     @MainThread
-    fun loadCachedTowersFromRoom(unlocked: Boolean, isRussian: Boolean) {
+    fun loadCachedTowersFromRoom(unlocked: Boolean, isRussian: Boolean, silent: Boolean = false) {
         if (!unlocked) return
         val token = sessionToken
         viewModelScope.launch {
             val loaded = runCatching { loadRoomTowers(state.value.maxAnnotations) }.getOrDefault(emptyList())
             if (token !== sessionToken) return@launch
             if (loaded.isEmpty()) {
-                state.value = state.value.copy(
-                    status = UiText.get(
-                        isRussian,
-                        "В локальной базе Room пока нет сохранённых координат БС.",
-                        "No cached tower coordinates found in local Room database yet."
+                if (!silent) {
+                    state.value = state.value.copy(
+                        status = UiText.get(
+                            isRussian,
+                            "В локальной базе Room пока нет сохранённых координат БС.",
+                            "No cached tower coordinates found in local Room database yet."
+                        )
                     )
-                )
+                }
             } else {
-                val existingIds = state.value.pins.mapTo(mutableSetOf()) { it.id }
+                val loadedById = loaded.associateBy { it.id }
+                val retainedExisting = state.value.pins.filterNot { it.id in loadedById }
                 val cap = state.value.maxAnnotations
-                val merged = (state.value.pins + loaded.filter { it.id !in existingIds })
+                val merged = (retainedExisting + loaded)
                     .let { if (cap != null) it.takeLast(cap) else it }
+                val nextStatus = if (silent) {
+                    state.value.status
+                } else {
+                    UiText.get(
+                        isRussian,
+                        "Загружено БС на карту: ${loaded.size} (неопасных: ${loaded.count { it.towerRisk != MapTowerRisk.SUSPICIOUS_DANGEROUS }}, опасных/ЧС/2G: ${loaded.count { it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS }}).",
+                        "Loaded towers to map: ${loaded.size} (safe: ${loaded.count { it.towerRisk != MapTowerRisk.SUSPICIOUS_DANGEROUS }}, dangerous/BL/2G: ${loaded.count { it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS }})."
+                    )
+                }
                 state.value = state.value.copy(
                     pins = merged,
-                    status = UiText.get(
-                        isRussian,
-                        "Загружено БС из Room на карту: ${loaded.size} (неопасных: ${loaded.count { it.towerRisk != MapTowerRisk.SUSPICIOUS_DANGEROUS }}, опасных/2G: ${loaded.count { it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS }}).",
-                        "Loaded towers from Room to map: ${loaded.size} (safe: ${loaded.count { it.towerRisk != MapTowerRisk.SUSPICIOUS_DANGEROUS }}, dangerous/2G: ${loaded.count { it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS }})."
-                    )
+                    status = nextStatus
                 )
             }
         }
