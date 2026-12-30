@@ -121,4 +121,37 @@ class MapLayerViewModelTest {
         assertEquals(3, vm.uiState.value.dangerousTowerCount)
         assertEquals(0, vm.uiState.value.safeTowerCount)
     }
+
+    @Test
+    fun replaceEstimatedNeighborPinsPreservesRealRoomPinsAndTracksSeparateCount() {
+        val vm = MapLayerViewModel(fetchSingleFix = { null })
+        vm.attachCellObservationPin(
+            latitude = 55.7558,
+            longitude = 37.6173,
+            accuracyMeters = 400,
+            label = "LTE 250/1 CID=100",
+            risk = MapTowerRisk.SAFE_VERIFIED,
+            pinId = "room_250_1_10_100"
+        )
+        val estimated = CellNeighborRadar.buildEstimatedPins(
+            anchorLat = 55.7558,
+            anchorLon = 37.6173,
+            neighbors = listOf(
+                CellNeighborRadar.NeighborSignalSample("LTE", 10, 1300, -80),
+                CellNeighborRadar.NeighborSignalSample("LTE", 20, 1300, -95)
+            ),
+            timestampMs = 1_000L,
+            isRussian = true
+        )
+        vm.replaceEstimatedNeighborPins(estimated)
+        assertEquals(1, vm.uiState.value.safeTowerCount)
+        assertEquals(2, vm.uiState.value.estimatedNeighborCount)
+        assertEquals(3, vm.uiState.value.pins.size)
+
+        // Replacing with empty clears ONLY estimated PCI pins, keeping the real Room pin
+        vm.replaceEstimatedNeighborPins(emptyList())
+        assertEquals(1, vm.uiState.value.safeTowerCount)
+        assertEquals(0, vm.uiState.value.estimatedNeighborCount)
+        assertEquals("room_250_1_10_100", vm.uiState.value.pins.single().id)
+    }
 }

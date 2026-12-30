@@ -36,5 +36,7 @@ internal data class CellularUiState(
     val isBatchVerifyingCells: Boolean = false,
     val batchVerifySummary: String? = null,
     val blacklistedCells: List<BlacklistedCellEntry> = emptyList(),
-    val trustedCells: Set<CellTowerKey> = emptySet()
+    val trustedCells: Set<CellTowerKey> = emptySet(),
+    val isLoadingNearbyAreaTowers: Boolean = false,
+    val nearbyAreaStatus: String? = null
 )

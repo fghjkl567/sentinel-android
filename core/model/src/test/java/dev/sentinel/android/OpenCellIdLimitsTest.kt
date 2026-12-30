@@ -47,4 +47,22 @@ class OpenCellIdLimitsTest {
         assertNull(OpenCellIdLimits.getFresh(cache, "skew", nowMs = 19_000L, ttlMs = 5_000L))
         assertNull(cache["skew"])
     }
+
+    @Test
+    fun computeAreaBboxProducesBoundedSquareAndRejectsInvalidCoords() {
+        val bbox = OpenCellIdLimits.computeAreaBbox(55.7558, 37.6173, halfSideMeters = 850.0)
+        org.junit.Assert.assertNotNull(bbox)
+        val parts = bbox!!.split(",").map { it.toDouble() }
+        assertEquals(4, parts.size)
+        org.junit.Assert.assertTrue(parts[0] < 55.7558 && parts[2] > 55.7558)
+        org.junit.Assert.assertTrue(parts[1] < 37.6173 && parts[3] > 37.6173)
+        // Clamped max half-side (900 m) keeps height < 0.02 deg (~1.8 km)
+        val extreme = OpenCellIdLimits.computeAreaBbox(55.7558, 37.6173, halfSideMeters = 50_000.0)!!
+            .split(",").map { it.toDouble() }
+        org.junit.Assert.assertTrue((extreme[2] - extreme[0]) < 0.02)
+
+        assertNull(OpenCellIdLimits.computeAreaBbox(0.0, 0.0))
+        assertNull(OpenCellIdLimits.computeAreaBbox(Double.NaN, 37.0))
+        assertNull(OpenCellIdLimits.computeAreaBbox(89.0, 37.0))
+    }
 }

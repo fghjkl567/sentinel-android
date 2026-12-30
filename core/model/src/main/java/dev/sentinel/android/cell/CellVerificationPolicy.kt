@@ -438,6 +438,22 @@ class CellBlacklistRegistry(
         return blacklisted.remove(key) != null
     }
 
+    /**
+     * Auto-heals a non-manual blacklist entry when the tower was auto-blacklisted SOLELY
+     * due to a temporary provider lookup miss (NOT_FOUND_IN_PROVIDERS) and has now been
+     * verified in Room / OpenCellID / BeaconDB / Unwired Labs.
+     * Manual entries and entries with RF anomaly reasons (2G downgrade, strong 2G, spike)
+     * are strictly preserved.
+     */
+    fun clearAutoBlacklistIfOnlyProviderMiss(key: CellTowerKey): Boolean {
+        missCounts.remove(key)
+        val existing = blacklisted[key] ?: return false
+        if (existing.manual) return false
+        if (existing.reasonCodes.isEmpty()) return false
+        if (!existing.reasonCodes.all { it == CellBlacklistEvaluator.RULE_NOT_FOUND }) return false
+        return blacklisted.remove(key) != null
+    }
+
     fun markTrusted(key: CellTowerKey) {
         blacklisted.remove(key)
         missCounts.remove(key)

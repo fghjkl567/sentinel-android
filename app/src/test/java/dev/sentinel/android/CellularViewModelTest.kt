@@ -696,6 +696,71 @@ class CellularViewModelTest {
         assertTrue(restored.blacklistedEntries.all { it.hasCoordinates && it.locationSource == "TRIANGULATION" })
     }
 
+    @Test
+    fun loadNearbyAreaTowersImportsToRoomWithoutGpsAndAutoHealsStaleMissBlacklist() {
+        val imported = mutableListOf<CachedCellTowerRecord>()
+        val repo = object : CellRepository {
+            override suspend fun verifyTower(
+                tower: CellTower,
+                previousRadioType: CellRadioType?,
+                unwiredLabsToken: String?,
+                allowNetwork: Boolean
+            ): CellVerificationResult = CellVerificationResult.UnknownSuspicious(tower, "unused")
+
+            override suspend fun importArchiveDump(towers: List<CachedCellTowerRecord>) {
+                imported += towers
+            }
+        }
+        val staleKey = dev.sentinel.android.cell.CellTowerKey("LTE", "250", "1", 100L, 5001L)
+        val initialRegistry = dev.sentinel.android.cell.CellBlacklistRegistry().apply {
+            addOrUpdate(
+                key = staleKey,
+                reasonCodes = setOf(dev.sentinel.android.cell.CellBlacklistEvaluator.RULE_NOT_FOUND),
+                reasonSummary = "not found",
+                nowMs = 1_000L,
+                manual = false
+            )
+        }
+        var reloadedMap = false
+        val vm = CellularViewModel(
+            readCells = { CellularDiagnostics.Result("empty", emptyList()) },
+            lookupCell = { _, _ -> error("not used") },
+            hybridRepository = repo,
+            countCachedTowers = { imported.size },
+            offlineOnly = false,
+            persistApiKeys = true,
+            loadSavedApiKeys = { StoredApiKeys(openCellIdKey = "test-ocid-key") },
+            loadBlacklistRegistry = { initialRegistry },
+            resolveLastResortAreaLocation = { SightingCoordinate(55.7558, 37.6173, 500, "ROOM_AREA") },
+            lookupNearbyAreaCells = { _, lat, lon, _, _ ->
+                assertEquals(55.7558, lat, 0.001)
+                assertEquals(37.6173, lon, 0.001)
+                OpenCellIdLookup.AreaResult(
+                    towers = listOf(
+                        CachedCellTowerRecord(250, 1, 100, 5001L, CellRadioType.LTE, 55.756, 37.618, 400, "OPEN_CELL_ID_AREA", 2_000L),
+                        CachedCellTowerRecord(250, 2, 100, 5002L, CellRadioType.LTE, 55.758, 37.620, 450, "OPEN_CELL_ID_AREA", 2_000L)
+                    ),
+                    message = "Loaded 2",
+                    fromCache = false
+                )
+            }
+        )
+        idleMainLooper()
+
+        vm.loadNearbyAreaTowersIntoRoom(
+            unlocked = true,
+            isRussian = true,
+            onEvent = { _, _ -> },
+            onTowersLoaded = { reloadedMap = true }
+        )
+        idleMainLooper()
+
+        assertEquals(2, imported.size)
+        assertEquals(2, vm.uiState.value.cachedTowerCount)
+        assertTrue(vm.uiState.value.blacklistedCells.isEmpty())
+        assertTrue(reloadedMap)
+    }
+
     private fun idleMainLooper() {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }

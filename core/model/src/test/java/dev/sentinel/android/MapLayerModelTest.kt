@@ -57,4 +57,40 @@ class MapLayerModelTest {
         assertFalse(onlySafe.matches(dangerTower))
         assertFalse(onlySafe.matches(note))
     }
+
+    @Test
+    fun cellNeighborRadarProjectsPciOnlyNeighborsAroundAnchorDeterministically() {
+        val pins = CellNeighborRadar.buildEstimatedPins(
+            anchorLat = 55.7558,
+            anchorLon = 37.6173,
+            neighbors = listOf(
+                CellNeighborRadar.NeighborSignalSample("LTE", physicalCellId = 101, channelNumber = 1300, signalDbm = -70),
+                CellNeighborRadar.NeighborSignalSample("LTE", physicalCellId = 202, channelNumber = 1300, signalDbm = -112),
+                CellNeighborRadar.NeighborSignalSample("GSM", physicalCellId = 44, channelNumber = 12, signalDbm = -85),
+                CellNeighborRadar.NeighborSignalSample("GSM", physicalCellId = 45, channelNumber = 15, signalDbm = -50)
+            ),
+            timestampMs = 5_000L,
+            isRussian = true
+        )
+        assertEquals(4, pins.size)
+        assertTrue(pins.all { it.isEstimatedNeighbor })
+        assertTrue(pins.all { it.kind == MapPinKind.CELL_OBSERVATION })
+        // Stronger signal (-70 dBm) should be projected closer than weaker signal (-112 dBm)
+        assertTrue(pins[0].accuracyMeters!! < pins[1].accuracyMeters!!)
+        assertEquals(MapTowerRisk.SAFE_VERIFIED, pins[0].towerRisk)
+        assertEquals(MapTowerRisk.SAFE_VERIFIED, pins[2].towerRisk) // passive normal GSM neighbor
+        assertEquals(MapTowerRisk.SUSPICIOUS_DANGEROUS, pins[3].towerRisk) // anomalously strong 2G neighbor
+        assertTrue(pins[0].label.contains("PCI=101"))
+
+        // Invalid (0, 0) anchor returns empty
+        assertTrue(
+            CellNeighborRadar.buildEstimatedPins(
+                anchorLat = 0.0,
+                anchorLon = 0.0,
+                neighbors = listOf(CellNeighborRadar.NeighborSignalSample("LTE", 1, 100, -80)),
+                timestampMs = 5_000L,
+                isRussian = false
+            ).isEmpty()
+        )
+    }
 }

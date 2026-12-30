@@ -63,6 +63,7 @@ internal data class MapNearbyTowerItem(
     val mccMnc: String,
     val areaCode: Long?,
     val cellId: Long?,
+    val physicalCellId: Int? = null,
     val signalDbm: Int?,
     val statusBadge: String,
     val isDangerous: Boolean,
@@ -82,6 +83,11 @@ internal fun MapLayerScreen(
     autoScanIntervalSeconds: Int = 30,
     isScanningCells: Boolean = false,
     cellScanStatusNotice: String? = null,
+    systemLocationDisabled: Boolean = false,
+    onOpenLocationSettings: (() -> Unit)? = null,
+    isLoadingNearbyAreaTowers: Boolean = false,
+    nearbyAreaStatus: String? = null,
+    onLoadNearbyAreaTowers: (() -> Unit)? = null,
     cachedRoomTowerCount: Int = 0,
     nearbyTowers: List<MapNearbyTowerItem> = emptyList(),
     onScanNearbyTowersNow: (() -> Unit)? = null,
@@ -125,6 +131,41 @@ internal fun MapLayerScreen(
                     )
                 }
             )
+
+            if (systemLocationDisabled) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = UiText.get(
+                                context,
+                                "Android скрывает список БС: выключено системное «Местоположение». GPS не нужен, но без этого тумблера ОС блокирует чтение модема.",
+                                "Android hides base stations while system Location is off. GPS isn't needed, but Android blocks modem cell info until enabled."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (onOpenLocationSettings != null) {
+                            OutlinedButton(
+                                onClick = onOpenLocationSettings,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                            ) {
+                                Text(
+                                    UiText.get(context, "Открыть «Местоположение» Android", "Open Android Location settings"),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             TacticalMapViewport(
                 pins = visiblePins,
@@ -234,13 +275,17 @@ internal fun MapLayerScreen(
                     Text(
                         text = UiText.get(
                             context,
-                            "Видно рядом: ${nearbyTowers.size} · На карте норм: ${state.safeTowerCount} · Опасн./ЧС: ${state.dangerousTowerCount} · Room: $cachedRoomTowerCount",
-                            "Nearby visible: ${nearbyTowers.size} · Safe on map: ${state.safeTowerCount} · Danger/BL: ${state.dangerousTowerCount} · Room: $cachedRoomTowerCount"
+                            "Видно рядом: ${nearbyTowers.size} · На карте норм: ${state.safeTowerCount} · Опасн./ЧС: ${state.dangerousTowerCount}" +
+                                (if (state.estimatedNeighborCount > 0) " · PCI-соседи: ${state.estimatedNeighborCount}" else "") +
+                                " · Room: $cachedRoomTowerCount",
+                            "Nearby visible: ${nearbyTowers.size} · Safe on map: ${state.safeTowerCount} · Danger/BL: ${state.dangerousTowerCount}" +
+                                (if (state.estimatedNeighborCount > 0) " · PCI radar: ${state.estimatedNeighborCount}" else "") +
+                                " · Room: $cachedRoomTowerCount"
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (!cellScanStatusNotice.isNullOrBlank() && nearbyTowers.isEmpty()) {
+                    if (!systemLocationDisabled && !cellScanStatusNotice.isNullOrBlank() && nearbyTowers.isEmpty()) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
@@ -269,6 +314,30 @@ internal fun MapLayerScreen(
                             )
                         }
                     }
+                    if (!offlineOnly && onLoadNearbyAreaTowers != null) {
+                        OutlinedButton(
+                            onClick = onLoadNearbyAreaTowers,
+                            enabled = !isLoadingNearbyAreaTowers,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+                        ) {
+                            Text(
+                                if (isLoadingNearbyAreaTowers) {
+                                    UiText.get(context, "Загрузка БС в радиусе (~1.7 км)…", "Loading nearby towers (~1.7 km)…")
+                                } else {
+                                    UiText.get(context, "↓ Загрузить БС вокруг (~1.7 км, без GPS)", "↓ Load nearby BS (~1.7 km, no GPS)")
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (!nearbyAreaStatus.isNullOrBlank()) {
+                        Text(
+                            text = nearbyAreaStatus,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (nearbyTowers.isNotEmpty()) {
                         var nearbyExpanded by remember { mutableStateOf(false) }
                         OutlinedButton(
@@ -294,6 +363,9 @@ internal fun MapLayerScreen(
                                     append("$roleTag · ${item.technology} ${item.mccMnc}")
                                     item.areaCode?.let { append(" LAC=$it") }
                                     item.cellId?.let { append(" CID=$it") }
+                                    if (item.cellId == null && item.physicalCellId != null) {
+                                        append(" PCI=${item.physicalCellId}")
+                                    }
                                     item.signalDbm?.takeIf { it in -150..-10 }?.let { append(" · $it dBm") }
                                 }
                                 Column(
@@ -415,7 +487,9 @@ internal fun MapLayerScreen(
 
             val dangerousPins = remember(allPins) {
                 allPins.filter {
-                    it.kind == MapPinKind.CELL_OBSERVATION && it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS
+                    it.kind == MapPinKind.CELL_OBSERVATION &&
+                        !it.isEstimatedNeighbor &&
+                        it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS
                 }
             }
             if (dangerousPins.isNotEmpty()) {
@@ -893,7 +967,28 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMapPinGlyph(
         else -> noteColor
     }
     val acc = pin.accuracyMeters
-    if (isDangerous) {
+    if (pin.isEstimatedNeighbor) {
+        val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+        drawCircle(
+            color = color.copy(alpha = 0.14f),
+            radius = 18f,
+            center = center
+        )
+        drawCircle(
+            color = color.copy(alpha = 0.72f),
+            radius = 18f,
+            center = center,
+            style = Stroke(width = 1.6f, pathEffect = dash)
+        )
+        val diamond = Path().apply {
+            moveTo(center.x, center.y - 7f)
+            lineTo(center.x + 6.5f, center.y)
+            lineTo(center.x, center.y + 7f)
+            lineTo(center.x - 6.5f, center.y)
+            close()
+        }
+        drawPath(diamond, color = color.copy(alpha = 0.80f), style = Stroke(width = 2.0f))
+    } else if (isDangerous) {
         drawCircle(color = color.copy(alpha = 0.24f), radius = 30f, center = center)
         drawCircle(color = color.copy(alpha = 0.90f), radius = 30f, center = center, style = Stroke(width = 2.5f))
         val tri = Path().apply {

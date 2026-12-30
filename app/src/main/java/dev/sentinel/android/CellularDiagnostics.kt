@@ -42,7 +42,8 @@ object CellularDiagnostics {
         val cellId: Long? = null,
         val databaseRadio: String? = null,
         val ageSeconds: Long? = null,
-        val channelNumber: Int? = null
+        val channelNumber: Int? = null,
+        val physicalCellId: Int? = null
     )
 
     data class Result(val status: String, val cells: List<CellObservation>)
@@ -274,7 +275,7 @@ object CellularDiagnostics {
         )
     }
 
-    private fun isSystemLocationEnabled(context: Context): Boolean {
+    internal fun isSystemLocationEnabled(context: Context): Boolean {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return true
         return if (Build.VERSION.SDK_INT >= 28) {
             isLocationEnabledApi28(lm)
@@ -309,7 +310,8 @@ object CellularDiagnostics {
                 observation(
                     info, nowElapsedNanos, "LTE",
                     "${codes.first ?: "?"}/${codes.second ?: "?"}, CI=${DiagnosticsDisplay.field(cell.ci)}, TAC=${DiagnosticsDisplay.field(cell.tac)}, PCI=${DiagnosticsDisplay.field(cell.pci)}, EARFCN=${lteEarfcnCompat(cell)}",
-                    codes.first, codes.second, safeInt(cell.tac), safeInt(cell.ci), "LTE", lteEarfcnNumber(cell)
+                    codes.first, codes.second, safeInt(cell.tac), safeInt(cell.ci), "LTE", lteEarfcnNumber(cell),
+                    safeChannel(cell.pci)
                 )
             }
             is CellInfoWcdma -> {
@@ -320,7 +322,8 @@ object CellularDiagnostics {
                 observation(
                     info, nowElapsedNanos, "WCDMA",
                     "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${DiagnosticsDisplay.field(cell.cid)}, LAC=${DiagnosticsDisplay.field(cell.lac)}, PSC=${DiagnosticsDisplay.field(cell.psc)}",
-                    codes.first, codes.second, safeInt(cell.lac), safeInt(cell.cid), "UMTS", wcdmaUarfcnNumber(cell)
+                    codes.first, codes.second, safeInt(cell.lac), safeInt(cell.cid), "UMTS", wcdmaUarfcnNumber(cell),
+                    safeChannel(cell.psc)
                 )
             }
             is CellInfoGsm -> {
@@ -356,7 +359,8 @@ object CellularDiagnostics {
         areaCode: Long?,
         cellId: Long?,
         databaseRadio: String?,
-        channelNumber: Int?
+        channelNumber: Int?,
+        physicalCellId: Int? = null
     ): CellObservation {
         val observedAt = timestampNanos(info)
         return CellObservation(
@@ -371,7 +375,8 @@ object CellularDiagnostics {
             cellId = cellId,
             databaseRadio = databaseRadio,
             ageSeconds = observationAgeSeconds(observedAt, nowElapsedNanos),
-            channelNumber = channelNumber
+            channelNumber = channelNumber,
+            physicalCellId = physicalCellId
         )
     }
 
@@ -447,7 +452,8 @@ object CellularDiagnostics {
         return observation(
             info, nowElapsedNanos, "NR (5G)",
             "${codes.first ?: "?"}/${codes.second ?: "?"}, NCI=${DiagnosticsDisplay.field(cell.nci)}, TAC=${DiagnosticsDisplay.field(cell.tac)}, PCI=${DiagnosticsDisplay.field(cell.pci)}, NRARFCN=${DiagnosticsDisplay.field(cell.nrarfcn)}",
-            codes.first, codes.second, safeInt(cell.tac), safeLong(cell.nci), "NR", safeChannel(cell.nrarfcn)
+            codes.first, codes.second, safeInt(cell.tac), safeLong(cell.nci), "NR", safeChannel(cell.nrarfcn),
+            safeChannel(cell.pci)
         )
     }
 
@@ -458,7 +464,8 @@ object CellularDiagnostics {
         return observation(
             info, nowElapsedNanos, "TD-SCDMA",
             "${codes.first ?: "?"}/${codes.second ?: "?"}, CID=${DiagnosticsDisplay.field(cell.cid)}, LAC=${DiagnosticsDisplay.field(cell.lac)}, CPID=${DiagnosticsDisplay.field(cell.cpid)}, UARFCN=${DiagnosticsDisplay.field(cell.uarfcn)}",
-            codes.first, codes.second, safeInt(cell.lac), safeInt(cell.cid), "UMTS", safeChannel(cell.uarfcn)
+            codes.first, codes.second, safeInt(cell.lac), safeInt(cell.cid), "UMTS", safeChannel(cell.uarfcn),
+            safeChannel(cell.cpid)
         )
     }
 }

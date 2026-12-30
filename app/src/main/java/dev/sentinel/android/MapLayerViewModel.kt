@@ -164,7 +164,13 @@ internal class MapLayerViewModel(
                 }
             } else {
                 val loadedById = loaded.associateBy { it.id }
-                val retainedExisting = state.value.pins.filterNot { it.id in loadedById }
+                val loadedRoomNormKeys = loaded.mapNotNull { pin ->
+                    if (pin.id.startsWith("room_")) pin.id.removePrefix("room_") else null
+                }.toHashSet()
+                val retainedExisting = state.value.pins.filterNot { existing ->
+                    existing.id in loadedById ||
+                        (existing.id.startsWith("bl_") && existing.id.removePrefix("bl_") in loadedRoomNormKeys)
+                }
                 val cap = state.value.maxAnnotations
                 val merged = (retainedExisting + loaded)
                     .let { if (cap != null) it.takeLast(cap) else it }
@@ -213,6 +219,26 @@ internal class MapLayerViewModel(
         val cap = state.value.maxAnnotations
         val updated = (withoutDup + pin).let { if (cap != null) it.takeLast(cap) else it }
         state.value = state.value.copy(pins = updated)
+    }
+
+    /**
+     * Replaces live estimated PCI/PSC radio-neighbor pins (cells without modem CID/TAC) without
+     * touching or evicting real verified/blacklisted/Room/user pins.
+     */
+    @MainThread
+    fun replaceEstimatedNeighborPins(estimatedPins: List<MapPin>) {
+        val realPins = state.value.pins.filterNot { it.isEstimatedNeighbor }
+        val cap = state.value.maxAnnotations
+        val boundedEstimated = if (cap != null) {
+            val roomLeft = (cap - realPins.size).coerceAtLeast(0)
+            estimatedPins.take(roomLeft)
+        } else {
+            estimatedPins
+        }
+        val next = realPins + boundedEstimated
+        if (next != state.value.pins) {
+            state.value = state.value.copy(pins = next)
+        }
     }
 
     @MainThread

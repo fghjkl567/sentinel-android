@@ -77,8 +77,80 @@ data class MapPin(
     val label: String,
     val timestampMs: Long,
     val confidence: ObservationConfidenceLevel = ObservationConfidenceLevel.MEDIUM,
-    val towerRisk: MapTowerRisk = MapTowerRisk.NONE
+    val towerRisk: MapTowerRisk = MapTowerRisk.NONE,
+    val isEstimatedNeighbor: Boolean = false
 )
+
+/**
+ * Projects live modem-observed neighbor cells that lack global CID/TAC (common on Android LTE/5G,
+ * where modems report only PCI/PSC + channel + RSRP dBm) onto a deterministic radar ring around
+ * the active tower or offline anchor so the map reflects the live radio neighborhood without GPS.
+ */
+object CellNeighborRadar {
+    data class NeighborSignalSample(
+        val technology: String,
+        val physicalCellId: Int?,
+        val channelNumber: Int?,
+        val signalDbm: Int
+    )
+
+    fun buildEstimatedPins(
+        anchorLat: Double,
+        anchorLon: Double,
+        neighbors: List<NeighborSignalSample>,
+        timestampMs: Long,
+        isRussian: Boolean,
+        maxNeighbors: Int = 12
+    ): List<MapPin> {
+        if (!anchorLat.isFinite() || !anchorLon.isFinite() ||
+            anchorLat !in -90.0..90.0 || anchorLon !in -180.0..180.0 ||
+            (anchorLat == 0.0 && anchorLon == 0.0) ||
+            neighbors.isEmpty()
+        ) {
+            return emptyList()
+        }
+        val cosLat = kotlin.math.cos(Math.toRadians(anchorLat)).coerceAtLeast(0.15)
+        val result = ArrayList<MapPin>(minOf(neighbors.size, maxNeighbors))
+        for ((idx, nb) in neighbors.take(maxNeighbors).withIndex()) {
+            val dbmValid = nb.signalDbm in -150..-30
+            val distMeters = if (dbmValid) {
+                // -60 dBm -> ~160 m, -120 dBm -> ~820 m
+                val norm = ((-nb.signalDbm - 60).coerceIn(0, 60)) / 60.0
+                160.0 + norm * 660.0
+            } else {
+                460.0
+            }
+            val seed = nb.physicalCellId?.takeIf { it >= 0 } ?: (idx + 1)
+            val angleRad = Math.toRadians((seed * 137.508 + idx * 19.0) % 360.0)
+            val dLat = (distMeters * kotlin.math.cos(angleRad)) / 111_320.0
+            val dLon = (distMeters * kotlin.math.sin(angleRad)) / (111_320.0 * cosLat)
+            val lat = (anchorLat + dLat).coerceIn(-89.9999, 89.9999)
+            val lon = (anchorLon + dLon).coerceIn(-179.9999, 179.9999)
+            val isStrong2g = nb.technology.equals("GSM", ignoreCase = true) && nb.signalDbm in -55..-10
+            val pciPart = nb.physicalCellId?.let { "PCI=$it" } ?: "#${idx + 1}"
+            val dbmPart = if (dbmValid) " · ${nb.signalDbm} dBm" else ""
+            val chPart = nb.channelNumber?.let { " · ch $it" } ?: ""
+            val label = if (isRussian) {
+                "Сосед ~${nb.technology} $pciPart$dbmPart$chPart (без CID)"
+            } else {
+                "Neighbor ~${nb.technology} $pciPart$dbmPart$chPart (no CID)"
+            }
+            result += MapPin(
+                id = "pci_${nb.technology}_${nb.physicalCellId ?: idx}_${nb.channelNumber ?: 0}",
+                latitude = lat,
+                longitude = lon,
+                accuracyMeters = distMeters.toInt(),
+                kind = MapPinKind.CELL_OBSERVATION,
+                label = label,
+                timestampMs = timestampMs,
+                confidence = ObservationConfidenceLevel.LOW,
+                towerRisk = if (isStrong2g) MapTowerRisk.SUSPICIOUS_DANGEROUS else MapTowerRisk.SAFE_VERIFIED,
+                isEstimatedNeighbor = true
+            )
+        }
+        return result
+    }
+}
 
 data class MapFilterState(
     val showSafeTowers: Boolean = true,

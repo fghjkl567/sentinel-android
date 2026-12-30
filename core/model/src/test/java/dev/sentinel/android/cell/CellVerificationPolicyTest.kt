@@ -249,4 +249,43 @@ class CellVerificationPolicyTest {
         assertEquals(300, defaults.copy(autoScanIntervalSeconds = 9999).safeAutoScanIntervalSeconds)
         assertEquals(60, defaults.copy(autoScanIntervalSeconds = 60).safeAutoScanIntervalSeconds)
     }
+
+    @Test
+    fun autoBlacklistHealsOnlyNonManualProviderMissEntries() {
+        val autoMissKey = CellTowerKey("LTE", "250", "01", 100L, 1001L)
+        val manualKey = CellTowerKey("LTE", "250", "01", 100L, 1002L)
+        val rfAnomalyKey = CellTowerKey("GSM", "250", "01", 100L, 1003L)
+        val registry = CellBlacklistRegistry()
+
+        registry.addOrUpdate(
+            key = autoMissKey,
+            reasonCodes = setOf(CellBlacklistEvaluator.RULE_NOT_FOUND),
+            reasonSummary = "not found",
+            nowMs = 1_000L,
+            manual = false
+        )
+        registry.addOrUpdate(
+            key = manualKey,
+            reasonCodes = setOf(CellBlacklistEvaluator.RULE_NOT_FOUND),
+            reasonSummary = "manual",
+            nowMs = 1_000L,
+            manual = true
+        )
+        registry.addOrUpdate(
+            key = rfAnomalyKey,
+            reasonCodes = setOf(CellBlacklistEvaluator.RULE_NOT_FOUND, CellBlacklistEvaluator.RULE_DOWNGRADE_2G),
+            reasonSummary = "2G downgrade",
+            nowMs = 1_000L,
+            manual = false
+        )
+
+        assertTrue(registry.clearAutoBlacklistIfOnlyProviderMiss(autoMissKey))
+        assertFalse(registry.isBlacklisted(autoMissKey))
+
+        assertFalse(registry.clearAutoBlacklistIfOnlyProviderMiss(manualKey))
+        assertTrue(registry.isBlacklisted(manualKey))
+
+        assertFalse(registry.clearAutoBlacklistIfOnlyProviderMiss(rfAnomalyKey))
+        assertTrue(registry.isBlacklisted(rfAnomalyKey))
+    }
 }
