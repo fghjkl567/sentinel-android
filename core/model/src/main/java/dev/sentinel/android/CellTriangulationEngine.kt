@@ -83,8 +83,21 @@ data class TriangulatedFix(
  */
 object CellTriangulationEngine {
     private const val METERS_PER_DEG_LAT = 111_132.0
+    private const val EARTH_RADIUS_METERS = 6_371_000.0
     private const val REF_SIGNAL_DBM_AT_100M = -62.0
     private const val PATH_LOSS_EXPONENT = 3.2
+
+    fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        if (!lat1.isFinite() || !lon1.isFinite() || !lat2.isFinite() || !lon2.isFinite()) return Double.POSITIVE_INFINITY
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val rLat1 = Math.toRadians(lat1)
+        val rLat2 = Math.toRadians(lat2)
+        val sinLat = kotlin.math.sin(dLat * 0.5)
+        val sinLon = kotlin.math.sin(dLon * 0.5)
+        val a = (sinLat * sinLat + cos(rLat1) * cos(rLat2) * sinLon * sinLon).coerceIn(0.0, 1.0)
+        return 2.0 * EARTH_RADIUS_METERS * kotlin.math.atan2(sqrt(a), sqrt((1.0 - a).coerceAtLeast(0.0)))
+    }
 
     fun estimateDistanceMeters(signalDbm: Int?, accuracyMeters: Int?, timingAdvanceMeters: Double? = null): Double {
         if (timingAdvanceMeters != null && timingAdvanceMeters.isFinite() && timingAdvanceMeters in 30.0..35_000.0) {

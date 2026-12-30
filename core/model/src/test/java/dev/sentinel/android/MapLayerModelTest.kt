@@ -93,4 +93,12 @@ class MapLayerModelTest {
             ).isEmpty()
         )
     }
+
+    @Test
+    fun haversineMetersMeasuresRealisticDistancesAndGuardsNaN() {
+        assertEquals(0.0, CellTriangulationEngine.haversineMeters(55.75, 37.61, 55.75, 37.61), 0.1)
+        val oneHundredthDeg = CellTriangulationEngine.haversineMeters(55.75, 37.61, 55.76, 37.61)
+        assertTrue(oneHundredthDeg in 1_050.0..1_180.0)
+        assertTrue(CellTriangulationEngine.haversineMeters(Double.NaN, 37.61, 55.76, 37.61).isInfinite())
+    }
 }

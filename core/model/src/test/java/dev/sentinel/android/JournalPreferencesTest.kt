@@ -89,5 +89,20 @@ class JournalPreferencesTest {
         val generalCenter = requireNotNull(MapInitialFocusMode.GENERAL_MAP.resolveCenter(pins))
         assertEquals(55.80, generalCenter.first, 0.001)
         assertEquals(37.60, generalCenter.second, 0.001)
+
+        // Newer estimated PCI-only radar pin must NOT steal focus from real base-station pins
+        val newerEstimated = MapPin(
+            id = "pci_LTE_123_1300",
+            latitude = 55.91,
+            longitude = 37.71,
+            accuracyMeters = 400,
+            kind = MapPinKind.CELL_OBSERVATION,
+            label = "Neighbor ~LTE PCI=123",
+            timestampMs = 9_999L,
+            towerRisk = MapTowerRisk.SAFE_VERIFIED,
+            isEstimatedNeighbor = true
+        )
+        assertEquals("bs_2", MapInitialFocusMode.LAST_CELL_TOWER.resolveFocusPin(pins + newerEstimated)?.id)
+        assertEquals("bs_alert", MapInitialFocusMode.LAST_BLACKLISTED_TOWER.resolveFocusPin(pins + newerEstimated)?.id)
     }
 }

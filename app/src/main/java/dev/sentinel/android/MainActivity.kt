@@ -2,6 +2,7 @@ package dev.sentinel.android
 
 import android.Manifest
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.provider.Settings
 import android.content.Context
@@ -23,12 +24,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
@@ -54,6 +57,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -61,6 +65,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -739,8 +744,8 @@ private fun SentinelApp(
     var roomCalibResult by remember { mutableStateOf<TriggerBandCalibrationResult?>(null) }
     var offlineCacheStats by remember { mutableStateOf(OfflineCacheStats()) }
     var offlineStorageStatus by remember { mutableStateOf<String?>(null) }
-    var useCategorizedSettings by remember { mutableStateOf(true) }
-    var selectedSettingsCategory by remember { mutableStateOf<SettingsCategory?>(null) }
+    var useCategorizedSettings by rememberSaveable { mutableStateOf(true) }
+    var selectedSettingsCategory by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     val keyBackupExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val pass = pendingExportPassphrase
         pendingExportPassphrase = null
@@ -989,7 +994,7 @@ private fun SentinelApp(
     var colorPalette by remember(appearancePrefs) { mutableStateOf(SentinelPalette.fromPref(appearancePrefs.getString("palette_mode", SentinelPalette.AMOLED_COBALT.prefValue))) }
     var overviewHeaderStyle by remember(appearancePrefs) { mutableStateOf(OverviewHeaderStyle.fromPref(appearancePrefs.getString("overview_header_style", OverviewHeaderStyle.TACTICAL_BAR.prefValue))) }
     var detailedView by remember(appearancePrefs) { mutableStateOf(appearancePrefs.getBoolean("detailed_view", false)) }
-    var activeTab by remember { mutableStateOf(SentinelTab.OVERVIEW) }
+    var activeTab by rememberSaveable { mutableStateOf(SentinelTab.OVERVIEW) }
     var pendingSection by remember { mutableStateOf<String?>(null) }
     var selectedNetKey by remember { mutableStateOf<String?>(null) }
 
@@ -1788,7 +1793,7 @@ private fun SentinelApp(
                         runCatching { headingFocus.requestFocus() }
                     }
                 }
-                var startupPromptHandled by remember { mutableStateOf(false) }
+                var startupPromptHandled by rememberSaveable { mutableStateOf(false) }
                 var showStartupPermDialog by remember { mutableStateOf(false) }
                 val missingStartupPerms = remember(micGranted, cellGranted, context) {
                     buildList {
@@ -1822,13 +1827,22 @@ private fun SentinelApp(
                 fun navigateTo(tab: SentinelTab, section: String? = null) {
                     var resolvedTab = tab
                     if (section != null && section in CardOrderConfig.CROSS_TAB_MOVABLE_IDS && tab != SentinelTab.SETTINGS) {
-                        val hostTab = CardOrderConfig.CROSS_TAB_POOL.firstOrNull { section in cardOrder.forTab(it) }
-                        if (hostTab != null) {
-                            resolvedTab = when (hostTab) {
-                                ReorderableTab.OVERVIEW -> SentinelTab.OVERVIEW
-                                ReorderableTab.AUDIO -> SentinelTab.AUDIO
-                                ReorderableTab.NETWORK -> SentinelTab.NETWORK
-                                ReorderableTab.SETTINGS -> tab
+                        val requestedReorderTab = when (tab) {
+                            SentinelTab.OVERVIEW -> ReorderableTab.OVERVIEW
+                            SentinelTab.AUDIO -> ReorderableTab.AUDIO
+                            SentinelTab.NETWORK -> ReorderableTab.NETWORK
+                            else -> null
+                        }
+                        val presentOnRequestedTab = requestedReorderTab != null && section in cardOrder.forTab(requestedReorderTab)
+                        if (!presentOnRequestedTab) {
+                            val hostTab = CardOrderConfig.CROSS_TAB_POOL.firstOrNull { section in cardOrder.forTab(it) }
+                            if (hostTab != null) {
+                                resolvedTab = when (hostTab) {
+                                    ReorderableTab.OVERVIEW -> SentinelTab.OVERVIEW
+                                    ReorderableTab.AUDIO -> SentinelTab.AUDIO
+                                    ReorderableTab.NETWORK -> SentinelTab.NETWORK
+                                    ReorderableTab.SETTINGS -> tab
+                                }
                             }
                         }
                     }
@@ -2313,7 +2327,41 @@ private fun SentinelApp(
                                 )
                             }
                         }
-                        // 4. Project live PCI-only neighbor cells (modem neighbors without global CID/TAC)
+                        // 4. Smart distance-gated area preload (~1.7 km OpenCellID) when moving to a new cell area
+                        val verifiedServingCoords = cState.snapshot.serving?.let { srv ->
+                            val k = if (!srv.mcc.isNullOrBlank() && !srv.mnc.isNullOrBlank() && srv.areaCode != null && srv.cellId != null) {
+                                dev.sentinel.android.cell.CellTowerKey(srv.technology, srv.mcc, srv.mnc, srv.areaCode, srv.cellId)
+                            } else null
+                            val check = k?.let { cState.cellCheckStatuses[it] }
+                            val cLat = check?.latitude
+                            val cLon = check?.longitude
+                            val oLat = ocid?.latitude
+                            val oLon = ocid?.longitude
+                            when {
+                                cLat != null && cLon != null -> cLat to cLon
+                                cState.hybridResult is dev.sentinel.android.cell.CellVerificationResult.Verified ->
+                                    cState.hybridResult.latitude to cState.hybridResult.longitude
+                                oLat != null && oLon != null -> oLat to oLon
+                                else -> null
+                            }
+                        }
+                        if (verifiedServingCoords != null && moduleConfig.cellularEnabled && unlocked) {
+                            cellularHandle.get().maybeAutoLoadNearbyAreaTowers(
+                                unlocked = true,
+                                isRussian = UiText.isRussian(context),
+                                centerLat = verifiedServingCoords.first,
+                                centerLon = verifiedServingCoords.second,
+                                onEvent = EventSink(::recordEvent),
+                                onTowersLoaded = {
+                                    mapVm.loadCachedTowersFromRoom(
+                                        unlocked = true,
+                                        isRussian = UiText.isRussian(context),
+                                        silent = true
+                                    )
+                                }
+                            )
+                        }
+                        // 5. Project live PCI-only neighbor cells (modem neighbors without global CID/TAC)
                         //    onto an estimated radar ring around the serving/anchor tower (zero GPS required).
                         val pciOnlyNeighbors = cState.snapshot.cells
                             .filter { !it.registered && (it.cellId == null || it.areaCode == null) }
@@ -2328,24 +2376,7 @@ private fun SentinelApp(
                         if (pciOnlyNeighbors.isEmpty()) {
                             mapVm.replaceEstimatedNeighborPins(emptyList())
                         } else {
-                            val servingCoords = cState.snapshot.serving?.let { srv ->
-                                val k = if (!srv.mcc.isNullOrBlank() && !srv.mnc.isNullOrBlank() && srv.areaCode != null && srv.cellId != null) {
-                                    dev.sentinel.android.cell.CellTowerKey(srv.technology, srv.mcc, srv.mnc, srv.areaCode, srv.cellId)
-                                } else null
-                                val check = k?.let { cState.cellCheckStatuses[it] }
-                                val cLat = check?.latitude
-                                val cLon = check?.longitude
-                                val oLat = ocid?.latitude
-                                val oLon = ocid?.longitude
-                                when {
-                                    cLat != null && cLon != null -> cLat to cLon
-                                    cState.hybridResult is dev.sentinel.android.cell.CellVerificationResult.Verified ->
-                                        cState.hybridResult.latitude to cState.hybridResult.longitude
-                                    oLat != null && oLon != null -> oLat to oLon
-                                    else -> null
-                                }
-                            }
-                            val fallbackAnchor = servingCoords
+                            val fallbackAnchor = verifiedServingCoords
                                 ?: mapVm.uiState.value.pins.lastOrNull { !it.isEstimatedNeighbor }?.let { it.latitude to it.longitude }
                                 ?: mapVm.uiState.value.currentLocationPin?.let { it.latitude to it.longitude }
                             if (fallbackAnchor != null) {
@@ -2491,21 +2522,24 @@ private fun SentinelApp(
                         }
                     },
                     bottomBar = {
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                            val tabs = listOf(
-                                SentinelTab.OVERVIEW to UiText.get(context, "Обзор", "Home"),
-                                SentinelTab.AUDIO to UiText.get(context, "Звук", "Audio"),
-                                SentinelTab.NETWORK to UiText.get(context, "Сеть", "Network"),
-                                SentinelTab.JOURNAL to UiText.get(context, "Журнал", "Journal"),
-                                SentinelTab.SETTINGS to UiText.get(context, "Настройки", "Settings")
-                            )
-                            for ((tab, label) in tabs) {
-                                NavigationBarItem(
-                                    selected = activeTab == tab,
-                                    onClick = { navigateTo(tab) },
-                                    icon = { SentinelTabIcon(tab = tab, selected = activeTab == tab) },
-                                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                        if (!imeVisible) {
+                            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                                val tabs = listOf(
+                                    SentinelTab.OVERVIEW to UiText.get(context, "Обзор", "Home"),
+                                    SentinelTab.AUDIO to UiText.get(context, "Звук", "Audio"),
+                                    SentinelTab.NETWORK to UiText.get(context, "Сеть", "Network"),
+                                    SentinelTab.JOURNAL to UiText.get(context, "Журнал", "Journal"),
+                                    SentinelTab.SETTINGS to UiText.get(context, "Настройки", "Settings")
                                 )
+                                for ((tab, label) in tabs) {
+                                    NavigationBarItem(
+                                        selected = activeTab == tab,
+                                        onClick = { navigateTo(tab) },
+                                        icon = { SentinelTabIcon(tab = tab, selected = activeTab == tab) },
+                                        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -2645,9 +2679,9 @@ private fun SentinelApp(
                         cardOrder = next
                         cardOrderStore.save(next)
                     }
-                    var overviewSearchQuery by remember { mutableStateOf("") }
-                    var audioSearchQuery by remember { mutableStateOf("") }
-                    var networkSearchQuery by remember { mutableStateOf("") }
+                    var overviewSearchQuery by rememberSaveable { mutableStateOf("") }
+                    var audioSearchQuery by rememberSaveable { mutableStateOf("") }
+                    var networkSearchQuery by rememberSaveable { mutableStateOf("") }
                     LaunchedEffect(unlocked) {
                         if (!unlocked) {
                             overviewSearchQuery = ""
@@ -2678,6 +2712,8 @@ private fun SentinelApp(
                             else -> null
                         }
                     }
+                    val isLandscapeLayout = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    var landscapeNetworkSearchExpanded by rememberSaveable { mutableStateOf(false) }
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -2705,9 +2741,13 @@ private fun SentinelApp(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .horizontalScroll(rememberScrollState())
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                        .padding(
+                                            horizontal = 16.dp,
+                                            vertical = if (isLandscapeLayout) 2.dp else 8.dp
+                                        ),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    val chipMinHeight = if (isLandscapeLayout) 34.dp else 44.dp
                                     for ((key, label) in netChips) {
                                         if (key == activeNetKey) {
                                             Button(
@@ -2715,7 +2755,7 @@ private fun SentinelApp(
                                                     selectedNetKey = key
                                                     navigateTo(SentinelTab.NETWORK, key)
                                                 },
-                                                modifier = Modifier.heightIn(min = 44.dp)
+                                                modifier = Modifier.heightIn(min = chipMinHeight)
                                             ) {
                                                 Text(label)
                                             }
@@ -2725,10 +2765,18 @@ private fun SentinelApp(
                                                     selectedNetKey = key
                                                     navigateTo(SentinelTab.NETWORK, key)
                                                 },
-                                                modifier = Modifier.heightIn(min = 44.dp)
+                                                modifier = Modifier.heightIn(min = chipMinHeight)
                                             ) {
                                                 Text(label)
                                             }
+                                        }
+                                    }
+                                    if (isLandscapeLayout) {
+                                        OutlinedButton(
+                                            onClick = { landscapeNetworkSearchExpanded = !landscapeNetworkSearchExpanded },
+                                            modifier = Modifier.heightIn(min = chipMinHeight)
+                                        ) {
+                                            Text(UiText.get(context, "Поиск", "Search"))
                                         }
                                     }
                                 }
@@ -4152,15 +4200,17 @@ private fun SentinelApp(
                                     }
                                 }
                                 val allNetworkOrder = cardOrder.forTab(ReorderableTab.NETWORK).filter(::isCrossTabCardVisible)
-                                TabSearchBar(
-                                    query = networkSearchQuery,
-                                    onQueryChange = { networkSearchQuery = it },
-                                    placeholder = UiText.get(
-                                        context,
-                                        "Поиск по Сети (карта, БС, роутер, VPN, Wi-Fi…)",
-                                        "Search Network (map, cell, router, VPN, Wi-Fi…)"
+                                if (!isLandscapeLayout || landscapeNetworkSearchExpanded || networkSearchQuery.isNotBlank()) {
+                                    TabSearchBar(
+                                        query = networkSearchQuery,
+                                        onQueryChange = { networkSearchQuery = it },
+                                        placeholder = UiText.get(
+                                            context,
+                                            "Поиск по Сети (карта, БС, роутер, VPN, Wi-Fi…)",
+                                            "Search Network (map, cell, router, VPN, Wi-Fi…)"
+                                        )
                                     )
-                                )
+                                }
                                 val networkOrder = if (networkSearchQuery.isBlank()) {
                                     allNetworkOrder
                                 } else {

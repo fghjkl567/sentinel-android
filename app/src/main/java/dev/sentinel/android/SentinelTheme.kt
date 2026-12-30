@@ -748,7 +748,10 @@ internal fun TabSearchBar(
     val context = LocalContext.current
     OutlinedTextField(
         value = query,
-        onValueChange = { onQueryChange(it.take(128)) },
+        onValueChange = { raw ->
+            val sanitized = if (query.isEmpty() && raw.isBlank()) "" else raw.take(128)
+            onQueryChange(sanitized)
+        },
         modifier = modifier.fillMaxWidth(),
         singleLine = true,
         shape = MaterialTheme.shapes.large,
@@ -759,7 +762,7 @@ internal fun TabSearchBar(
                 overflow = TextOverflow.Ellipsis
             )
         },
-        trailingIcon = if (query.isNotEmpty()) {
+        trailingIcon = if (query.isNotBlank()) {
             {
                 IconButton(
                     onClick = { onQueryChange("") },

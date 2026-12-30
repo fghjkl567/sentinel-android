@@ -761,6 +761,55 @@ class CellularViewModelTest {
         assertTrue(reloadedMap)
     }
 
+    @Test
+    fun maybeAutoLoadNearbyAreaTowersSkipsWhenStationaryAndReloadsAfterMoving1200m() {
+        var areaFetchCalls = 0
+        val repo = object : CellRepository {
+            override suspend fun verifyTower(
+                tower: CellTower,
+                previousRadioType: CellRadioType?,
+                unwiredLabsToken: String?,
+                allowNetwork: Boolean
+            ): CellVerificationResult = CellVerificationResult.UnknownSuspicious(tower, "unused")
+
+            override suspend fun importArchiveDump(towers: List<CachedCellTowerRecord>) = Unit
+        }
+        val vm = CellularViewModel(
+            readCells = { CellularDiagnostics.Result("empty", emptyList()) },
+            lookupCell = { _, _ -> error("not used") },
+            hybridRepository = repo,
+            offlineOnly = false,
+            persistApiKeys = true,
+            loadSavedApiKeys = { StoredApiKeys(openCellIdKey = "test-ocid-key") },
+            lookupNearbyAreaCells = { _, lat, lon, _, _ ->
+                areaFetchCalls++
+                OpenCellIdLookup.AreaResult(
+                    towers = listOf(
+                        CachedCellTowerRecord(250, 1, 100, 7000L + areaFetchCalls, CellRadioType.LTE, lat, lon, 400, "OPEN_CELL_ID_AREA", 2_000L)
+                    ),
+                    message = "ok",
+                    fromCache = false
+                )
+            }
+        )
+        idleMainLooper()
+
+        // First call loads the initial area
+        vm.maybeAutoLoadNearbyAreaTowers(true, true, 55.7500, 37.6100, { _, _ -> })
+        idleMainLooper()
+        assertEquals(1, areaFetchCalls)
+
+        // Small shift (~220 m < 1200 m): must NOT hit OpenCellID again
+        vm.maybeAutoLoadNearbyAreaTowers(true, true, 55.7520, 37.6100, { _, _ -> })
+        idleMainLooper()
+        assertEquals(1, areaFetchCalls)
+
+        // Larger shift (~2.2 km >= 1200 m): loads the new square
+        vm.maybeAutoLoadNearbyAreaTowers(true, true, 55.7700, 37.6100, { _, _ -> })
+        idleMainLooper()
+        assertEquals(2, areaFetchCalls)
+    }
+
     private fun idleMainLooper() {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }

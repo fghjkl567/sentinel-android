@@ -20,13 +20,15 @@ enum class MapInitialFocusMode {
     fun resolveFocusPin(pins: List<MapPin>): MapPin? {
         if (pins.isEmpty()) return null
         val cellPins = pins.filter { it.kind == MapPinKind.CELL_OBSERVATION }
+        val realCellPins = cellPins.filterNot { it.isEstimatedNeighbor }
+        val preferredCells = if (realCellPins.isNotEmpty()) realCellPins else cellPins
         return when (this) {
             GENERAL_MAP -> null
-            LAST_CELL_TOWER -> cellPins.maxByOrNull { it.timestampMs } ?: pins.lastOrNull()
+            LAST_CELL_TOWER -> preferredCells.maxByOrNull { it.timestampMs } ?: pins.lastOrNull()
             LAST_BLACKLISTED_TOWER ->
-                cellPins.filter { it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS }
+                preferredCells.filter { it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS }
                     .maxByOrNull { it.timestampMs }
-                    ?: cellPins.maxByOrNull { it.timestampMs }
+                    ?: preferredCells.maxByOrNull { it.timestampMs }
                     ?: pins.lastOrNull()
         }
     }

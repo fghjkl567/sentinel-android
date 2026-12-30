@@ -289,7 +289,10 @@ internal object MapTileLoader {
                 setRequestProperty("Accept", "image/png,image/webp,image/*")
             }
             val code = conn.responseCode
-            if (code != HttpURLConnection.HTTP_OK) return null to "HTTP $code"
+            if (code != HttpURLConnection.HTTP_OK) {
+                runCatching { conn.errorStream?.close() }
+                return null to "HTTP $code"
+            }
             val ctype = conn.contentType.orEmpty()
             if (ctype.isNotBlank() && !ctype.startsWith("image/", ignoreCase = true)) {
                 return null to "non-image:$ctype"
