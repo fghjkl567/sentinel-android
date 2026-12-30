@@ -122,6 +122,7 @@ internal class CellularViewModel(
     private var batchVerifyJob: Job? = null
     private var dumpImportJob: Job? = null
     private var areaLookupJob: Job? = null
+    private var lastAutoAreaCenter: Pair<Double, Double>? = null
     private var previousServingRadio: CellRadioType? = null
     private var previousSnapshotCells: List<CellularDiagnostics.CellObservation> = emptyList()
     private var lastIsRussian: Boolean = true
@@ -472,6 +473,7 @@ internal class CellularViewModel(
                 val res = lookupNearbyAreaCells(key, centerPair.first, centerPair.second, null, null)
                 if (token !== sessionToken) return@launch
                 if (res.towers.isNotEmpty()) {
+                    lastAutoAreaCenter = centerPair
                     runCatching { hybridRepository?.importArchiveDump(res.towers) }
                     // Auto-heal any stale provider-miss blacklist entry now confirmed by the area dump
                     var healed = false
@@ -535,6 +537,42 @@ internal class CellularViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * Automatically triggers a single GPS-free OpenCellID area preload (~1.7 km) when the user's
+     * verified serving tower shifts by at least [AUTO_AREA_RELOAD_DISTANCE_METERS] from the last
+     * preloaded square, preserving API quota while stationary.
+     */
+    @MainThread
+    fun maybeAutoLoadNearbyAreaTowers(
+        unlocked: Boolean,
+        isRussian: Boolean,
+        centerLat: Double,
+        centerLon: Double,
+        onEvent: EventSink,
+        onTowersLoaded: () -> Unit = {}
+    ) {
+        val current = state.value
+        val policy = current.autoVerifyConfig.effectiveForOffline(offlineOnly)
+        if (!unlocked || offlineOnly || !policy.autoLoadNearbyAreaTowers || !openCellIdModuleEnabled()) return
+        if (current.isLoadingNearbyAreaTowers || current.openCellIdKey.isBlank()) return
+        if (!centerLat.isFinite() || !centerLon.isFinite() || (centerLat == 0.0 && centerLon == 0.0)) return
+        val prev = lastAutoAreaCenter
+        if (prev != null) {
+            val movedMeters = CellTriangulationEngine.haversineMeters(prev.first, prev.second, centerLat, centerLon)
+            if (movedMeters < AUTO_AREA_RELOAD_DISTANCE_METERS) return
+        }
+        // Mark candidate center up front so rapid state recompositions don't duplicate requests
+        lastAutoAreaCenter = centerLat to centerLon
+        loadNearbyAreaTowersIntoRoom(
+            unlocked = true,
+            isRussian = isRussian,
+            fallbackCenterLat = centerLat,
+            fallbackCenterLon = centerLon,
+            onEvent = onEvent,
+            onTowersLoaded = onTowersLoaded
+        )
     }
 
     @MainThread
@@ -1857,6 +1895,7 @@ internal class CellularViewModel(
         dumpImportJob = null
         areaLookupJob?.cancel()
         areaLookupJob = null
+        lastAutoAreaCenter = null
         previousServingRadio = null
         previousSnapshotCells = emptyList()
         changeTimeline.clear()
@@ -2086,5 +2125,6 @@ internal class CellularViewModel(
 
     companion object {
         private const val MAX_API_KEY_LENGTH = 256
+        internal const val AUTO_AREA_RELOAD_DISTANCE_METERS = 1_200.0
     }
 }

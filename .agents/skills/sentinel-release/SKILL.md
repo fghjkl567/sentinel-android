@@ -33,7 +33,7 @@ Confirm:
 - JaCoCo line >= 80% and branch >= 80% (tasks not skipped).
 - Android Lint reports 0 errors and Kotlin compilation reports 0 warnings.
 - Run `fastCheck` and `assembleRelease` as **separate sequential** `./gradlew` commands (never combined in one invocation) to stay within the 3 GB Gradle / 2-worker cap.
-- Before cutting a release, verify `app/src/main/baseline-prof.txt` has no stale class names and update `fastlane/metadata/android/{ru-RU,en-US}/changelogs/<versionCode>.txt`.
+- Before cutting a release, verify `app/src/main/baseline-prof.txt` has no stale class names and update `fastlane/metadata/android/{ru-RU,en-US}/changelogs/<versionCode>.txt`, `docs/CHANGELOG.md`, `README.md`, `README.en.md`, `docs/README.md`, `docs/README.en.md`, and `ARCHITECTURE_MAP.md` as needed.
 
 ### Optional Pre-Release API 23 / 34 / 35 Emulator Matrix (Phone-Safe)
 

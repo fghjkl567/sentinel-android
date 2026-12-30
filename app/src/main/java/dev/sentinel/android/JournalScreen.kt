@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,7 +83,7 @@ internal fun JournalScreen(
             windowEvents.count { event -> filter.matchesCategory(event.category) }
         }
     }
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     val categoryFiltered = remember(windowEvents, categoryFilter) {
         windowEvents.filter { event -> categoryFilter.matchesCategory(event.category) }
     }

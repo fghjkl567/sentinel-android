@@ -39,7 +39,8 @@ internal class CellVerificationPolicyStore(
             autoScanNearbyCells = prefs.getBoolean(KEY_AUTO_SCAN_NEARBY, true),
             autoScanIntervalSeconds = prefs.getInt(KEY_AUTO_SCAN_INTERVAL_SEC, CellAutoVerifyConfig.DEFAULT_AUTO_SCAN_INTERVAL_SECONDS)
                 .coerceIn(CellAutoVerifyConfig.MIN_AUTO_SCAN_INTERVAL_SECONDS, CellAutoVerifyConfig.MAX_AUTO_SCAN_INTERVAL_SECONDS),
-            autoScanOnHandover = prefs.getBoolean(KEY_AUTO_SCAN_ON_HANDOVER, true)
+            autoScanOnHandover = prefs.getBoolean(KEY_AUTO_SCAN_ON_HANDOVER, true),
+            autoLoadNearbyAreaTowers = !offlineOnly && prefs.getBoolean(KEY_AUTO_LOAD_AREA, true)
         )
     }
 
@@ -57,6 +58,7 @@ internal class CellVerificationPolicyStore(
             .putBoolean(KEY_AUTO_SCAN_NEARBY, eff.autoScanNearbyCells)
             .putInt(KEY_AUTO_SCAN_INTERVAL_SEC, eff.safeAutoScanIntervalSeconds)
             .putBoolean(KEY_AUTO_SCAN_ON_HANDOVER, eff.autoScanOnHandover)
+            .putBoolean(KEY_AUTO_LOAD_AREA, eff.autoLoadNearbyAreaTowers)
             .apply()
     }
 
@@ -112,6 +114,7 @@ internal class CellVerificationPolicyStore(
         private const val KEY_AUTO_SCAN_NEARBY = "auto_scan_nearby_cells"
         private const val KEY_AUTO_SCAN_INTERVAL_SEC = "auto_scan_interval_sec"
         private const val KEY_AUTO_SCAN_ON_HANDOVER = "auto_scan_on_handover"
+        private const val KEY_AUTO_LOAD_AREA = "auto_load_nearby_area_towers"
         private const val KEY_BL_ENABLED = "bl_enabled"
         private const val KEY_BL_AUTO = "bl_auto"
         private const val KEY_BL_RULE_NOT_FOUND = "bl_rule_not_found"

@@ -16,7 +16,8 @@ data class CellAutoVerifyConfig(
     val minProviderIntervalMs: Long = DEFAULT_MIN_PROVIDER_INTERVAL_MS,
     val autoScanNearbyCells: Boolean = true,
     val autoScanIntervalSeconds: Int = DEFAULT_AUTO_SCAN_INTERVAL_SECONDS,
-    val autoScanOnHandover: Boolean = true
+    val autoScanOnHandover: Boolean = true,
+    val autoLoadNearbyAreaTowers: Boolean = true
 ) {
     val safeMaxCellsPerRefresh: Int?
         get() = maxCellsPerRefresh?.coerceIn(1, 64)
@@ -31,7 +32,8 @@ data class CellAutoVerifyConfig(
         if (!offlineOnly) this else copy(
             useBeaconDb = false,
             useOpenCellId = false,
-            useUnwiredLabs = false
+            useUnwiredLabs = false,
+            autoLoadNearbyAreaTowers = false
         )
 
     fun activeProviderSummary(isRussian: Boolean, offlineOnly: Boolean = false): String {

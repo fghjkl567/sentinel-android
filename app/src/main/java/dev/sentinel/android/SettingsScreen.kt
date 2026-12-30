@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1539,6 +1540,17 @@ internal fun CellVerificationAndBlacklistCard(
                     checked = autoVerify.autoScanOnHandover,
                     onCheckedChange = { onUpdateAutoVerify(autoVerify.copy(autoScanOnHandover = it)) }
                 )
+                if (!offlineOnly) {
+                    RowSwitch(
+                        label = UiText.get(
+                            context,
+                            "Автоподгрузка БС района (~1.7 км) при перемещении (OpenCellID, без GPS)",
+                            "Auto-load nearby area BS (~1.7 km) when moving (OpenCellID, no GPS)"
+                        ),
+                        checked = autoVerify.autoLoadNearbyAreaTowers,
+                        onCheckedChange = { onUpdateAutoVerify(autoVerify.copy(autoLoadNearbyAreaTowers = it)) }
+                    )
+                }
                 Text(
                     UiText.get(
                         context,
@@ -2885,7 +2897,7 @@ internal fun SettingsCategoryDirectory(
 ) {
     val context = LocalContext.current
     val isRussian = UiText.isRussian(context)
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     val searchHits = remember(searchQuery, isRussian, availableCardIds) {
         SettingsSearchCatalog.search(searchQuery, isRussian, availableCardIds)
     }
@@ -2895,12 +2907,14 @@ internal fun SettingsCategoryDirectory(
             // Top live search bar (Material 3 Settings best practice)
             OutlinedTextField(
                 value = searchQuery,
-                onValueChange = { searchQuery = it },
+                onValueChange = { raw ->
+                    searchQuery = if (searchQuery.isEmpty() && raw.isBlank()) "" else raw.take(128)
+                },
                 singleLine = true,
                 placeholder = {
                     Text(UiText.get(context, "Поиск по настройкам (PIN, карта, фон, журнал…)", "Search settings (PIN, map, floor, journal…)"))
                 },
-                trailingIcon = if (searchQuery.isNotEmpty()) {
+                trailingIcon = if (searchQuery.isNotBlank()) {
                     {
                         TextButton(onClick = { searchQuery = "" }) {
                             Text("✕")
@@ -3002,21 +3016,39 @@ internal fun SettingsCategoryDirectory(
                         )
                     }
                     if (cardsInCat.size > 1) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            for (cid in cardsInCat) {
-                                OutlinedButton(
-                                    onClick = { onJumpToCard(cid) },
-                                    modifier = Modifier.heightIn(min = 38.dp)
+                        val chipScroll = rememberScrollState()
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(chipScroll)
+                                    .padding(end = if (chipScroll.canScrollForward) 24.dp else 0.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                for (cid in cardsInCat) {
+                                    OutlinedButton(
+                                        onClick = { onJumpToCard(cid) },
+                                        modifier = Modifier.heightIn(min = 38.dp)
+                                    ) {
+                                        Text(
+                                            text = CardOrderConfig.cardTitle(ReorderableTab.SETTINGS, cid, isRussian),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                            if (chipScroll.canScrollForward) {
+                                Surface(
+                                    modifier = Modifier.align(Alignment.CenterEnd),
+                                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
+                                    shape = CircleShape
                                 ) {
                                     Text(
-                                        text = CardOrderConfig.cardTitle(ReorderableTab.SETTINGS, cid, isRussian),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1
+                                        text = "›",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }

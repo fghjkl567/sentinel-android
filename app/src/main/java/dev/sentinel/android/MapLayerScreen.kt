@@ -1,8 +1,11 @@
 package dev.sentinel.android
 
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,9 +30,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +46,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +62,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -111,6 +121,7 @@ internal fun MapLayerScreen(
 ) {
     val context = LocalContext.current
     val isRussian = UiText.isRussian(context)
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val stackButtons = LocalDensity.current.fontScale > 1.3f
     val allPins = state.allPins
     val visiblePins = state.visiblePins
@@ -118,19 +129,48 @@ internal fun MapLayerScreen(
         mutableIntStateOf(if (visiblePins.isNotEmpty()) MapTileMath.DEFAULT_ZOOM else 4)
     }
     var preferredTileSourceIdx by remember(state.provider) { mutableIntStateOf(0) }
+    var panLatOffset by remember { mutableDoubleStateOf(0.0) }
+    var panLonOffset by remember { mutableDoubleStateOf(0.0) }
+    var selectedPinId by remember { mutableStateOf<String?>(null) }
+    val selectedPin = remember(visiblePins, selectedPinId) {
+        selectedPinId?.let { id -> visiblePins.firstOrNull { it.id == id } }
+    }
 
     Card(modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CardHeadingRow(
-                title = UiText.get(context, "Карта и базовые станции", "Map & base stations"),
-                helpTopicId = "map",
-                trailing = {
+        Column(
+            Modifier.padding(if (isLandscape) 10.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 10.dp)
+        ) {
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = UiText.get(context, "Карта и базовые станции", "Map & base stations"),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     StatusPill(
                         text = state.provider.label(isRussian),
                         tone = if (state.dangerousTowerCount > 0) StatusTone.ALERT else StatusTone.OK
                     )
                 }
-            )
+            } else {
+                CardHeadingRow(
+                    title = UiText.get(context, "Карта и базовые станции", "Map & base stations"),
+                    helpTopicId = "map",
+                    trailing = {
+                        StatusPill(
+                            text = state.provider.label(isRussian),
+                            tone = if (state.dangerousTowerCount > 0) StatusTone.ALERT else StatusTone.OK
+                        )
+                    }
+                )
+            }
 
             if (systemLocationDisabled) {
                 Surface(
@@ -176,8 +216,110 @@ internal fun MapLayerScreen(
                 initialFocusMode = initialFocusMode,
                 zoom = zoom,
                 preferredTileSourceIdx = preferredTileSourceIdx,
-                compact = false
+                compact = isLandscape,
+                panLatOffset = panLatOffset,
+                panLonOffset = panLonOffset,
+                selectedPinId = selectedPin?.id,
+                onPanDelta = { dLat, dLon ->
+                    panLatOffset = (panLatOffset + dLat).coerceIn(-80.0, 80.0)
+                    panLonOffset = (panLonOffset + dLon).coerceIn(-170.0, 170.0)
+                },
+                onResetPan = {
+                    panLatOffset = 0.0
+                    panLonOffset = 0.0
+                },
+                onZoomDelta = { delta ->
+                    zoom = (zoom + delta).coerceIn(MapTileMath.MIN_ZOOM, MapTileMath.MAX_ZOOM)
+                },
+                onSelectPin = { pin ->
+                    selectedPinId = pin?.id
+                }
             )
+            if (selectedPin != null) {
+                val focusPinForDist = initialFocusMode.resolveFocusPin(visiblePins)
+                val distMeters = if (focusPinForDist != null && focusPinForDist.id != selectedPin.id) {
+                    CellTriangulationEngine.haversineMeters(
+                        focusPinForDist.latitude,
+                        focusPinForDist.longitude,
+                        selectedPin.latitude,
+                        selectedPin.longitude
+                    ).takeIf { it.isFinite() }?.roundToInt()
+                } else null
+                val pinTone = when {
+                    selectedPin.isEstimatedNeighbor -> StatusTone.NEUTRAL
+                    selectedPin.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS -> StatusTone.ALERT
+                    selectedPin.kind == MapPinKind.CELL_OBSERVATION -> StatusTone.OK
+                    else -> StatusTone.NEUTRAL
+                }
+                val pinBadge = when {
+                    selectedPin.isEstimatedNeighbor -> UiText.get(context, "PCI-радар", "PCI radar")
+                    selectedPin.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS -> UiText.get(context, "Опасн./ЧС", "Alert/BL")
+                    selectedPin.kind == MapPinKind.CELL_OBSERVATION -> UiText.get(context, "БС норм", "Safe BS")
+                    selectedPin.kind == MapPinKind.CURRENT_LOCATION -> UiText.get(context, "Позиция", "Fix")
+                    else -> UiText.get(context, "Заметка", "Note")
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            StatusPill(text = pinBadge, tone = pinTone)
+                            OutlinedButton(
+                                onClick = { selectedPinId = null },
+                                modifier = Modifier.heightIn(min = 34.dp)
+                            ) {
+                                Text("✕", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        Text(
+                            text = selectedPin.label,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val metaLine = buildString {
+                            append(String.format(Locale.US, "%.5f, %.5f", selectedPin.latitude, selectedPin.longitude))
+                            selectedPin.accuracyMeters?.let { append(" · ±$it ${if (isRussian) "м" else "m"}") }
+                            distMeters?.let {
+                                val distStr = if (it >= 1000) {
+                                    String.format(Locale.US, "%.1f %s", it / 1000.0, if (isRussian) "км" else "km")
+                                } else {
+                                    "$it ${if (isRussian) "м" else "m"}"
+                                }
+                                append(" · ~$distStr")
+                            }
+                        }
+                        Text(
+                            text = metaLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!offlineOnly) {
+                            OutlinedButton(
+                                onClick = {
+                                    onOpenExternalMap(state.provider.externalUrl(selectedPin.latitude, selectedPin.longitude))
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp)
+                            ) {
+                                Text(
+                                    UiText.get(
+                                        context,
+                                        "Открыть точку в ${state.provider.label(true)}",
+                                        "Open pin in ${state.provider.label(false)}"
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -649,6 +791,9 @@ internal fun MapLayerScreen(
                 onClick = {
                     zoom = 4
                     preferredTileSourceIdx = 0
+                    panLatOffset = 0.0
+                    panLonOffset = 0.0
+                    selectedPinId = null
                     onResetMap()
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -701,6 +846,13 @@ internal fun TacticalMapViewport(
     zoom: Int = if (pins.isNotEmpty()) MapTileMath.DEFAULT_ZOOM else 4,
     preferredTileSourceIdx: Int = 0,
     compact: Boolean = false,
+    panLatOffset: Double = 0.0,
+    panLonOffset: Double = 0.0,
+    selectedPinId: String? = null,
+    onPanDelta: ((dLat: Double, dLon: Double) -> Unit)? = null,
+    onResetPan: (() -> Unit)? = null,
+    onZoomDelta: ((Int) -> Unit)? = null,
+    onSelectPin: ((MapPin?) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -717,9 +869,21 @@ internal fun TacticalMapViewport(
     val bounds = MapProjection.computeBounds(pins)
     val resolvedCenter = initialFocusMode.resolveCenter(pins)
 
-    val centerLat = resolvedCenter?.first ?: 48.0
-    val centerLon = resolvedCenter?.second ?: 45.0
+    val baseLat = resolvedCenter?.first ?: 48.0
+    val baseLon = resolvedCenter?.second ?: 45.0
+    val centerLat = (baseLat + panLatOffset).coerceIn(-85.0, 85.0)
+    val centerLon = (baseLon + panLonOffset).coerceIn(-180.0, 180.0)
+    val isPanned = kotlin.math.abs(panLatOffset) > 1e-5 || kotlin.math.abs(panLonOffset) > 1e-5
     val effectiveZoom = zoom.coerceIn(MapTileMath.MIN_ZOOM, MapTileMath.MAX_ZOOM)
+
+    val drawnPinsHolder = remember { ArrayList<Pair<MapPin, Offset>>() }
+    var lastCanvasMinDimPx by remember { mutableFloatStateOf(240f) }
+    val latestZoom by rememberUpdatedState(effectiveZoom)
+    val latestCenterLat by rememberUpdatedState(centerLat)
+    val latestOnPanDelta by rememberUpdatedState(onPanDelta)
+    val latestOnZoomDelta by rememberUpdatedState(onZoomDelta)
+    val latestOnSelectPin by rememberUpdatedState(onSelectPin)
+    val hitRadiusPx = with(LocalDensity.current) { 36.dp.toPx() }
 
     var tileGrid by remember { mutableStateOf<MapTileGridResult?>(null) }
     var tileLoading by remember { mutableStateOf(false) }
@@ -770,17 +934,65 @@ internal fun TacticalMapViewport(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (compact) 168.dp else 256.dp),
+            .height(if (compact) 196.dp else 264.dp),
         shape = MaterialTheme.shapes.medium,
         color = bgColor,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Box(modifier = Modifier.fillMaxSize().semantics { contentDescription = desc }) {
+        val gestureModifier = if (onPanDelta != null || onZoomDelta != null || onSelectPin != null) {
+            Modifier
+                .pointerInput(Unit) {
+                    detectTapGestures { tap ->
+                        val callback = latestOnSelectPin ?: return@detectTapGestures
+                        var bestPin: MapPin? = null
+                        var bestDist = hitRadiusPx
+                        for (i in drawnPinsHolder.indices) {
+                            val (p, pos) = drawnPinsHolder[i]
+                            val d = hypot(pos.x - tap.x, pos.y - tap.y)
+                            if (d <= bestDist) {
+                                bestDist = d
+                                bestPin = p
+                            }
+                        }
+                        callback(bestPin)
+                    }
+                }
+                .pointerInput(Unit) {
+                    var pinchAcc = 1f
+                    detectTransformGestures { _, pan, zoomChange, _ ->
+                        if (pan != Offset.Zero) {
+                            latestOnPanDelta?.let { panCb ->
+                                val tilePx = (lastCanvasMinDimPx * 0.78f).coerceAtLeast(180f).toDouble()
+                                val worldPx = 2.0.pow(latestZoom.toDouble()) * tilePx
+                                val dLon = -(pan.x.toDouble() / worldPx) * 360.0
+                                val cosLat = cos(Math.toRadians(latestCenterLat)).coerceAtLeast(0.15)
+                                val dLat = (pan.y.toDouble() / worldPx) * 360.0 * cosLat
+                                panCb(dLat, dLon)
+                            }
+                        }
+                        if (zoomChange != 1f) {
+                            pinchAcc *= zoomChange
+                            if (pinchAcc >= 1.32f) {
+                                latestOnZoomDelta?.invoke(1)
+                                pinchAcc = 1f
+                            } else if (pinchAcc <= 0.75f) {
+                                latestOnZoomDelta?.invoke(-1)
+                                pinchAcc = 1f
+                            }
+                        }
+                    }
+                }
+        } else {
+            Modifier
+        }
+        Box(modifier = Modifier.fillMaxSize().then(gestureModifier).semantics { contentDescription = desc }) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
+                lastCanvasMinDimPx = minOf(w, h)
                 val cx = w * 0.5f
                 val cy = h * 0.5f
+                drawnPinsHolder.clear()
 
                 if (hasLiveTiles) {
                     val grid = activeGrid
@@ -823,6 +1035,7 @@ internal fun TacticalMapViewport(
                         }
                     }
                     val fanned = fanOutOverlappingPinPositions(rawPoints)
+                    drawnPinsHolder.addAll(fanned)
                     for (i in fanned.indices) {
                         val (pin, pos) = fanned[i]
                         drawMapPinGlyph(
@@ -832,7 +1045,8 @@ internal fun TacticalMapViewport(
                             locColor = locColor,
                             safeTowerColor = safeTowerColor,
                             dangerousTowerColor = dangerousTowerColor,
-                            noteColor = noteColor
+                            noteColor = noteColor,
+                            selected = pin.id == selectedPinId
                         )
                     }
                 } else {
@@ -877,6 +1091,7 @@ internal fun TacticalMapViewport(
                             rawPoints.add(pin to Offset(pt.xFraction * w, pt.yFraction * h))
                         }
                         val fanned = fanOutOverlappingPinPositions(rawPoints)
+                        drawnPinsHolder.addAll(fanned)
                         for (i in fanned.indices) {
                             val (pin, pos) = fanned[i]
                             drawMapPinGlyph(
@@ -886,7 +1101,8 @@ internal fun TacticalMapViewport(
                                 locColor = locColor,
                                 safeTowerColor = safeTowerColor,
                                 dangerousTowerColor = dangerousTowerColor,
-                                noteColor = noteColor
+                                noteColor = noteColor,
+                                selected = pin.id == selectedPinId
                             )
                         }
                     }
@@ -944,6 +1160,21 @@ internal fun TacticalMapViewport(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+
+            if (isPanned && onResetPan != null) {
+                OutlinedButton(
+                    onClick = onResetPan,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .heightIn(min = 34.dp)
+                ) {
+                    Text(
+                        text = UiText.get(context, "⌖ Центр", "⌖ Center"),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
         }
     }
 }
@@ -955,7 +1186,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMapPinGlyph(
     locColor: Color,
     safeTowerColor: Color,
     dangerousTowerColor: Color,
-    noteColor: Color
+    noteColor: Color,
+    selected: Boolean = false
 ) {
     val isDangerous = pin.kind == MapPinKind.CELL_OBSERVATION &&
         pin.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS
@@ -965,6 +1197,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMapPinGlyph(
         pin.kind == MapPinKind.CURRENT_LOCATION -> locColor
         isSafeTower -> safeTowerColor
         else -> noteColor
+    }
+    if (selected) {
+        drawCircle(color = locColor.copy(alpha = 0.25f), radius = 36f, center = center)
+        drawCircle(color = locColor, radius = 36f, center = center, style = Stroke(width = 3.2f))
     }
     val acc = pin.accuracyMeters
     if (pin.isEstimatedNeighbor) {
