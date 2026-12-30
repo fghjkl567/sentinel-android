@@ -68,7 +68,10 @@ internal class CellularViewModel(
     private val shouldPersistOpenCellIdOffline: () -> Boolean = { true },
     private val findRoomTowerCoords: suspend (CellTowerKey) -> Triple<Double, Double, Int?>? = { null },
     private val resolveSightingLocation: suspend () -> SightingCoordinate? = { null },
-    private val resolveLastResortAreaLocation: suspend () -> SightingCoordinate? = { null }
+    private val resolveLastResortAreaLocation: suspend () -> SightingCoordinate? = { null },
+    private val lookupNearbyAreaCells: suspend (String, Double, Double, Int?, Int?) -> OpenCellIdLookup.AreaResult = { _, _, _, _, _ ->
+        OpenCellIdLookup.AreaResult(emptyList(), "", false)
+    }
 ) : ViewModel() {
     private val baselineTracker = CellBaselineTracker(
         initialRecords = loadBaseline(),
@@ -118,6 +121,7 @@ internal class CellularViewModel(
     private var hybridVerifyJob: Job? = null
     private var batchVerifyJob: Job? = null
     private var dumpImportJob: Job? = null
+    private var areaLookupJob: Job? = null
     private var previousServingRadio: CellRadioType? = null
     private var previousSnapshotCells: List<CellularDiagnostics.CellObservation> = emptyList()
     private var lastIsRussian: Boolean = true
@@ -360,8 +364,175 @@ internal class CellularViewModel(
         val token = sessionToken
         viewModelScope.launch {
             val count = runCatching { countCachedTowers() }.getOrDefault(0)
+            // Auto-heal stale non-manual provider-miss blacklist entries if the tower is already verified in Room.
+            val staleCandidates = blacklistRegistry.blacklistedEntries.filter {
+                !it.manual && it.reasonCodes.isNotEmpty() && it.reasonCodes.all { code -> code == CellBlacklistEvaluator.RULE_NOT_FOUND }
+            }
+            var healedAny = false
+            for (entry in staleCandidates) {
+                val inRoom = runCatching { findRoomTowerCoords(entry.key) }.getOrNull() != null
+                if (inRoom && blacklistRegistry.clearAutoBlacklistIfOnlyProviderMiss(entry.key)) {
+                    healedAny = true
+                }
+            }
+            if (healedAny && token === sessionToken) {
+                saveBlacklistRegistry(blacklistRegistry)
+            }
             if (token === sessionToken) {
-                state.value = state.value.copy(cachedTowerCount = count)
+                state.value = state.value.copy(
+                    cachedTowerCount = count,
+                    blacklistedCells = blacklistRegistry.blacklistedEntries
+                )
+            }
+        }
+    }
+
+    /**
+     * Loads nearby real base stations in a ~1.7 km × 1.7 km area around the best non-GPS cellular
+     * reference coordinate (verified serving tower -> offline triangulation -> cached Room tower ->
+     * caller-provided map center) via OpenCellID `cell/getInArea` and stores them in Room DB for
+     * immediate map display and offline triangulation.
+     */
+    @MainThread
+    fun loadNearbyAreaTowersIntoRoom(
+        unlocked: Boolean,
+        isRussian: Boolean,
+        fallbackCenterLat: Double? = null,
+        fallbackCenterLon: Double? = null,
+        onEvent: EventSink,
+        onTowersLoaded: () -> Unit = {}
+    ) {
+        val current = state.value
+        if (!unlocked || offlineOnly || current.isLoadingNearbyAreaTowers) return
+        val key = current.openCellIdKey.trim()
+        if (key.isEmpty()) {
+            state.value = current.copy(
+                nearbyAreaStatus = UiText.get(
+                    isRussian,
+                    "Для загрузки БС в радиусе укажите API-ключ OpenCellID в Настройках.",
+                    "Configure an OpenCellID API key in Settings to load nearby area towers."
+                )
+            )
+            return
+        }
+        val token = sessionToken
+        state.value = current.copy(
+            isLoadingNearbyAreaTowers = true,
+            nearbyAreaStatus = UiText.get(
+                isRussian,
+                "Загрузка реальных БС в радиусе (~1.7 км) без GPS…",
+                "Loading real nearby base stations (~1.7 km) without GPS…"
+            )
+        )
+        areaLookupJob?.cancel()
+        areaLookupJob = viewModelScope.launch {
+            try {
+                // Resolve reference center strictly cellular/offline-first (zero GPS dependency)
+                val servingKey = current.snapshot.serving?.let(::toTowerKey)
+                val servingStatus = servingKey?.let { current.cellCheckStatuses[it] }
+                val sLat = servingStatus?.latitude
+                val sLon = servingStatus?.longitude
+                val oLat = current.snapshot.result?.latitude
+                val oLon = current.snapshot.result?.longitude
+                val centerPair: Pair<Double, Double>? = when {
+                    sLat != null && sLon != null -> sLat to sLon
+                    current.hybridResult is CellVerificationResult.Verified ->
+                        current.hybridResult.latitude to current.hybridResult.longitude
+                    oLat != null && oLon != null -> oLat to oLon
+                    else -> {
+                        val tri = runCatching { estimateTriangulatedPositionOffline() }.getOrNull()
+                        if (tri != null) {
+                            tri.latitude to tri.longitude
+                        } else {
+                            val roomFallback = runCatching { resolveLastResortAreaLocation() }.getOrNull()
+                            when {
+                                roomFallback != null -> roomFallback.latitude to roomFallback.longitude
+                                fallbackCenterLat != null && fallbackCenterLon != null &&
+                                    fallbackCenterLat.isFinite() && fallbackCenterLon.isFinite() &&
+                                    !(fallbackCenterLat == 0.0 && fallbackCenterLon == 0.0) ->
+                                    fallbackCenterLat to fallbackCenterLon
+                                else -> null
+                            }
+                        }
+                    }
+                }
+                if (token !== sessionToken) return@launch
+                if (centerPair == null) {
+                    state.value = state.value.copy(
+                        isLoadingNearbyAreaTowers = false,
+                        nearbyAreaStatus = UiText.get(
+                            isRussian,
+                            "Нет опорной координаты БС: обновите соты или импортируйте дамп.",
+                            "No reference tower coordinates yet: refresh cells or import a dump first."
+                        )
+                    )
+                    return@launch
+                }
+
+                val res = lookupNearbyAreaCells(key, centerPair.first, centerPair.second, null, null)
+                if (token !== sessionToken) return@launch
+                if (res.towers.isNotEmpty()) {
+                    runCatching { hybridRepository?.importArchiveDump(res.towers) }
+                    // Auto-heal any stale provider-miss blacklist entry now confirmed by the area dump
+                    var healed = false
+                    for (t in res.towers) {
+                        val k = CellTowerKey(
+                            technology = when (t.radioType) {
+                                CellRadioType.GSM -> "GSM"
+                                CellRadioType.WCDMA -> "WCDMA"
+                                CellRadioType.LTE -> "LTE"
+                                CellRadioType.NR -> "NR (5G)"
+                                CellRadioType.CDMA -> "CDMA"
+                                CellRadioType.UNKNOWN -> "UNKNOWN"
+                            },
+                            mcc = t.mcc.toString(),
+                            mnc = t.mnc.toString(),
+                            areaCode = t.lac.toLong(),
+                            cellId = t.cid
+                        )
+                        if (blacklistRegistry.clearAutoBlacklistIfOnlyProviderMiss(k)) {
+                            healed = true
+                        }
+                    }
+                    if (healed) saveBlacklistRegistry(blacklistRegistry)
+                    val newCount = runCatching { countCachedTowers() }.getOrDefault(state.value.cachedTowerCount)
+                    state.value = state.value.copy(
+                        isLoadingNearbyAreaTowers = false,
+                        cachedTowerCount = newCount,
+                        blacklistedCells = blacklistRegistry.blacklistedEntries,
+                        nearbyAreaStatus = res.message
+                    )
+                    onEvent.record(
+                        "CELL",
+                        UiText.get(
+                            isRussian,
+                            "Загружено БС в радиусе (~1.7 км) в базу Room: ${res.towers.size}",
+                            "Loaded nearby area towers (~1.7 km) into Room DB: ${res.towers.size}"
+                        )
+                    )
+                    onTowersLoaded()
+                } else {
+                    state.value = state.value.copy(
+                        isLoadingNearbyAreaTowers = false,
+                        nearbyAreaStatus = res.message
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                if (token === sessionToken) {
+                    state.value = state.value.copy(isLoadingNearbyAreaTowers = false)
+                }
+                throw cancelled
+            } catch (_: Exception) {
+                if (token === sessionToken) {
+                    state.value = state.value.copy(
+                        isLoadingNearbyAreaTowers = false,
+                        nearbyAreaStatus = UiText.get(
+                            isRussian,
+                            "Не удалось загрузить БС в радиусе.",
+                            "Could not load nearby area towers."
+                        )
+                    )
+                }
             }
         }
     }
@@ -806,7 +977,9 @@ internal class CellularViewModel(
 
                     if (finalStatus.state == CellTowerCheckState.VERIFIED) {
                         verifiedCount++
-                        if (blacklistRegistry.missCount(key) > 0) {
+                        if (blacklistRegistry.missCount(key) > 0 ||
+                            blacklistRegistry.clearAutoBlacklistIfOnlyProviderMiss(key)
+                        ) {
                             blacklistRegistry.clearProviderMisses(key)
                             registryDirty = true
                         }
@@ -1209,6 +1382,9 @@ internal class CellularViewModel(
                             checkedAtMs = clockMs(),
                             detail = result.message
                         )
+                        if (blacklistRegistry.clearAutoBlacklistIfOnlyProviderMiss(key)) {
+                            saveBlacklistRegistry(blacklistRegistry)
+                        }
                         blacklistRegistry.clearProviderMisses(key)
                     } else if (result.notFoundInDatabase) {
                         val anchor = resolveBestFakeBsAnchor(statusesOverride = updatedStatuses)
@@ -1425,6 +1601,9 @@ internal class CellularViewModel(
                                 checkedProviders = listOf(sourceLabel(result.source)),
                                 checkedAtMs = now
                             )
+                            if (blacklistRegistry.clearAutoBlacklistIfOnlyProviderMiss(servingKey)) {
+                                saveBlacklistRegistry(blacklistRegistry)
+                            }
                             blacklistRegistry.clearProviderMisses(servingKey)
                         }
                         is CellVerificationResult.UnknownSuspicious -> {
@@ -1676,6 +1855,8 @@ internal class CellularViewModel(
         batchVerifyJob = null
         dumpImportJob?.cancel()
         dumpImportJob = null
+        areaLookupJob?.cancel()
+        areaLookupJob = null
         previousServingRadio = null
         previousSnapshotCells = emptyList()
         changeTimeline.clear()

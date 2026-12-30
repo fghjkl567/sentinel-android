@@ -904,7 +904,7 @@ class SentinelMonitorService : Service() {
                         isServing = cell.registered
                     )
                     anyPersisted = true
-                    if (registry.missCount(key) > 0) {
+                    if (registry.missCount(key) > 0 || registry.clearAutoBlacklistIfOnlyProviderMiss(key)) {
                         registry.clearProviderMisses(key)
                         registryDirty = true
                     }

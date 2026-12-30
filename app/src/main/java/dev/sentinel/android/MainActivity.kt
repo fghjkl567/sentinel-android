@@ -279,6 +279,16 @@ class MainActivity : ComponentActivity() {
                                 sourceLabel = "ROOM_AREA"
                             )
                         }
+                    },
+                    lookupNearbyAreaCells = { key, lat, lon, mcc, mnc ->
+                        OpenCellIdLookup.lookupInArea(
+                            context = app,
+                            apiKey = key,
+                            centerLat = lat,
+                            centerLon = lon,
+                            mcc = mcc,
+                            mnc = mnc
+                        )
                     }
                 )
             }
@@ -446,7 +456,11 @@ class MainActivity : ComponentActivity() {
                                 plottedKeys += keyStr
                                 val is2g = entity.radioType.equals("GSM", ignoreCase = true)
                                 val isBlacklisted = blPolicy.blacklistEnabled && blRegistry.blacklistedEntries.any {
-                                    it.key.mcc.toIntOrNull() == entity.mcc &&
+                                    val isStaleProviderMissOnly = !it.manual &&
+                                        it.reasonCodes.isNotEmpty() &&
+                                        it.reasonCodes.all { code -> code == dev.sentinel.android.cell.CellBlacklistEvaluator.RULE_NOT_FOUND }
+                                    !isStaleProviderMissOnly &&
+                                        it.key.mcc.toIntOrNull() == entity.mcc &&
                                         it.key.mnc.toIntOrNull() == entity.mnc &&
                                         it.key.areaCode == entity.lac.toLong() &&
                                         it.key.cellId == entity.cid
@@ -2176,7 +2190,12 @@ private fun SentinelApp(
                 val mapState = if (moduleConfig.mapLayerEnabled) {
                     val mapVm = mapHandle.get()
                     val st by mapVm.uiState.collectAsStateWithLifecycle()
-                    LaunchedEffect(unlocked, deferredModulesReady, monitorServiceState.lastBgCellSyncEpochMs) {
+                    LaunchedEffect(
+                        unlocked,
+                        deferredModulesReady,
+                        monitorServiceState.lastBgCellSyncEpochMs,
+                        cellularState?.blacklistedCells?.size
+                    ) {
                         if (unlocked && deferredModulesReady) {
                             mapVm.loadCachedTowersFromRoom(
                                 unlocked = true,
@@ -2188,6 +2207,7 @@ private fun SentinelApp(
                     LaunchedEffect(
                         cellularState?.hybridResult,
                         cellularState?.snapshot?.result,
+                        cellularState?.snapshot?.cells,
                         cellularState?.findings,
                         cellularState?.cellCheckStatuses,
                         cellularState?.blacklistedCells
@@ -2291,6 +2311,52 @@ private fun SentinelApp(
                                     risk = MapTowerRisk.SUSPICIOUS_DANGEROUS,
                                     pinId = "ocid_missing_${srv?.mcc}_${srv?.mnc}_${srv?.areaCode}_${srv?.cellId}"
                                 )
+                            }
+                        }
+                        // 4. Project live PCI-only neighbor cells (modem neighbors without global CID/TAC)
+                        //    onto an estimated radar ring around the serving/anchor tower (zero GPS required).
+                        val pciOnlyNeighbors = cState.snapshot.cells
+                            .filter { !it.registered && (it.cellId == null || it.areaCode == null) }
+                            .map {
+                                CellNeighborRadar.NeighborSignalSample(
+                                    technology = it.technology,
+                                    physicalCellId = it.physicalCellId,
+                                    channelNumber = it.channelNumber,
+                                    signalDbm = it.signalDbm
+                                )
+                            }
+                        if (pciOnlyNeighbors.isEmpty()) {
+                            mapVm.replaceEstimatedNeighborPins(emptyList())
+                        } else {
+                            val servingCoords = cState.snapshot.serving?.let { srv ->
+                                val k = if (!srv.mcc.isNullOrBlank() && !srv.mnc.isNullOrBlank() && srv.areaCode != null && srv.cellId != null) {
+                                    dev.sentinel.android.cell.CellTowerKey(srv.technology, srv.mcc, srv.mnc, srv.areaCode, srv.cellId)
+                                } else null
+                                val check = k?.let { cState.cellCheckStatuses[it] }
+                                val cLat = check?.latitude
+                                val cLon = check?.longitude
+                                val oLat = ocid?.latitude
+                                val oLon = ocid?.longitude
+                                when {
+                                    cLat != null && cLon != null -> cLat to cLon
+                                    cState.hybridResult is dev.sentinel.android.cell.CellVerificationResult.Verified ->
+                                        cState.hybridResult.latitude to cState.hybridResult.longitude
+                                    oLat != null && oLon != null -> oLat to oLon
+                                    else -> null
+                                }
+                            }
+                            val fallbackAnchor = servingCoords
+                                ?: mapVm.uiState.value.pins.lastOrNull { !it.isEstimatedNeighbor }?.let { it.latitude to it.longitude }
+                                ?: mapVm.uiState.value.currentLocationPin?.let { it.latitude to it.longitude }
+                            if (fallbackAnchor != null) {
+                                val estimated = CellNeighborRadar.buildEstimatedPins(
+                                    anchorLat = fallbackAnchor.first,
+                                    anchorLon = fallbackAnchor.second,
+                                    neighbors = pciOnlyNeighbors,
+                                    timestampMs = System.currentTimeMillis(),
+                                    isRussian = UiText.isRussian(context)
+                                )
+                                mapVm.replaceEstimatedNeighborPins(estimated)
                             }
                         }
                     }
@@ -3324,6 +3390,32 @@ private fun SentinelApp(
                                             "map" -> if (moduleConfig.mapLayerEnabled && mapState != null) {
                                                 val mapVm = mapHandle.get()
                                                 val isRuNow = UiText.isRussian(context)
+                                                var systemLocationEnabled by remember {
+                                                    mutableStateOf(CellularDiagnostics.isSystemLocationEnabled(context))
+                                                }
+                                                val mapLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                                                DisposableEffect(mapLifecycleOwner, context) {
+                                                    val obs = LifecycleEventObserver { _, event ->
+                                                        if (event == Lifecycle.Event.ON_RESUME) {
+                                                            val prev = systemLocationEnabled
+                                                            val nowEnabled = CellularDiagnostics.isSystemLocationEnabled(context)
+                                                            systemLocationEnabled = nowEnabled
+                                                            if (!prev && nowEnabled && unlocked && cellGranted && moduleConfig.cellularEnabled) {
+                                                                cellularHandle.get().refreshCells(
+                                                                    unlocked = true,
+                                                                    isRussian = UiText.isRussian(context),
+                                                                    regionPreference = moduleConfig.regionPreference,
+                                                                    onEvent = EventSink(::recordEvent)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    mapLifecycleOwner.lifecycle.addObserver(obs)
+                                                    onDispose { mapLifecycleOwner.lifecycle.removeObserver(obs) }
+                                                }
+                                                LaunchedEffect(cellularState?.snapshot?.cells?.size, cellularState?.cellStatus) {
+                                                    systemLocationEnabled = CellularDiagnostics.isSystemLocationEnabled(context)
+                                                }
                                                 val blKeysForMap = remember(cellularState?.blacklistedCells) {
                                                     cellularState?.blacklistedCells?.mapTo(HashSet()) { it.key } ?: emptySet()
                                                 }
@@ -3346,6 +3438,7 @@ private fun SentinelApp(
                                                             check?.state == dev.sentinel.android.cell.CellTowerCheckState.DOWNGRADE_2G
                                                         val badge = check?.badgeLabel(isRuNow) ?: when {
                                                             isBl -> UiText.get(context, "⛔ В чёрном списке", "⛔ Blacklisted")
+                                                            obs.cellId == null && obs.physicalCellId != null -> UiText.get(context, "Радио-сосед (только PCI, без CID)", "Radio neighbor (PCI only, no CID)")
                                                             cState.isBatchVerifyingCells -> UiText.get(context, "Проверка…", "Verifying…")
                                                             else -> UiText.get(context, "Наблюдается", "Observed")
                                                         }
@@ -3359,6 +3452,7 @@ private fun SentinelApp(
                                                             mccMnc = "${obs.mcc ?: "?"}/${obs.mnc ?: "?"}",
                                                             areaCode = obs.areaCode,
                                                             cellId = obs.cellId,
+                                                            physicalCellId = obs.physicalCellId,
                                                             signalDbm = obs.signalDbm,
                                                             statusBadge = badge,
                                                             isDangerous = isDanger,
@@ -3379,6 +3473,34 @@ private fun SentinelApp(
                                             cellScanStatusNotice = cellularState?.cellStatus?.takeIf {
                                                 cellularState.snapshot.cells.isEmpty() && !cellularState.isReadingCells
                                             },
+                                            systemLocationDisabled = !systemLocationEnabled,
+                                            onOpenLocationSettings = {
+                                                runCatching {
+                                                    context.startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                                                }
+                                            },
+                                            isLoadingNearbyAreaTowers = cellularState?.isLoadingNearbyAreaTowers == true,
+                                            nearbyAreaStatus = cellularState?.nearbyAreaStatus,
+                                            onLoadNearbyAreaTowers = if (!BuildConfig.OFFLINE_ONLY && moduleConfig.cellularEnabled && moduleConfig.isEffectivelyEnabled(SentinelModule.OPEN_CELL_ID)) {
+                                                {
+                                                    val anchorPin = mapState.visiblePins.firstOrNull { !it.isEstimatedNeighbor }
+                                                        ?: mapState.currentLocationPin
+                                                    cellularHandle.get().loadNearbyAreaTowersIntoRoom(
+                                                        unlocked = unlocked,
+                                                        isRussian = UiText.isRussian(context),
+                                                        fallbackCenterLat = anchorPin?.latitude,
+                                                        fallbackCenterLon = anchorPin?.longitude,
+                                                        onEvent = EventSink(::recordEvent),
+                                                        onTowersLoaded = {
+                                                            mapVm.loadCachedTowersFromRoom(
+                                                                unlocked = unlocked,
+                                                                isRussian = UiText.isRussian(context),
+                                                                silent = false
+                                                            )
+                                                        }
+                                                    )
+                                                }
+                                            } else null,
                                             cachedRoomTowerCount = cellularState?.cachedTowerCount ?: 0,
                                             nearbyTowers = nearbyItemsForMap,
                                             onScanNearbyTowersNow = if (moduleConfig.cellularEnabled) {

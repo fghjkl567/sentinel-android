@@ -59,4 +59,29 @@ class OpenCellIdMetadataTest {
         assertFalse(valid.fromCache)
         assertFalse(valid.notFoundInDatabase)
     }
+
+    @Test
+    fun parseAreaResponseExtractsValidTowersAndSkipsInvalidEntries() {
+        val json = """
+            {
+              "count": 3,
+              "cells": [
+                {"radio":"LTE","mcc":250,"mnc":1,"lac":1234,"cellid":55501,"lat":55.751,"lon":37.611,"range":650},
+                {"radio":"GSM","mcc":250,"mnc":2,"lac":1234,"cellid":55502,"lat":0.0,"lon":0.0,"range":500},
+                {"radio":"UMTS","mcc":250,"mnc":99,"lac":4321,"cid":55503,"lat":55.759,"lon":37.621,"range":900}
+              ]
+            }
+        """.trimIndent()
+        val parsed = OpenCellIdLookup.parseAreaResponse(json, nowMs = 10_000L, isRussian = false)
+        assertEquals(2, parsed.towers.size)
+        assertEquals(55501L, parsed.towers[0].cid)
+        assertEquals(dev.sentinel.android.cell.CellRadioType.LTE, parsed.towers[0].radioType)
+        assertEquals("OPEN_CELL_ID_AREA", parsed.towers[0].source)
+        assertEquals(55503L, parsed.towers[1].cid)
+        assertEquals(dev.sentinel.android.cell.CellRadioType.WCDMA, parsed.towers[1].radioType)
+
+        val err = OpenCellIdLookup.parseAreaResponse("""{"status":"error","code":2,"message":"bad key"}""", 10_000L, true)
+        assertTrue(err.towers.isEmpty())
+        assertTrue(err.message.contains("API-ключ"))
+    }
 }

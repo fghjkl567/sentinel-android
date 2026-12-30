@@ -21,10 +21,21 @@ internal data class MapLayerUiState(
         get() = allPins.filter { filters.matches(it) }
 
     val safeTowerCount: Int
-        get() = pins.count { it.kind == MapPinKind.CELL_OBSERVATION && it.towerRisk != MapTowerRisk.SUSPICIOUS_DANGEROUS }
+        get() = pins.count {
+            it.kind == MapPinKind.CELL_OBSERVATION &&
+                !it.isEstimatedNeighbor &&
+                it.towerRisk != MapTowerRisk.SUSPICIOUS_DANGEROUS
+        }
 
     val dangerousTowerCount: Int
-        get() = pins.count { it.kind == MapPinKind.CELL_OBSERVATION && it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS }
+        get() = pins.count {
+            it.kind == MapPinKind.CELL_OBSERVATION &&
+                !it.isEstimatedNeighbor &&
+                it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS
+        }
+
+    val estimatedNeighborCount: Int
+        get() = pins.count { it.isEstimatedNeighbor }
 
     companion object {
         const val DEFAULT_MAX_ANNOTATIONS = 100
