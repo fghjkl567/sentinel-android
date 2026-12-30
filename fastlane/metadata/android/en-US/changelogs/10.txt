@@ -1,0 +1,5 @@
+• One-tap GPS-free nearby base-station area loader (~1.7 km radius via OpenCellID cell/getInArea) saving real surrounding towers into the local offline Room DB and plotting them immediately on the map
+• Live modem PCI-only neighbor radar on the map (dashed estimated rings around the serving tower with dBm signal strength even when Android LTE/5G modems omit neighbor CIDs)
+• Prominent top-of-map warning banner with quick shortcut when Android system Location is turned off (auto-refreshes cells upon returning)
+• Automatic healing of stale non-manual provider-miss blacklist entries (`BL_NOT_FOUND_IN_PROVIDERS`) once verified in Room, OpenCellID, BeaconDB, or Unwired Labs
+• Passive background GSM neighbors without anomalous strong signal no longer inflate the suspicious/fake BS list on the map

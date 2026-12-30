@@ -4,6 +4,22 @@
 
 ---
 
+## 0.2.8 (`versionCode 10`)
+
+### RU
+- **Загрузка реальных БС в радиусе ~1.7 км без GPS (`OpenCellID cell/getInArea`):** кнопка «Загрузить БС вокруг (~1.7 км, без GPS)» на карте запрашивает до 50 окрестных вышек вокруг опорной координаты текущей БС или базы Room, сохраняет их локально в Room DB и сразу выводит на карту для офлайн-просмотра и триангуляции (в `offline`-сборке отключено).
+- **Радар живых PCI-соседей модема на карте (`CellNeighborRadar`):** соседние LTE/5G/WCDMA соты, для которых модем Android отдаёт только `PCI/PSC + dBm` без глобального `CID/TAC`, отображаются пунктирными радарными метками вокруг активной вышки с отдельным счётчиком и поддержкой `PCI` в списке вышек рядом.
+- **Явная диагностика системного ограничения Android на карте:** если выключен системный тумблер «Местоположение» (из-за чего ОС скрывает `TelephonyManager.getAllCellInfo()` даже без GPS), предупреждение и кнопка перехода в настройки «Местоположения» показываются прямо над картой с авто-обновлением сот после возврата.
+- **Автоснятие устаревшего авто-ЧС и чистота списка опасных БС:** автоматические записи ЧС, добавленные только из-за временного промаха провайдера (`BL_NOT_FOUND_IN_PROVIDERS`, не вручную и без RF-аномалий), автоматически снимаются при последующем подтверждении вышки в Room / OpenCellID / BeaconDB / Unwired Labs; пассивные GSM-соседи без аномально сильного сигнала (`< -55 dBm`) не попадают в список фейковых/опасных БС.
+
+### EN
+- **GPS-Free Nearby Area Tower Loader (~1.7 km via `OpenCellID cell/getInArea`):** a one-tap button on the Map tab fetches up to 50 real surrounding base stations around the serving/Room reference coordinates (zero GPS required), stores them in the local Room DB, and plots them immediately for offline map browsing and triangulation (disabled in the Offline flavor).
+- **Live PCI-Only Neighbor Radar (`CellNeighborRadar`):** neighbor LTE/5G/WCDMA cells reported by Android modems with only `PCI/PSC + dBm` (no global `CID/TAC`) now appear as distinctive dashed radar markers around the active tower with a dedicated count and `PCI` visibility in the nearby towers list.
+- **Top-of-Map Android Location-Gate Banner:** when Android's system Location toggle is off (causing Android 10+ to return empty `getAllCellInfo()` even without GPS), a concise warning banner and quick settings button appear directly above the map viewport and auto-refresh cells upon return.
+- **Stale Provider-Miss Blacklist Auto-Heal & Cleaner Danger List:** non-manual auto-blacklist entries caused solely by a transient `BL_NOT_FOUND_IN_PROVIDERS` miss automatically clear once the tower is verified in Room / OpenCellID / BeaconDB / Unwired Labs; passive low-signal GSM neighbors no longer inflate the suspicious/fake BS list.
+
+---
+
 ## 0.2.7 (`versionCode 9`)
 
 ### RU

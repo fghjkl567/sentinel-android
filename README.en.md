@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.7"><img src="https://img.shields.io/badge/Release-v0.2.7-006859?style=flat-square" alt="Release v0.2.7"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.8"><img src="https://img.shields.io/badge/Release-v0.2.8-006859?style=flat-square" alt="Release v0.2.8"></a>
   <img src="https://img.shields.io/badge/Android-6.0%2B%20(API%2023--35)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 6.0+ (API 23-35)">
   <img src="https://img.shields.io/badge/Kotlin-2.4%20%C2%B7%20Compose%20M3-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin 2.4 and Jetpack Compose Material 3">
   <img src="https://img.shields.io/badge/Tests-541%20JVM%20%C2%B7%2098%25%20Vault%20JaCoCo-1E3A5F?style=flat-square" alt="541 JVM tests and 98% vault coverage">
@@ -83,7 +83,7 @@ Your logs and provider API keys stay sealed with `AES-256-GCM` and a random 256-
 </table>
 
 - **🎙️ Live Mic-Hijack & Radio-Perimeter Watch:** Get an instant alert on Android 10+ when another app silences your microphone (`isClientSilenced`), audit external audio inputs, spot unknown BLE trackers nearby, inspect Wi-Fi encryption and duplicate SSIDs, and verify FSK beacon detection in one second with the built-in **Self-Test**.
-- **🧩 12 Toggleable Modules & a True Offline Build:** Only the tools you enable ever run. Turning off any module stops its background work and clears its memory right away. Want provable network isolation? Install `sentinel-offline-0.2.7.apk`, compiled without `android.permission.INTERNET`.
+- **🧩 12 Toggleable Modules & a True Offline Build:** Only the tools you enable ever run. Turning off any module stops its background work and clears its memory right away. Want provable network isolation? Install `sentinel-offline-0.2.8.apk`, compiled without `android.permission.INTERNET`.
 - **🔕 Quiet by Default, Honest About Limits:** Background triggers default to calm `NOTIFY_ONLY` alerts and never steal focus from your screen. Sentinel also states its boundaries clearly: ultrasonic sensitivity depends on your handset's microphone, and a single cellular anomaly is a cue to inspect your surroundings rather than proof of interception.
 
 ---
@@ -93,18 +93,18 @@ Your logs and provider API keys stay sealed with `AES-256-GCM` and a random 256-
 **Requires Android 6.0+ (API 23–35).** Runs locally without root access and ships with zero trackers or Google Play Services dependencies.
 
 <p align="left">
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.7/sentinel-0.2.7.apk"><img src="https://img.shields.io/badge/Download_Full_APK-sentinel--0.2.7.apk-006859?style=for-the-badge&logo=android&logoColor=white" alt="Download sentinel-0.2.7.apk"></a>
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.7/sentinel-offline-0.2.7.apk"><img src="https://img.shields.io/badge/Download_Offline_APK-Zero_Internet-1E3A5F?style=for-the-badge&logo=android&logoColor=white" alt="Download sentinel-offline-0.2.7.apk"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.8/sentinel-0.2.8.apk"><img src="https://img.shields.io/badge/Download_Full_APK-sentinel--0.2.8.apk-006859?style=for-the-badge&logo=android&logoColor=white" alt="Download sentinel-0.2.8.apk"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.8/sentinel-offline-0.2.8.apk"><img src="https://img.shields.io/badge/Download_Offline_APK-Zero_Internet-1E3A5F?style=for-the-badge&logo=android&logoColor=white" alt="Download sentinel-offline-0.2.8.apk"></a>
   <a href="docs/obtainium.json"><img src="https://img.shields.io/badge/Obtainium-Auto_Updates-4A5568?style=for-the-badge" alt="Obtainium config"></a>
 </p>
 
 ### Distribution Channels
-- **GitHub Releases (Primary):** Direct signed APKs and `SHA256SUMS.txt` on the [Releases page](https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.7).
+- **GitHub Releases (Primary):** Direct signed APKs and `SHA256SUMS.txt` on the [Releases page](https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.8).
 - **Obtainium:** Import [docs/obtainium.json](docs/obtainium.json) for automatic signed updates straight from GitHub.
 - **F-Droid / IzzyOnDroid:** Fastlane metadata and reproducible offline build commands are ready in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md); repository inclusion is on the roadmap. *(Sentinel is intentionally not published on Google Play.)*
 
 ### Test It in 60 Seconds
-1. **Install the APK** (`sentinel-0.2.7.apk` or `sentinel-offline-0.2.7.apk`) and optionally verify its hash against `SHA256SUMS.txt`.
+1. **Install the APK** (`sentinel-0.2.8.apk` or `sentinel-offline-0.2.8.apk`) and optionally verify its hash against `SHA256SUMS.txt`.
 2. **Tap "10s Wizard"** inside *Settings → Profiles & Auto-Protection* to tune trigger thresholds to your current room.
 3. **Tap "Self-Test"** right underneath to watch FSK ultrasonic detection, PSU hum rejection, and OS permission checks pass in one second.
 
@@ -149,7 +149,7 @@ cd sentinel-android
 | Topic | Document |
 |---|---|
 | Full user guide | [docs/USER_GUIDE.en.md](docs/USER_GUIDE.en.md) |
-| Release history (`0.1.0`–`0.2.7`) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
+| Release history (`0.1.0`–`0.2.8`) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
 | Architecture & file map | [docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md) · [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) |
 | Threat model & privacy policy | [docs/en/THREAT_MODEL_AND_HARDENING.md](docs/en/THREAT_MODEL_AND_HARDENING.md) · [docs/PRIVACY.en.md](docs/PRIVACY.en.md) |
 | Local CI, emulators & signed releases | [docs/DEVELOPMENT.en.md](docs/DEVELOPMENT.en.md) · [docs/RELEASING.en.md](docs/RELEASING.en.md) |

@@ -8,9 +8,9 @@
 
 | Document | Purpose |
 |---|---|
-| [Product overview](../README.en.md) | Sentinel `0.2.7` highlights, downloads and screenshots. |
+| [Product overview](../README.en.md) | Sentinel `0.2.8` highlights, downloads and screenshots. |
 | [User guide](USER_GUIDE.en.md) | Installation, Auto-Profile, 3-band calibration, cellular, PIN and backups. |
-| [Changelog](CHANGELOG.md) | Release history from `0.1.0` to `0.2.7`. |
+| [Changelog](CHANGELOG.md) | Release history from `0.1.0` to `0.2.8`. |
 | [Distribution & Obtainium](DISTRIBUTION.md) | Release channels, signature verification and [obtainium.json](obtainium.json). |
 | [Reporting issues](REPORTING.en.md) | How to safely report bugs or security vulnerabilities. |
 
