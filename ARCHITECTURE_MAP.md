@@ -1,6 +1,6 @@
 # Карта архитектуры Sentinel Android
 
-Актуально для `0.2.8` (`versionCode = 10`, `:app` + чистый Kotlin/JVM `:core:model`, namespace `dev.sentinel.android`, `minSdk 23`, `compileSdk`/`targetSdk 35`, JDK 17).
+Актуально для `0.2.9` (`versionCode = 11`, `:app` + чистый Kotlin/JVM `:core:model`, namespace `dev.sentinel.android`, `minSdk 23`, `compileSdk`/`targetSdk 35`, JDK 17).
 
 ## 1. Стек, манифест и сборка
 
@@ -8,7 +8,7 @@
 - **UI:** Jetpack Compose (`compose-bom:2024.12.01`), Material 3, `activity-compose:1.10.0`, 5 вкладок (`Обзор`, `Звук`, `Сеть`, `Приватность`, `Настройки`), 8 палитр (`AMOLED Кобальт` по умолчанию, включая `Хакерская`), перетаскиваемые и сворачиваемые карточки (`ReorderableCardSlot` + `CardOrderConfig`), сквозной поиск по вкладкам (`TabSearchEngine`).
 - **Жизненный цикл и асинхронность:** `lifecycle-runtime-ktx`, `lifecycle-runtime-compose`, `lifecycle-viewmodel-ktx`, `lifecycle-process` (`2.8.7`), `kotlinx-coroutines-android:1.9.0`.
 - **Локальная БД и сеть (строго opt-in):** Room `2.8.5` (SQLite, составной индекс `(mcc, mnc, lac, cid)`), Retrofit `3.0.0` (международные провайдеры BeaconDB → Unwired Labs, редиректы отключены).
-- **Тесты:** `541` JVM-тест (`177` в `:core:model` + `364` в `:app` на JUnit 4, MockK `1.14.13`, `kotlinx-coroutines-test:1.9.0`, Robolectric `4.14.1` API 34, включая `Top25DeviceMatrixTest`), JaCoCo `98.0%` строк / `87.2%` ветвей на 8 критичных криптоклассах, `0` ошибок Lint, `AndroidKeyStoreIntegrationTest` на AOSP API 23 / 34 / 35.
+- **Тесты:** `568` JVM-тестов (`184` в `:core:model` + `384` в `:app` на JUnit 4, MockK `1.14.13`, `kotlinx-coroutines-test:1.9.0`, Robolectric `4.14.1` API 34, включая `Top25DeviceMatrixTest`), JaCoCo `98.0%` строк / `87.2%` ветвей на 8 критичных криптоклассах, `0` ошибок Lint, `AndroidKeyStoreIntegrationTest` на AOSP API 23 / 34 / 35.
 - **Манифест и разрешения** ([AndroidManifest.xml](app/src/main/AndroidManifest.xml)):
   - `MainActivity` + 4 `activity-alias` для маскировки лаунчера (`Sentinel`, `Equalizer`, `Notes`, `Calculator`).
   - 3 сервиса (`exported="false"`): `SentinelMonitorService` (`foregroundServiceType="microphone"`), `AudioMaskingService` (`foregroundServiceType="mediaPlayback"`), `LocalDnsVpnService` (`BIND_VPN_SERVICE`); опциональный `SentinelDeviceAdminReceiver` (`BIND_DEVICE_ADMIN`).
@@ -27,8 +27,8 @@
 | **Криптохранилище, блокировка и Duress (`:app`)** | `AppLockStore.kt`, `LockSession.kt`, `CredentialCommit.kt`, `DuressPinPolicy.kt`, `DuressAndGuestPinStore.kt`, `DuressDestructionCoordinator.kt`, `EmergencyContactNotifier.kt`, `DeviceWipeCoordinator.kt`, `SentinelDeviceAdminReceiver.kt`, `ProfileBackupCrypto.kt`, `EventLogger.kt`, `EncryptedVaultStore.kt`, `PinEncryptedVaultStore.kt`, `VaultKeyManager.kt`, `VaultMigrationCoordinator.kt`, `VaultDestructionMarker.kt`, `KeyStoreBridge.kt`, `Pbkdf2HmacSha256.kt` | PIN-вход (PBKDF2-HMAC-SHA-256 310k + Keystore HMAC), эскалация задержек, AES-256-GCM журнал с PIN-обёрткой случайного DEK, crash-safe миграция (манифесты `v2`/`v3`), fail-closed маркер уничтожения, Экстренная блокировка, Гостевой PIN, необратимый Duress Mode, шифрованные бэкапы `.sprofile` и `.skeys` |
 
 **Тестовые наборы:**
-- `core/model/src/test/` — 172 быстрых pure-Kotlin JVM-теста алгоритмов, DSP, калибровки, сотовых эвристик, бэкапов и парсеров.
-- `app/src/test/` — 363 JVM и Robolectric (API 34) теста (включая `SoftwareKeys`, `VaultFailureAndBackupMatrixTest`, `DuressAndGuestSecurityTest`, `PrivacyBoundaryAuditTest`, `HybridCellRepositoryTest`, `Top25DeviceMatrixTest`).
+- `core/model/src/test/` — 184 быстрых pure-Kotlin JVM-теста алгоритмов, DSP, калибровки, сотовых эвристик, бэкапов и парсеров.
+- `app/src/test/` — 384 JVM и Robolectric (API 34) теста (включая `SoftwareKeys`, `VaultFailureAndBackupMatrixTest`, `DuressAndGuestSecurityTest`, `PrivacyBoundaryAuditTest`, `HybridCellRepositoryTest`, `Top25DeviceMatrixTest`).
 - `app/src/androidTest/` — инструментальные тесты реального `AndroidKeyStore` (`AndroidKeyStoreIntegrationTest`).
 - `app/src/deviceTest/` — аппаратные тесты аудио (`AudioDiagnosticsTest`, `AudioHardwareCapabilitiesInstrumentedTest`).
 
@@ -62,6 +62,6 @@
 
 ## 6. Проверки и контроль качества
 
-- `./gradlew fastCheck` — `:core:model:test` (`172`) + `:app:testDebugUnitTest` (`363`) → `jacocoTestReport` + `jacocoTestCoverageVerification` (порог `>= 80%` строк и ветвей по 8 критичным классам vault/PIN, фактически **98.0% / 87.3%**) → `lintDebug` (`0` ошибок).
+- `./gradlew fastCheck` — `:core:model:test` (`184`) + `:app:testDebugUnitTest` (`384`) → `jacocoTestReport` + `jacocoTestCoverageVerification` (порог `>= 80%` строк и ветвей по 8 критичным классам vault/PIN, фактически **98.0% / 87.2%**) → `lintDebug` (`0` ошибок).
 - `scripts/run-local-ci.sh [--offline]` — `fastCheck` + `AndroidKeyStoreIntegrationTest` на выделенных AOSP-эмуляторах API 23 / 34 / 35.
 - `python3 -m unittest discover -s tools` — валидация ссылок документации, реестра компонентов `ARCHITECTURE*.md`, паритета ADR и вспомогательных инструментов.

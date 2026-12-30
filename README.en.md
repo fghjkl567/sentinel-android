@@ -13,10 +13,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.8"><img src="https://img.shields.io/badge/Release-v0.2.8-006859?style=flat-square" alt="Release v0.2.8"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.9"><img src="https://img.shields.io/badge/Release-v0.2.9-006859?style=flat-square" alt="Release v0.2.9"></a>
   <img src="https://img.shields.io/badge/Android-6.0%2B%20(API%2023--35)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 6.0+ (API 23-35)">
   <img src="https://img.shields.io/badge/Kotlin-2.4%20%C2%B7%20Compose%20M3-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin 2.4 and Jetpack Compose Material 3">
-  <img src="https://img.shields.io/badge/Tests-541%20JVM%20%C2%B7%2098%25%20Vault%20JaCoCo-1E3A5F?style=flat-square" alt="541 JVM tests and 98% vault coverage">
+  <img src="https://img.shields.io/badge/Tests-568%20JVM%20%C2%B7%2098%25%20Vault%20JaCoCo-1E3A5F?style=flat-square" alt="568 JVM tests and 98% vault coverage">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-The%20Unlicense-4A5568?style=flat-square" alt="License: The Unlicense"></a>
 </p>
 
@@ -83,7 +83,7 @@ Your logs and provider API keys stay sealed with `AES-256-GCM` and a random 256-
 </table>
 
 - **🎙️ Live Mic-Hijack & Radio-Perimeter Watch:** Get an instant alert on Android 10+ when another app silences your microphone (`isClientSilenced`), audit external audio inputs, spot unknown BLE trackers nearby, inspect Wi-Fi encryption and duplicate SSIDs, and verify FSK beacon detection in one second with the built-in **Self-Test**.
-- **🧩 12 Toggleable Modules & a True Offline Build:** Only the tools you enable ever run. Turning off any module stops its background work and clears its memory right away. Want provable network isolation? Install `sentinel-offline-0.2.8.apk`, compiled without `android.permission.INTERNET`.
+- **🧩 12 Toggleable Modules & a True Offline Build:** Only the tools you enable ever run. Turning off any module stops its background work and clears its memory right away. Want provable network isolation? Install `sentinel-offline-0.2.9.apk`, compiled without `android.permission.INTERNET`.
 - **🔕 Quiet by Default, Honest About Limits:** Background triggers default to calm `NOTIFY_ONLY` alerts and never steal focus from your screen. Sentinel also states its boundaries clearly: ultrasonic sensitivity depends on your handset's microphone, and a single cellular anomaly is a cue to inspect your surroundings rather than proof of interception.
 
 ---
@@ -93,18 +93,18 @@ Your logs and provider API keys stay sealed with `AES-256-GCM` and a random 256-
 **Requires Android 6.0+ (API 23–35).** Runs locally without root access and ships with zero trackers or Google Play Services dependencies.
 
 <p align="left">
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.8/sentinel-0.2.8.apk"><img src="https://img.shields.io/badge/Download_Full_APK-sentinel--0.2.8.apk-006859?style=for-the-badge&logo=android&logoColor=white" alt="Download sentinel-0.2.8.apk"></a>
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.8/sentinel-offline-0.2.8.apk"><img src="https://img.shields.io/badge/Download_Offline_APK-Zero_Internet-1E3A5F?style=for-the-badge&logo=android&logoColor=white" alt="Download sentinel-offline-0.2.8.apk"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.9/sentinel-0.2.9.apk"><img src="https://img.shields.io/badge/Download_Full_APK-sentinel--0.2.9.apk-006859?style=for-the-badge&logo=android&logoColor=white" alt="Download sentinel-0.2.9.apk"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.9/sentinel-offline-0.2.9.apk"><img src="https://img.shields.io/badge/Download_Offline_APK-Zero_Internet-1E3A5F?style=for-the-badge&logo=android&logoColor=white" alt="Download sentinel-offline-0.2.9.apk"></a>
   <a href="docs/obtainium.json"><img src="https://img.shields.io/badge/Obtainium-Auto_Updates-4A5568?style=for-the-badge" alt="Obtainium config"></a>
 </p>
 
 ### Distribution Channels
-- **GitHub Releases (Primary):** Direct signed APKs and `SHA256SUMS.txt` on the [Releases page](https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.8).
+- **GitHub Releases (Primary):** Direct signed APKs and `SHA256SUMS.txt` on the [Releases page](https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.9).
 - **Obtainium:** Import [docs/obtainium.json](docs/obtainium.json) for automatic signed updates straight from GitHub.
 - **F-Droid / IzzyOnDroid:** Fastlane metadata and reproducible offline build commands are ready in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md); repository inclusion is on the roadmap. *(Sentinel is intentionally not published on Google Play.)*
 
 ### Test It in 60 Seconds
-1. **Install the APK** (`sentinel-0.2.8.apk` or `sentinel-offline-0.2.8.apk`) and optionally verify its hash against `SHA256SUMS.txt`.
+1. **Install the APK** (`sentinel-0.2.9.apk` or `sentinel-offline-0.2.9.apk`) and optionally verify its hash against `SHA256SUMS.txt`.
 2. **Tap "10s Wizard"** inside *Settings → Profiles & Auto-Protection* to tune trigger thresholds to your current room.
 3. **Tap "Self-Test"** right underneath to watch FSK ultrasonic detection, PSU hum rejection, and OS permission checks pass in one second.
 
@@ -123,7 +123,7 @@ Sentinel is structured as a lean, two-module Kotlin project built for auditabili
 | **Android App (`:app`)** | Kotlin `2.4.21`, Jetpack Compose (`compose-bom:2024.12.01`, Material 3), `minSdk 23` / `targetSdk 35`, manual DI with lazy ViewModel creation (`LazyModelHandle`), `kotlinx-coroutines-android:1.9.0`. |
 | **Storage & Opt-In Network** | Room `2.8.5` indexed SQLite cell-tower cache, Retrofit `3.0.0` (strictly opt-in BeaconDB → Unwired Labs fallback, HTTP redirects disabled), `allowBackup="false"`, and `data_extraction_rules.xml` excluding cloud/device transfers. |
 | **Vault Cryptography** | `AndroidKeyStore` (`AES-256-GCM` + non-exportable HMAC pepper), `PBKDF2-HMAC-SHA-256` (310k iterations), crash-safe `AtomicFile` migration manifests (`v2`/`v3`), and fail-closed `VaultDestructionMarker`. |
-| **Automated Quality Gates** | `541` JVM unit tests (`JUnit 4`, `MockK 1.14.13`, `Robolectric 4.14.1` API 34), JaCoCo `98.0%` line / `87.2%` branch coverage on the 8 critical vault/PIN classes (enforced `>= 80%`), `0` Android Lint errors, and `AndroidKeyStoreIntegrationTest` verified on AOSP API 23, 34, and 35. |
+| **Automated Quality Gates** | `568` JVM unit tests (`JUnit 4`, `MockK 1.14.13`, `Robolectric 4.14.1` API 34), JaCoCo `98.0%` line / `87.2%` branch coverage on the 8 critical vault/PIN classes (enforced `>= 80%`), `0` Android Lint errors, and `AndroidKeyStoreIntegrationTest` verified on AOSP API 23, 34, and 35. |
 
 ### Build Locally
 
@@ -133,7 +133,7 @@ Requires **JDK 17** and Android SDK Platform 35 (Build Tools 34.0.0). The repo i
 git clone https://github.com/fghjkl567/sentinel-android.git
 cd sentinel-android
 
-# Run all 541 JVM tests, JaCoCo coverage gate, and Android Lint
+# Run all 568 JVM tests, JaCoCo coverage gate, and Android Lint
 ./gradlew fastCheck
 
 # Build the Full debug APK
@@ -149,7 +149,7 @@ cd sentinel-android
 | Topic | Document |
 |---|---|
 | Full user guide | [docs/USER_GUIDE.en.md](docs/USER_GUIDE.en.md) |
-| Release history (`0.1.0`–`0.2.8`) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
+| Release history (`0.1.0`–`0.2.9`) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
 | Architecture & file map | [docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md) · [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) |
 | Threat model & privacy policy | [docs/en/THREAT_MODEL_AND_HARDENING.md](docs/en/THREAT_MODEL_AND_HARDENING.md) · [docs/PRIVACY.en.md](docs/PRIVACY.en.md) |
 | Local CI, emulators & signed releases | [docs/DEVELOPMENT.en.md](docs/DEVELOPMENT.en.md) · [docs/RELEASING.en.md](docs/RELEASING.en.md) |
@@ -179,7 +179,7 @@ cd sentinel-android
 Found an odd modem quirk on your phone, spotted a UI edge case, or have an idea for a new check? Issues, pull requests, and real-world feedback are always welcome.
 
 - **Bug reports & security disclosures:** Check [docs/REPORTING.en.md](docs/REPORTING.en.md) before posting so sensitive details (real PINs, API keys, Cell IDs, or coordinates) stay out of public logs.
-- **Want to hack on the code?** Run `./gradlew fastCheck` before opening a PR to keep all 541 unit tests, Lint checks, and the 80%+ vault JaCoCo gate green.
+- **Want to hack on the code?** Run `./gradlew fastCheck` before opening a PR to keep all 568 unit tests, Lint checks, and the 80%+ vault JaCoCo gate green.
 - **Like what Sentinel stands for?** Leave a ⭐️ on GitHub so more people looking for transparent, local-first Android privacy tools can find it.
 
 ---

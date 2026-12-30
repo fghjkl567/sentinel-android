@@ -1,0 +1,5 @@
+• Interactive BS map: smooth panning, pinch-to-zoom, one-tap "Center" reset button, and tap-to-inspect tower card (status badge, coordinates, accuracy, haversine distance, and external map link)
+• Real-tower map focus priority over estimated PCI radar markers plus configurable GPS-free nearby area tower auto-preload triggered on >= 1.2 km movement (forced off in Offline builds)
+• Configuration-change & rotation state preservation (`rememberSaveable`) for active tab, Settings subcategory, tab search queries, and startup prompt flag
+• Compact Landscape map header with inline search button for a dramatically taller interactive map viewport
+• Fixed "Map" subtab navigation staying on Network instead of jumping to Overview, hid bottom navigation bar when the soft keyboard (IME) is open, guarded whitespace-only search input, added Settings quick-jump scroll cue, and closed `errorStream` in map tile downloads

@@ -4,6 +4,22 @@
 
 ---
 
+## 0.2.9 (`versionCode 11`)
+
+### RU
+- **Интерактивная карта БС и карточка-инспектор вышки (`MapLayerScreen`):** плавное перетаскивание карты, масштабирование щипком (`pinch-to-zoom`), кнопка быстрого сброса `⌖ Центр` и нажатие на любой маркер для открытия карточки вышки (статус, подпись, координаты, точность, дистанция по формуле гаверсинусов и открытие во внешней карте).
+- **Приоритет реальной вышки и умная автоподгрузка района без GPS:** `MapInitialFocusMode.resolveFocusPin` фокусирует карту на реальных вышках (`!isEstimatedNeighbor`) вместо оценочных PCI-меток радара; добавлена настраиваемая опция `autoLoadNearbyAreaTowers` (порог смещения `>= 1.2 км`, в `offline`-сборке принудительно отключена).
+- **Сохранение состояния при повороте и компактный Landscape:** активная вкладка, подкатегория настроек, поисковые запросы и флаг стартового диалога сохраняются через `rememberSaveable`; в альбомной ориентации шапка карты сжимается в одну строку с встроенным чипом «Поиск», освобождая рабочую высоту холста.
+- **Исправления навигации, клавиатуры (IME) и сетевых ресурсов:** исправлен переход по субвкладке `Карта` внутри `Сети` (больше не перебрасывает на `Обзор`), нижняя панель навигации скрывается при открытой клавиатуре (`WindowInsets.ime`), `TabSearchBar` игнорирует чисто пробельный ввод, в Настройках добавлен визуальный индикатор горизонтального скролла чипов `›`, а в `MapTileLoader` закрывается `conn.errorStream` при ошибках HTTP.
+
+### EN
+- **Interactive BS Map & Tower Inspector Card (`MapLayerScreen`):** smooth pan gestures, pinch-to-zoom, one-tap `Center` reset button, and tap-to-inspect pin hit-testing opening a detailed tower card (status badge, label, coordinates, accuracy, haversine distance, and external map link).
+- **Real-Tower Focus Priority & Distance-Gated GPS-Free Area Preload:** `MapInitialFocusMode.resolveFocusPin` prioritizes real base stations (`!isEstimatedNeighbor`) over estimated PCI radar rings; added configurable `autoLoadNearbyAreaTowers` triggered on `>= 1.2 km` movement (forced `false` in Offline builds).
+- **Rotation State Preservation & Compact Landscape Map:** active tab, Settings subcategory, tab search queries, and startup prompt dismissal persist across screen rotation via `rememberSaveable`; Landscape collapses the Map header into a single compact row with an inline Search chip for a much taller interactive viewport.
+- **Navigation, IME & Resource-Cleanup Fixes:** fixed `Map` subtab navigation staying on Network instead of redirecting to Overview, hid `bottomBar` while IME is open (`WindowInsets.ime`), guarded `TabSearchBar` against whitespace-only input, added a `›` scroll cue on Settings category chips, and closed `conn.errorStream` on non-200 HTTP responses in `MapTileLoader`.
+
+---
+
 ## 0.2.8 (`versionCode 10`)
 
 ### RU

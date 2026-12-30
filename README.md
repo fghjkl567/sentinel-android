@@ -13,10 +13,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.8"><img src="https://img.shields.io/badge/Release-v0.2.8-006859?style=flat-square" alt="Релиз v0.2.8"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.9"><img src="https://img.shields.io/badge/Release-v0.2.9-006859?style=flat-square" alt="Релиз v0.2.9"></a>
   <img src="https://img.shields.io/badge/Android-6.0%2B%20(API%2023--35)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 6.0+ (API 23-35)">
   <img src="https://img.shields.io/badge/Kotlin-2.4%20%C2%B7%20Compose%20M3-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin 2.4 и Jetpack Compose Material 3">
-  <img src="https://img.shields.io/badge/Tests-541%20JVM%20%C2%B7%2098%25%20Vault%20JaCoCo-1E3A5F?style=flat-square" alt="541 JVM-тест и 98% покрытия криптоядра">
+  <img src="https://img.shields.io/badge/Tests-568%20JVM%20%C2%B7%2098%25%20Vault%20JaCoCo-1E3A5F?style=flat-square" alt="568 JVM-тестов и 98% покрытия криптоядра">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-The%20Unlicense-4A5568?style=flat-square" alt="Лицензия: The Unlicense"></a>
 </p>
 
@@ -83,7 +83,7 @@
 </table>
 
 - **🎙️ Детектор перехвата микрофона и радиопериметр:** На Android 10+ Sentinel сразу предупредит, если другая программа перехватила микрофон (`isClientSilenced`), без дополнительных разрешений. Дополнительно доступны аудит внешних аудиовходов, пассивный поиск неизвестных BLE-трекеров, инспектор Wi-Fi и **Самотест за 1 секунду** для проверки FSK-детектора и прав системы.
-- **🧩 12 независимых модулей и честная Offline-сборка:** В приложении работает только то, что вы оставили включённым. Выключенный модуль моментально освобождает память и останавливает фоновые задачи. Нужна полная сетевая изоляция? Ставьте `sentinel-offline-0.2.8.apk` без `android.permission.INTERNET` в манифесте.
+- **🧩 12 независимых модулей и честная Offline-сборка:** В приложении работает только то, что вы оставили включённым. Выключенный модуль моментально освобождает память и останавливает фоновые задачи. Нужна полная сетевая изоляция? Ставьте `sentinel-offline-0.2.9.apk` без `android.permission.INTERNET` в манифесте.
 - **🔕 Тишина по умолчанию и честные границы:** Фоновые триггеры по умолчанию отправляют спокойное уведомление (`NOTIFY_ONLY`) и не перехватывают открытый экран. Sentinel прямо говорит о физических рамках: дальность приёма ультразвука зависит от микрофона конкретной модели, а единичная сотовая аномалия служит поводом осмотреться, а не доказательством перехвата.
 
 ---
@@ -93,18 +93,18 @@
 **Требуется Android 6.0+ (API 23–35).** Работает локально без root, с нулём трекеров и без привязки к сервисам Google Play.
 
 <p align="left">
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.8/sentinel-0.2.8.apk"><img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C_Full_APK-sentinel--0.2.8.apk-006859?style=for-the-badge&logo=android&logoColor=white" alt="Скачать sentinel-0.2.8.apk"></a>
-  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.8/sentinel-offline-0.2.8.apk"><img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C_Offline_APK-%D0%91%D0%B5%D0%B7_%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D0%BD%D0%B5%D1%82%D0%B0-1E3A5F?style=for-the-badge&logo=android&logoColor=white" alt="Скачать sentinel-offline-0.2.8.apk"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.9/sentinel-0.2.9.apk"><img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C_Full_APK-sentinel--0.2.9.apk-006859?style=for-the-badge&logo=android&logoColor=white" alt="Скачать sentinel-0.2.9.apk"></a>
+  <a href="https://github.com/fghjkl567/sentinel-android/releases/download/v0.2.9/sentinel-offline-0.2.9.apk"><img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C_Offline_APK-%D0%91%D0%B5%D0%B7_%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D0%BD%D0%B5%D1%82%D0%B0-1E3A5F?style=for-the-badge&logo=android&logoColor=white" alt="Скачать sentinel-offline-0.2.9.apk"></a>
   <a href="docs/obtainium.json"><img src="https://img.shields.io/badge/Obtainium-%D0%90%D0%B2%D1%82%D0%BE%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-4A5568?style=for-the-badge" alt="Конфиг Obtainium"></a>
 </p>
 
 ### Каналы распространения
-- **GitHub Releases (основной):** прямые подписанные APK и `SHA256SUMS.txt` на [странице релиза](https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.8).
+- **GitHub Releases (основной):** прямые подписанные APK и `SHA256SUMS.txt` на [странице релиза](https://github.com/fghjkl567/sentinel-android/releases/tag/v0.2.9).
 - **Obtainium:** импортируйте [docs/obtainium.json](docs/obtainium.json), чтобы получать подписанные обновления напрямую с GitHub.
 - **F-Droid / IzzyOnDroid:** метаданные Fastlane и воспроизводимая офлайн-сборка уже готовы ([docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)); публикация в каталоге в планах. *(В Google Play приложение намеренно не размещается.)*
 
 ### Проверка работы за 60 секунд
-1. **Установите APK** (`sentinel-0.2.8.apk` или автономную `sentinel-offline-0.2.8.apk`) и при желании сверьте хэш с `SHA256SUMS.txt`.
+1. **Установите APK** (`sentinel-0.2.9.apk` или автономную `sentinel-offline-0.2.9.apk`) и при желании сверьте хэш с `SHA256SUMS.txt`.
 2. **Нажмите «Мастер 10 с»** в разделе *Настройки → Профили и автозащита*, чтобы пороги подстроились под акустику помещения.
 3. **Запустите «Самотест»** прямо ниже и за секунду убедитесь, что детектор FSK-маяка, фильтр гула БП и проверки прав ОС работают штатно.
 
@@ -123,7 +123,7 @@
 | **Android-приложение (`:app`)** | Kotlin `2.4.21`, Jetpack Compose (`compose-bom:2024.12.01`, Material 3), `minSdk 23` / `targetSdk 35`, ручное связывание зависимостей с ленивым созданием ViewModel (`LazyModelHandle`), `kotlinx-coroutines-android:1.9.0`. |
 | **Хранение и opt-in сеть** | Локальная БД Room `2.8.5` с индексом по вышкам, Retrofit `3.0.0` (строго opt-in цепочка BeaconDB → Unwired Labs с отключёнными редиректами), `allowBackup="false"` и `data_extraction_rules.xml` с запретом облачного бэкапа и переноса. |
 | **Криптография хранилища** | `AndroidKeyStore` (`AES-256-GCM` + неэкспортируемый HMAC-ключ), `PBKDF2-HMAC-SHA-256` (310 000 итераций), атомарная миграция `AtomicFile` (манифесты `v2`/`v3`) и fail-closed `VaultDestructionMarker`. |
-| **Контур проверок** | `541` JVM-тест (`JUnit 4`, `MockK 1.14.13`, `Robolectric 4.14.1` API 34), JaCoCo `98.0%` строк / `87.2%` ветвей по 8 критичным классам vault/PIN (порог `>= 80%`), `0` ошибок Android Lint и `AndroidKeyStoreIntegrationTest` на AOSP API 23, 34 и 35. |
+| **Контур проверок** | `568` JVM-тестов (`JUnit 4`, `MockK 1.14.13`, `Robolectric 4.14.1` API 34), JaCoCo `98.0%` строк / `87.2%` ветвей по 8 критичным классам vault/PIN (порог `>= 80%`), `0` ошибок Android Lint и `AndroidKeyStoreIntegrationTest` на AOSP API 23, 34 и 35. |
 
 ### Локальная сборка
 
@@ -133,7 +133,7 @@
 git clone https://github.com/fghjkl567/sentinel-android.git
 cd sentinel-android
 
-# Прогон всех 541 JVM-тестов, проверка покрытия JaCoCo и Android Lint
+# Прогон всех 568 JVM-тестов, проверка покрытия JaCoCo и Android Lint
 ./gradlew fastCheck
 
 # Сборка полной отладочной версии (Full APK)
@@ -149,7 +149,7 @@ cd sentinel-android
 | Раздел | Документ |
 |---|---|
 | Подробное руководство пользователя | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) |
-| Полная история версий (`0.1.0`–`0.2.8`) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
+| Полная история версий (`0.1.0`–`0.2.9`) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
 | Архитектура и карта исходников | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) |
 | Модель угроз и политика приватности | [docs/THREAT_MODEL_AND_HARDENING.md](docs/THREAT_MODEL_AND_HARDENING.md) · [docs/PRIVACY.md](docs/PRIVACY.md) |
 | Локальный CI, эмуляторы и релиз | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [docs/RELEASING.md](docs/RELEASING.md) |
@@ -179,7 +179,7 @@ cd sentinel-android
 Заметили особенность модема на своей модели смартфона, нашли баг в интерфейсе или хотите предложить новую проверку? Pull request, баг-репорты и живая обратная связь всегда приветствуются.
 
 - **Ошибки и уязвимости:** загляните в [docs/REPORTING.md](docs/REPORTING.md) перед отправкой, чтобы реальные PIN, API-ключи, Cell ID или координаты не попали в публичные логи.
-- **Планируете правку кода?** Запустите `./gradlew fastCheck` перед PR, чтобы 541 тест, Android Lint и порог 80%+ покрытия JaCoCo оставались зелёными.
+- **Планируете правку кода?** Запустите `./gradlew fastCheck` перед PR, чтобы 568 тестов, Android Lint и порог 80%+ покрытия JaCoCo оставались зелёными.
 - **Проект оказался полезен?** Поставьте ⭐️ репозиторию на GitHub, чтобы другие пользователи в поиске открытых инструментов приватности для Android могли его найти.
 
 ---
