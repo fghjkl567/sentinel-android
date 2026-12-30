@@ -313,15 +313,16 @@ class CellBlacklistRegistry(
             else -> "${existing.reasonSummary}; $extraSummary"
         }
         val hasNewCoords = latitude != null && longitude != null && latitude.isFinite() && longitude.isFinite()
+        val acceptCoords = hasNewCoords && (!existing.hasCoordinates || locationSourceRank(locationSource) >= locationSourceRank(existing.locationSource))
         val updated = existing.copy(
             reasonCodes = existing.reasonCodes + extraReasons,
             reasonSummary = mergedSummary,
             lastSeenAtMs = nowMs,
             hitCount = existing.hitCount + 1,
-            latitude = if (hasNewCoords) latitude else existing.latitude,
-            longitude = if (hasNewCoords) longitude else existing.longitude,
-            accuracyMeters = if (hasNewCoords) accuracyMeters else existing.accuracyMeters,
-            locationSource = if (hasNewCoords) locationSource else existing.locationSource
+            latitude = if (acceptCoords) latitude else existing.latitude,
+            longitude = if (acceptCoords) longitude else existing.longitude,
+            accuracyMeters = if (acceptCoords) accuracyMeters else existing.accuracyMeters,
+            locationSource = if (acceptCoords) locationSource else existing.locationSource
         )
         blacklisted[key] = updated
         return updated
@@ -342,16 +343,17 @@ class CellBlacklistRegistry(
         val existing = blacklisted[key]
         val hasNewCoords = latitude != null && longitude != null && latitude.isFinite() && longitude.isFinite()
         val entry = if (existing != null) {
+            val acceptCoords = hasNewCoords && (!existing.hasCoordinates || locationSourceRank(locationSource) >= locationSourceRank(existing.locationSource))
             existing.copy(
                 reasonCodes = existing.reasonCodes + reasonCodes,
                 reasonSummary = reasonSummary.ifBlank { existing.reasonSummary },
                 lastSeenAtMs = nowMs,
                 hitCount = existing.hitCount + 1,
                 manual = existing.manual || manual,
-                latitude = if (hasNewCoords) latitude else existing.latitude,
-                longitude = if (hasNewCoords) longitude else existing.longitude,
-                accuracyMeters = if (hasNewCoords) accuracyMeters else existing.accuracyMeters,
-                locationSource = if (hasNewCoords) locationSource else existing.locationSource
+                latitude = if (acceptCoords) latitude else existing.latitude,
+                longitude = if (acceptCoords) longitude else existing.longitude,
+                accuracyMeters = if (acceptCoords) accuracyMeters else existing.accuracyMeters,
+                locationSource = if (acceptCoords) locationSource else existing.locationSource
             )
         } else {
             BlacklistedCellEntry(
@@ -390,6 +392,36 @@ class CellBlacklistRegistry(
             locationSource = locationSource
         )
         return true
+    }
+
+    fun updateCoordinatesIfBetter(
+        key: CellTowerKey,
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Int?,
+        locationSource: String?
+    ): Boolean {
+        if (!latitude.isFinite() || !longitude.isFinite()) return false
+        val existing = blacklisted[key] ?: return false
+        val shouldReplace = !existing.hasCoordinates ||
+            locationSourceRank(locationSource) >= locationSourceRank(existing.locationSource)
+        if (!shouldReplace) return false
+        blacklisted[key] = existing.copy(
+            latitude = latitude,
+            longitude = longitude,
+            accuracyMeters = accuracyMeters,
+            locationSource = locationSource
+        )
+        return true
+    }
+
+    private fun locationSourceRank(source: String?): Int = when (source?.uppercase()) {
+        null, "" -> 0
+        "ROOM_AREA", "NEIGHBOR_BS" -> 1
+        "NET" -> 2
+        "TRIANGULATION" -> 3
+        "GPS", "BS", "ROOM", "BEACONDB", "OPENCELLID", "UNWIRED LABS" -> 4
+        else -> 2
     }
 
     fun removeFromBlacklist(key: CellTowerKey): Boolean {

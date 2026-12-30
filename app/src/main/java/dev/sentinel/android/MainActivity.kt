@@ -265,16 +265,19 @@ class MainActivity : ComponentActivity() {
                                     sourceLabel = if (bestOs.provider == android.location.LocationManager.GPS_PROVIDER) "GPS" else "NET"
                                 )
                             }
-                            val recentRoom = runCatching { cellDb.cellTowerDao().listRecent(1).firstOrNull() }.getOrNull()
-                            if (recentRoom != null) {
-                                return@withContext SightingCoordinate(
-                                    latitude = recentRoom.latitude,
-                                    longitude = recentRoom.longitude,
-                                    accuracyMeters = recentRoom.accuracyMeters,
-                                    sourceLabel = "ROOM_AREA"
-                                )
-                            }
                             null
+                        }
+                    },
+                    resolveLastResortAreaLocation = {
+                        withContext(Dispatchers.IO) {
+                            val recentRoom = runCatching { cellDb.cellTowerDao().listRecent(1).firstOrNull() }.getOrNull()
+                                ?: return@withContext null
+                            SightingCoordinate(
+                                latitude = recentRoom.latitude,
+                                longitude = recentRoom.longitude,
+                                accuracyMeters = recentRoom.accuracyMeters,
+                                sourceLabel = "ROOM_AREA"
+                            )
                         }
                     }
                 )
@@ -2090,13 +2093,21 @@ private fun SentinelApp(
                                 plottedNormKeys += normKey
                                 val is2g = key.technology.equals("GSM", ignoreCase = true)
                                 val isBl = key in blKeys || check.state == dev.sentinel.android.cell.CellTowerCheckState.DOWNGRADE_2G
-                                val blSuffix = if (isBl) " [ЧС]" else ""
+                                val isNotFound = check.state == dev.sentinel.android.cell.CellTowerCheckState.NOT_FOUND
+                                val suffix = when {
+                                    isBl -> " [ЧС]"
+                                    isNotFound -> " [?]"
+                                    else -> ""
+                                }
+                                val srcTag = if ((isBl || isNotFound) && !check.providerLabel.isNullOrBlank()) {
+                                    " · ~${check.providerLabel}"
+                                } else ""
                                 mapVm.attachCellObservationPin(
                                     latitude = lat,
                                     longitude = lon,
                                     accuracyMeters = check.accuracyMeters,
-                                    label = "${key.technology} ${key.mcc}/${key.mnc} CID=${key.cellId}$blSuffix",
-                                    risk = if (isBl || is2g) MapTowerRisk.SUSPICIOUS_DANGEROUS else MapTowerRisk.SAFE_VERIFIED,
+                                    label = "${key.technology} ${key.mcc}/${key.mnc} CID=${key.cellId}$suffix$srcTag",
+                                    risk = if (isBl || is2g || isNotFound) MapTowerRisk.SUSPICIOUS_DANGEROUS else MapTowerRisk.SAFE_VERIFIED,
                                     pinId = "room_$normKey"
                                 )
                             }
