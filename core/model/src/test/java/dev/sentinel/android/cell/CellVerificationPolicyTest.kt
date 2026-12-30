@@ -237,4 +237,16 @@ class CellVerificationPolicyTest {
         assertTrue(findings.any { it.code == "BLACKLISTED_NEIGHBOR_CELLS" && it.severity == CellularRiskAnalyzer.Severity.MODERATE })
         assertTrue(findings.any { it.code == "UNVERIFIED_NEIGHBOR_CELLS" && it.severity == CellularRiskAnalyzer.Severity.LOW })
     }
+
+    @Test
+    fun autoScanPolicyDefaultsEnabledAndClampsIntervalRange() {
+        val defaults = CellAutoVerifyConfig.Defaults
+        assertTrue(defaults.autoScanNearbyCells)
+        assertTrue(defaults.autoScanOnHandover)
+        assertEquals(30, defaults.safeAutoScanIntervalSeconds)
+
+        assertEquals(10, defaults.copy(autoScanIntervalSeconds = 1).safeAutoScanIntervalSeconds)
+        assertEquals(300, defaults.copy(autoScanIntervalSeconds = 9999).safeAutoScanIntervalSeconds)
+        assertEquals(60, defaults.copy(autoScanIntervalSeconds = 60).safeAutoScanIntervalSeconds)
+    }
 }

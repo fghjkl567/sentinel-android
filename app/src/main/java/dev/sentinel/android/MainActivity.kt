@@ -341,41 +341,30 @@ class MainActivity : ComponentActivity() {
                             val fine = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             val coarse = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             val lm = app.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
-                            val candidates = mutableListOf<android.location.Location>()
-                            if ((fine || coarse) && lm != null) {
-                                if (posCfg.preferGps && runCatching { lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
-                                    try {
-                                        lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
-                                    } catch (_: SecurityException) {
-                                        null
-                                    }?.let { candidates += it }
+                            // 1. Optional GPS only when explicitly opted-in by user
+                            if (posCfg.preferGps && (fine || coarse) && lm != null &&
+                                runCatching { lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+                            ) {
+                                val gps = try {
+                                    lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+                                } catch (_: SecurityException) {
+                                    null
+                                } catch (_: Throwable) {
+                                    null
                                 }
-                                if (candidates.isEmpty() && posCfg.allowOsNetworkFallback) {
-                                    listOf(
-                                        android.location.LocationManager.NETWORK_PROVIDER,
-                                        android.location.LocationManager.PASSIVE_PROVIDER
-                                    ).forEach { p ->
-                                        try {
-                                            lm.getLastKnownLocation(p)
-                                        } catch (_: SecurityException) {
-                                            null
-                                        }?.let { candidates += it }
-                                    }
+                                if (gps != null) {
+                                    return@withContext MapPin(
+                                        id = "fix_${gps.time}",
+                                        latitude = gps.latitude,
+                                        longitude = gps.longitude,
+                                        accuracyMeters = gps.accuracy.toInt().coerceAtLeast(1),
+                                        kind = MapPinKind.CURRENT_LOCATION,
+                                        label = "Fix (GPS)",
+                                        timestampMs = gps.time
+                                    )
                                 }
                             }
-                            val bestOs = candidates.maxByOrNull { it.time }
-                            if (bestOs != null) {
-                                return@withContext MapPin(
-                                    id = "fix_${bestOs.time}",
-                                    latitude = bestOs.latitude,
-                                    longitude = bestOs.longitude,
-                                    accuracyMeters = bestOs.accuracy.toInt().coerceAtLeast(1),
-                                    kind = MapPinKind.CURRENT_LOCATION,
-                                    label = "Fix (${bestOs.provider})",
-                                    timestampMs = bestOs.time
-                                )
-                            }
-                            // GPS off or unavailable -> fallback to offline cell-tower trilateration!
+                            // 2. Primary GPS-free mode: offline cell-tower RSSI trilateration (Room + visible cells)
                             if (posCfg.allowOfflineCellTriangulation) {
                                 val triangulated = runCatching {
                                     cellularViewModel.estimateTriangulatedPositionOffline()
@@ -393,6 +382,51 @@ class MainActivity : ComponentActivity() {
                                         timestampMs = now
                                     )
                                 }
+                            }
+                            // 3. Cellular / Wi-Fi OS network provider fallback (no GPS satellites)
+                            if (posCfg.allowOsNetworkFallback && (fine || coarse) && lm != null) {
+                                val bestNet = listOf(
+                                    android.location.LocationManager.NETWORK_PROVIDER,
+                                    android.location.LocationManager.PASSIVE_PROVIDER
+                                ).mapNotNull { p ->
+                                    try {
+                                        lm.getLastKnownLocation(p)
+                                    } catch (_: SecurityException) {
+                                        null
+                                    } catch (_: Throwable) {
+                                        null
+                                    }
+                                }.maxByOrNull { it.time }
+                                if (bestNet != null) {
+                                    return@withContext MapPin(
+                                        id = "fix_${bestNet.time}",
+                                        latitude = bestNet.latitude,
+                                        longitude = bestNet.longitude,
+                                        accuracyMeters = bestNet.accuracy.toInt().coerceAtLeast(1),
+                                        kind = MapPinKind.CURRENT_LOCATION,
+                                        label = "Fix (${bestNet.provider})",
+                                        timestampMs = bestNet.time
+                                    )
+                                }
+                            }
+                            // 4. Last-resort purely offline Room cell tower area (zero GPS / zero network)
+                            val recentRoom = runCatching { cellDb.cellTowerDao().listRecent(1).firstOrNull() }.getOrNull()
+                            if (recentRoom != null) {
+                                val isRu = UiText.isRussian(app)
+                                val now = System.currentTimeMillis()
+                                return@withContext MapPin(
+                                    id = "room_fix_$now",
+                                    latitude = recentRoom.latitude,
+                                    longitude = recentRoom.longitude,
+                                    accuracyMeters = recentRoom.accuracyMeters,
+                                    kind = MapPinKind.CURRENT_LOCATION,
+                                    label = UiText.get(
+                                        isRu,
+                                        "Оценка по базе Room (без GPS)",
+                                        "Offline Room cell estimate (no GPS)"
+                                    ),
+                                    timestampMs = now
+                                )
                             }
                             null
                         }
@@ -2057,6 +2091,59 @@ private fun SentinelApp(
                     val vm = cellularHandle.get()
                     val st by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm, cellGranted) { vm.onPermissionGrantChanged(cellGranted) }
+                    // Eagle-Security-style configurable foreground auto-scan of nearby BS (periodic + on handover)
+                    LaunchedEffect(
+                        vm,
+                        unlocked,
+                        deferredModulesReady,
+                        cellGranted,
+                        st.autoVerifyConfig.autoScanNearbyCells,
+                        st.autoVerifyConfig.safeAutoScanIntervalSeconds
+                    ) {
+                        if (!unlocked || !deferredModulesReady || !cellGranted || !st.autoVerifyConfig.autoScanNearbyCells) {
+                            return@LaunchedEffect
+                        }
+                        val intervalMs = (st.autoVerifyConfig.safeAutoScanIntervalSeconds * 1_000L)
+                            .coerceIn(10_000L, 300_000L)
+                        while (true) {
+                            if (!vm.uiState.value.isReadingCells && !vm.uiState.value.isBatchVerifyingCells) {
+                                vm.refreshCells(
+                                    unlocked = true,
+                                    isRussian = UiText.isRussian(context),
+                                    regionPreference = moduleConfig.regionPreference,
+                                    onEvent = EventSink(::recordEvent)
+                                )
+                            }
+                            kotlinx.coroutines.delay(intervalMs)
+                        }
+                    }
+                    LaunchedEffect(
+                        vm,
+                        unlocked,
+                        cellGranted,
+                        monitorServiceState.lastBgCellHandoverEpochMs,
+                        st.autoVerifyConfig.autoScanNearbyCells,
+                        st.autoVerifyConfig.autoScanOnHandover
+                    ) {
+                        if (!unlocked || !cellGranted || monitorServiceState.lastBgCellHandoverEpochMs <= 0L) {
+                            return@LaunchedEffect
+                        }
+                        if (st.autoVerifyConfig.autoScanNearbyCells && st.autoVerifyConfig.autoScanOnHandover &&
+                            !vm.uiState.value.isReadingCells && !vm.uiState.value.isBatchVerifyingCells
+                        ) {
+                            vm.refreshCells(
+                                unlocked = true,
+                                isRussian = UiText.isRussian(context),
+                                regionPreference = moduleConfig.regionPreference,
+                                onEvent = EventSink(::recordEvent)
+                            )
+                        }
+                    }
+                    LaunchedEffect(vm, unlocked, monitorServiceState.lastBgCellSyncEpochMs) {
+                        if (unlocked && monitorServiceState.lastBgCellSyncEpochMs > 0L) {
+                            vm.refreshCachedTowerCount()
+                        }
+                    }
                     st
                 } else null
 
@@ -2089,7 +2176,7 @@ private fun SentinelApp(
                 val mapState = if (moduleConfig.mapLayerEnabled) {
                     val mapVm = mapHandle.get()
                     val st by mapVm.uiState.collectAsStateWithLifecycle()
-                    LaunchedEffect(unlocked, deferredModulesReady) {
+                    LaunchedEffect(unlocked, deferredModulesReady, monitorServiceState.lastBgCellSyncEpochMs) {
                         if (unlocked && deferredModulesReady) {
                             mapVm.loadCachedTowersFromRoom(
                                 unlocked = true,
@@ -3236,12 +3323,81 @@ private fun SentinelApp(
 
                                             "map" -> if (moduleConfig.mapLayerEnabled && mapState != null) {
                                                 val mapVm = mapHandle.get()
+                                                val isRuNow = UiText.isRussian(context)
+                                                val blKeysForMap = remember(cellularState?.blacklistedCells) {
+                                                    cellularState?.blacklistedCells?.mapTo(HashSet()) { it.key } ?: emptySet()
+                                                }
+                                                val nearbyItemsForMap = remember(
+                                                    cellularState?.snapshot?.cells,
+                                                    cellularState?.cellCheckStatuses,
+                                                    blKeysForMap,
+                                                    isRuNow
+                                                ) {
+                                                    val cState = cellularState ?: return@remember emptyList()
+                                                    cState.snapshot.cells.map { obs ->
+                                                        val k = if (!obs.mcc.isNullOrBlank() && !obs.mnc.isNullOrBlank() && obs.areaCode != null && obs.cellId != null) {
+                                                            dev.sentinel.android.cell.CellTowerKey(obs.technology, obs.mcc, obs.mnc, obs.areaCode, obs.cellId)
+                                                        } else null
+                                                        val check = k?.let { cState.cellCheckStatuses[it] }
+                                                        val isBl = k != null && k in blKeysForMap
+                                                        val is2g = obs.technology.equals("GSM", ignoreCase = true)
+                                                        val isDanger = isBl || is2g ||
+                                                            check?.state == dev.sentinel.android.cell.CellTowerCheckState.NOT_FOUND ||
+                                                            check?.state == dev.sentinel.android.cell.CellTowerCheckState.DOWNGRADE_2G
+                                                        val badge = check?.badgeLabel(isRuNow) ?: when {
+                                                            isBl -> UiText.get(context, "⛔ В чёрном списке", "⛔ Blacklisted")
+                                                            cState.isBatchVerifyingCells -> UiText.get(context, "Проверка…", "Verifying…")
+                                                            else -> UiText.get(context, "Наблюдается", "Observed")
+                                                        }
+                                                        val coordsStr = if (check?.latitude != null && check.longitude != null) {
+                                                            String.format(Locale.US, "%.4f, %.4f", check.latitude, check.longitude) +
+                                                                (check.providerLabel?.let { " ($it)" } ?: "")
+                                                        } else null
+                                                        MapNearbyTowerItem(
+                                                            isServing = obs.registered,
+                                                            technology = obs.technology,
+                                                            mccMnc = "${obs.mcc ?: "?"}/${obs.mnc ?: "?"}",
+                                                            areaCode = obs.areaCode,
+                                                            cellId = obs.cellId,
+                                                            signalDbm = obs.signalDbm,
+                                                            statusBadge = badge,
+                                                            isDangerous = isDanger,
+                                                            isBlacklisted = isBl,
+                                                            coordsText = coordsStr
+                                                        )
+                                                    }
+                                                }
                                                 MapLayerScreen(
                                             state = mapState,
                                             detailedView = detailedView,
                                             onlineTilesEnabled = monitorConfig.effectiveOnlineTiles(BuildConfig.OFFLINE_ONLY),
                                             initialFocusMode = offlineStorageConfig.mapInitialFocusMode,
                                             onOpenMapFocusSettings = { navigateTo(SentinelTab.SETTINGS, "offline_storage") },
+                                            autoScanEnabled = cellularState?.autoVerifyConfig?.autoScanNearbyCells ?: true,
+                                            autoScanIntervalSeconds = cellularState?.autoVerifyConfig?.safeAutoScanIntervalSeconds ?: 30,
+                                            isScanningCells = (cellularState?.isReadingCells == true) || (cellularState?.isBatchVerifyingCells == true),
+                                            cellScanStatusNotice = cellularState?.cellStatus?.takeIf {
+                                                cellularState.snapshot.cells.isEmpty() && !cellularState.isReadingCells
+                                            },
+                                            cachedRoomTowerCount = cellularState?.cachedTowerCount ?: 0,
+                                            nearbyTowers = nearbyItemsForMap,
+                                            onScanNearbyTowersNow = if (moduleConfig.cellularEnabled) {
+                                                {
+                                                    if (!cellGranted) {
+                                                        cellPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+                                                    } else {
+                                                        cellularHandle.get().refreshCells(
+                                                            unlocked = unlocked,
+                                                            isRussian = UiText.isRussian(context),
+                                                            regionPreference = moduleConfig.regionPreference,
+                                                            onEvent = EventSink(::recordEvent)
+                                                        )
+                                                    }
+                                                }
+                                            } else null,
+                                            onOpenCellPolicySettings = if (moduleConfig.cellularEnabled) {
+                                                { navigateTo(SentinelTab.SETTINGS, "cell_blacklist") }
+                                            } else null,
                                             onCycleProvider = mapVm::cycleProvider,
                                             onSelectProvider = mapVm::selectProvider,
                                             onUserApiKeyChanged = mapVm::onUserProviderApiKeyChanged,

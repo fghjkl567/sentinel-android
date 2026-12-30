@@ -263,6 +263,28 @@ class SecurityHardeningRegressionTest {
         assertTrue("CellTowerDatabase.create must reuse a single Room instance to avoid SQLite leaks", first === second)
     }
 
+    @Test
+    fun cellVerificationPolicyStorePersistsAutoScanIntervalAndHandoverToggle() {
+        val store = CellVerificationPolicyStore(context, offlineOnly = false)
+        val custom = dev.sentinel.android.cell.CellAutoVerifyConfig.Defaults.copy(
+            autoScanNearbyCells = false,
+            autoScanIntervalSeconds = 60,
+            autoScanOnHandover = false
+        )
+        store.saveAutoVerify(custom)
+        val loaded = store.loadAutoVerify()
+        assertFalse(loaded.autoScanNearbyCells)
+        assertEquals(60, loaded.autoScanIntervalSeconds)
+        assertFalse(loaded.autoScanOnHandover)
+
+        // Clamps out-of-bounds values cleanly
+        store.saveAutoVerify(custom.copy(autoScanNearbyCells = true, autoScanIntervalSeconds = 5, autoScanOnHandover = true))
+        val clamped = store.loadAutoVerify()
+        assertTrue(clamped.autoScanNearbyCells)
+        assertEquals(10, clamped.autoScanIntervalSeconds)
+        assertTrue(clamped.autoScanOnHandover)
+    }
+
     private fun buildIpv4UdpPacket(
         srcIp: ByteArray,
         dstIp: ByteArray,

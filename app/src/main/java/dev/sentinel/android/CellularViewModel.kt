@@ -1721,11 +1721,7 @@ internal class CellularViewModel(
         statusesOverride: Map<CellTowerKey, CellTowerCheckStatus>? = null,
         cachedOsLocation: SightingCoordinate? = null
     ): SightingCoordinate? {
-        val osLoc = cachedOsLocation ?: runCatching { resolveSightingLocation() }.getOrNull()
-        if (osLoc != null && osLoc.sourceLabel.equals("GPS", ignoreCase = true)) {
-            return osLoc
-        }
-        // When GPS is OFF or unavailable, always compute GPS-free RSSI-weighted cell triangulation FIRST!
+        // 1. Primary GPS-free mode: offline RSSI-weighted cell triangulation across verified cells + Room cache
         val tri = runCatching {
             estimateTriangulatedPositionOffline(
                 statusesOverride = statusesOverride,
@@ -1740,9 +1736,7 @@ internal class CellularViewModel(
                 sourceLabel = "TRIANGULATION"
             )
         }
-        if (osLoc != null) {
-            return osLoc
-        }
+        // 2. Verified neighbor BS in the same scan (purely cellular, zero GPS)
         val activeStatuses = statusesOverride ?: state.value.cellCheckStatuses
         activeStatuses.values.firstOrNull {
             it.state == CellTowerCheckState.VERIFIED && it.latitude != null && it.longitude != null
@@ -1754,6 +1748,12 @@ internal class CellularViewModel(
                 sourceLabel = "NEIGHBOR_BS"
             )
         }
+        // 3. Optional OS network/GPS fallback if enabled by user
+        val osLoc = cachedOsLocation ?: runCatching { resolveSightingLocation() }.getOrNull()
+        if (osLoc != null) {
+            return osLoc
+        }
+        // 4. Last-resort purely offline Room area fallback
         return runCatching { resolveLastResortAreaLocation() }.getOrNull()
     }
 

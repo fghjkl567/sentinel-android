@@ -57,6 +57,19 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+internal data class MapNearbyTowerItem(
+    val isServing: Boolean,
+    val technology: String,
+    val mccMnc: String,
+    val areaCode: Long?,
+    val cellId: Long?,
+    val signalDbm: Int?,
+    val statusBadge: String,
+    val isDangerous: Boolean,
+    val isBlacklisted: Boolean,
+    val coordsText: String? = null
+)
+
 @Composable
 internal fun MapLayerScreen(
     state: MapLayerUiState,
@@ -65,6 +78,14 @@ internal fun MapLayerScreen(
     onlineTilesEnabled: Boolean = true,
     initialFocusMode: MapInitialFocusMode = MapInitialFocusMode.LAST_CELL_TOWER,
     onOpenMapFocusSettings: () -> Unit = {},
+    autoScanEnabled: Boolean = true,
+    autoScanIntervalSeconds: Int = 30,
+    isScanningCells: Boolean = false,
+    cellScanStatusNotice: String? = null,
+    cachedRoomTowerCount: Int = 0,
+    nearbyTowers: List<MapNearbyTowerItem> = emptyList(),
+    onScanNearbyTowersNow: (() -> Unit)? = null,
+    onOpenCellPolicySettings: (() -> Unit)? = null,
     onCycleProvider: () -> Unit,
     onSelectProvider: (MapProvider) -> Unit = { _ -> onCycleProvider() },
     onUserApiKeyChanged: (String) -> Unit,
@@ -176,6 +197,130 @@ internal fun MapLayerScreen(
 
             MapLegendRow()
 
+            // Live Eagle-Security-style auto-scan & nearby base stations telemetry strip
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isScanningCells) {
+                                UiText.get(context, "Автоскан БС: проверка…", "BS auto-scan: scanning…")
+                            } else if (autoScanEnabled) {
+                                UiText.get(context, "Автоскан БС: ВКЛ (${autoScanIntervalSeconds} с)", "BS auto-scan: ON (${autoScanIntervalSeconds}s)")
+                            } else {
+                                UiText.get(context, "Автоскан БС: ВЫКЛ", "BS auto-scan: OFF")
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (autoScanEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (onOpenCellPolicySettings != null) {
+                            OutlinedButton(
+                                onClick = onOpenCellPolicySettings,
+                                modifier = Modifier.heightIn(min = 36.dp)
+                            ) {
+                                Text(UiText.get(context, "Настройки БС", "BS settings"), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    Text(
+                        text = UiText.get(
+                            context,
+                            "Видно рядом: ${nearbyTowers.size} · На карте норм: ${state.safeTowerCount} · Опасн./ЧС: ${state.dangerousTowerCount} · Room: $cachedRoomTowerCount",
+                            "Nearby visible: ${nearbyTowers.size} · Safe on map: ${state.safeTowerCount} · Danger/BL: ${state.dangerousTowerCount} · Room: $cachedRoomTowerCount"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!cellScanStatusNotice.isNullOrBlank() && nearbyTowers.isEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Text(
+                                text = cellScanStatusNotice,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                    if (onScanNearbyTowersNow != null) {
+                        OutlinedButton(
+                            onClick = onScanNearbyTowersNow,
+                            enabled = !isScanningCells,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+                        ) {
+                            Text(
+                                if (isScanningCells) {
+                                    UiText.get(context, "Обновление и проверка БС…", "Refreshing & verifying towers…")
+                                } else {
+                                    UiText.get(context, "↻ Обновить вышки рядом сейчас", "↻ Refresh nearby towers now")
+                                }
+                            )
+                        }
+                    }
+                    if (nearbyTowers.isNotEmpty()) {
+                        var nearbyExpanded by remember { mutableStateOf(false) }
+                        OutlinedButton(
+                            onClick = { nearbyExpanded = !nearbyExpanded },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                        ) {
+                            Text(
+                                if (nearbyExpanded) {
+                                    UiText.get(context, "Скрыть вышки рядом и статусы (${nearbyTowers.size}) ▲", "Hide nearby towers & statuses (${nearbyTowers.size}) ▲")
+                                } else {
+                                    UiText.get(context, "Вышки рядом и статусы (${nearbyTowers.size}) ▼", "Nearby towers & statuses (${nearbyTowers.size}) ▼")
+                                }
+                            )
+                        }
+                        if (nearbyExpanded) {
+                            for (item in nearbyTowers.take(16)) {
+                                val roleTag = if (item.isServing) {
+                                    UiText.get(context, "● Активная", "● Serving")
+                                } else {
+                                    UiText.get(context, "○ Сосед", "○ Neighbor")
+                                }
+                                val idLine = buildString {
+                                    append("$roleTag · ${item.technology} ${item.mccMnc}")
+                                    item.areaCode?.let { append(" LAC=$it") }
+                                    item.cellId?.let { append(" CID=$it") }
+                                    item.signalDbm?.takeIf { it in -150..-10 }?.let { append(" · $it dBm") }
+                                }
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = idLine,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (item.isServing) FontWeight.SemiBold else FontWeight.Normal),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(item.statusBadge)
+                                            if (item.isBlacklisted) append(" · [ЧС]")
+                                            item.coordsText?.let { append(" · $it") }
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (item.isDangerous || item.isBlacklisted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             state.status?.let { statusText ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -197,7 +342,7 @@ internal fun MapLayerScreen(
                         enabled = !state.isRequestingFix,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
-                        Text(UiText.get(context, "Координата (без фона)", "Single fix (no bg)"))
+                        Text(UiText.get(context, "Позиция (БС / офлайн)", "Position (cell / offline)"))
                     }
                     OutlinedButton(
                         onClick = onLoadRoomTowers,
@@ -217,7 +362,7 @@ internal fun MapLayerScreen(
                         modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
                     ) {
                         Text(
-                            UiText.get(context, "Координата", "Single fix"),
+                            UiText.get(context, "Позиция (БС)", "Cell fix"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

@@ -13,10 +13,16 @@ data class CellAutoVerifyConfig(
     val useBeaconDb: Boolean = true,
     val useOpenCellId: Boolean = true,
     val useUnwiredLabs: Boolean = true,
-    val minProviderIntervalMs: Long = DEFAULT_MIN_PROVIDER_INTERVAL_MS
+    val minProviderIntervalMs: Long = DEFAULT_MIN_PROVIDER_INTERVAL_MS,
+    val autoScanNearbyCells: Boolean = true,
+    val autoScanIntervalSeconds: Int = DEFAULT_AUTO_SCAN_INTERVAL_SECONDS,
+    val autoScanOnHandover: Boolean = true
 ) {
     val safeMaxCellsPerRefresh: Int?
         get() = maxCellsPerRefresh?.coerceIn(1, 64)
+
+    val safeAutoScanIntervalSeconds: Int
+        get() = autoScanIntervalSeconds.coerceIn(MIN_AUTO_SCAN_INTERVAL_SECONDS, MAX_AUTO_SCAN_INTERVAL_SECONDS)
 
     fun effectiveAllowNetwork(offlineOnly: Boolean): Boolean =
         !offlineOnly && (useBeaconDb || useOpenCellId || useUnwiredLabs)
@@ -46,6 +52,9 @@ data class CellAutoVerifyConfig(
     companion object {
         const val DEFAULT_MAX_CELLS_PER_REFRESH = 8
         const val DEFAULT_MIN_PROVIDER_INTERVAL_MS = 1_500L
+        const val DEFAULT_AUTO_SCAN_INTERVAL_SECONDS = 30
+        const val MIN_AUTO_SCAN_INTERVAL_SECONDS = 10
+        const val MAX_AUTO_SCAN_INTERVAL_SECONDS = 300
         val Defaults = CellAutoVerifyConfig()
     }
 }
