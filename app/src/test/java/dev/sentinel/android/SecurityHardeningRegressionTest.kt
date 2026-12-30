@@ -256,6 +256,13 @@ class SecurityHardeningRegressionTest {
         }
     }
 
+    @Test
+    fun cellTowerDatabaseCreateReturnsSharedSingletonInstance() {
+        val first = dev.sentinel.android.cell.data.local.CellTowerDatabase.create(context)
+        val second = dev.sentinel.android.cell.data.local.CellTowerDatabase.create(context)
+        assertTrue("CellTowerDatabase.create must reuse a single Room instance to avoid SQLite leaks", first === second)
+    }
+
     private fun buildIpv4UdpPacket(
         srcIp: ByteArray,
         dstIp: ByteArray,

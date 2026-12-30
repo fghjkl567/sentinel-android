@@ -483,6 +483,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG) {
+            android.os.StrictMode.setVmPolicy(
+                android.os.StrictMode.VmPolicy.Builder()
+                    .detectLeakedClosableObjects()
+                    .penaltyLog()
+                    .build()
+            )
+        }
         enableEdgeToEdge()
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
@@ -527,8 +535,8 @@ private fun SentinelApp(
     val duressCoordinator = remember(context) { DuressDestructionCoordinator(context) }
     val deviceWipeCoordinator = remember(context) { DeviceWipeCoordinator(context) }
     val emergencyNotifier = remember(context) { EmergencyContactNotifier(context) }
-    var deviceWipeConfig by remember(deviceWipeCoordinator) { mutableStateOf(deviceWipeCoordinator.loadConfig()) }
-    var deviceAdminActive by remember(deviceWipeCoordinator) { mutableStateOf(deviceWipeCoordinator.isDeviceAdminActive()) }
+    var deviceWipeConfig by remember(deviceWipeCoordinator) { mutableStateOf(DeviceWipeConfig()) }
+    var deviceAdminActive by remember(deviceWipeCoordinator) { mutableStateOf(false) }
     val deviceAdminLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         deviceAdminActive = deviceWipeCoordinator.isDeviceAdminActive()
         deviceWipeConfig = deviceWipeCoordinator.loadConfig()
@@ -600,9 +608,9 @@ private fun SentinelApp(
     val lockStore = remember(context) { AppLockStore(context) }
     val duressGuestStore = remember(context, lockStore) { DuressAndGuestPinStore(context, AndroidKeyStoreBridge, lockStore) }
     var guestScope by remember { mutableStateOf<GuestAccessScope?>(null) }
-    var duressPinConfigured by remember(duressGuestStore) { mutableStateOf(duressGuestStore.isDuressConfigured) }
-    var guestPinConfigured by remember(duressGuestStore) { mutableStateOf(duressGuestStore.isGuestConfigured) }
-    var emergencyContactCfg by remember(emergencyNotifier) { mutableStateOf(emergencyNotifier.loadConfig()) }
+    var duressPinConfigured by remember(duressGuestStore) { mutableStateOf(false) }
+    var guestPinConfigured by remember(duressGuestStore) { mutableStateOf(false) }
+    var emergencyContactCfg by remember(emergencyNotifier) { mutableStateOf(EmergencyContactConfig()) }
     var secondaryPinStatus by remember { mutableStateOf<String?>(null) }
     val baseLogger = remember(context) { EventLogger(context) }
     val moduleStore = remember(context) { ModuleConfigStore(context) }
@@ -636,20 +644,44 @@ private fun SentinelApp(
     val apiKeyLoadStatus by asyncApiKeyStore.status.collectAsStateWithLifecycle()
     val cachedPersistedApiKeys by asyncApiKeyStore.keys.collectAsStateWithLifecycle()
     var deferredModulesReady by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        kotlinx.coroutines.delay(140L)
-        deferredModulesReady = true
-    }
     var apiKeyBackupStatus by remember { mutableStateOf<String?>(null) }
     var pendingExportPassphrase by remember { mutableStateOf<CharArray?>(null) }
     var pendingImportPayload by remember { mutableStateOf<ByteArray?>(null) }
     var importPassphraseError by remember { mutableStateOf<String?>(null) }
-    var discreetConfig by remember(discreetModeStore) { mutableStateOf(discreetModeStore.load()) }
-    var offlineStorageConfig by remember(offlineStorageStore) { mutableStateOf(offlineStorageStore.load()) }
-    var activeProfileId by remember(appProfileStore) { mutableStateOf(appProfileStore.loadActiveProfileId()) }
-    var customProfiles by remember(appProfileStore) { mutableStateOf(appProfileStore.loadCustomProfiles()) }
-    var autoProfileConfig by remember(appProfileStore) { mutableStateOf(appProfileStore.loadAutoConfig()) }
+    var discreetConfig by remember(discreetModeStore) { mutableStateOf(DiscreetModeConfig()) }
+    var offlineStorageConfig by remember(offlineStorageStore) { mutableStateOf(OfflineStorageConfig()) }
+    var activeProfileId by remember(appProfileStore) { mutableStateOf<String?>(null) }
+    var customProfiles by remember(appProfileStore) { mutableStateOf<List<AppEnvironmentProfile>>(emptyList()) }
+    var autoProfileConfig by remember(appProfileStore) { mutableStateOf(AutoProfileConfig.Defaults) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        withContext(Dispatchers.IO) {
+            val loadedWipeCfg = deviceWipeCoordinator.loadConfig()
+            val loadedAdminActive = deviceWipeCoordinator.isDeviceAdminActive()
+            val loadedDuress = duressGuestStore.isDuressConfigured
+            val loadedGuest = duressGuestStore.isGuestConfigured
+            val loadedEmergency = emergencyNotifier.loadConfig()
+            val loadedDiscreet = discreetModeStore.load()
+            val loadedOffline = offlineStorageStore.load()
+            val loadedActiveProfile = appProfileStore.loadActiveProfileId()
+            val loadedCustom = appProfileStore.loadCustomProfiles()
+            val loadedAuto = appProfileStore.loadAutoConfig()
+            withContext(Dispatchers.Main) {
+                deviceWipeConfig = loadedWipeCfg
+                deviceAdminActive = loadedAdminActive
+                duressPinConfigured = loadedDuress
+                guestPinConfigured = loadedGuest
+                emergencyContactCfg = loadedEmergency
+                discreetConfig = loadedDiscreet
+                offlineStorageConfig = loadedOffline
+                activeProfileId = loadedActiveProfile
+                customProfiles = loadedCustom
+                autoProfileConfig = loadedAuto
+            }
+        }
+        kotlinx.coroutines.delay(140L)
+        deferredModulesReady = true
+    }
     var profileApplyStatus by remember { mutableStateOf<String?>(null) }
     var pendingProfileExportPassphrase by remember { mutableStateOf<CharArray?>(null) }
     var pendingProfileImportPayload by remember { mutableStateOf<ByteArray?>(null) }

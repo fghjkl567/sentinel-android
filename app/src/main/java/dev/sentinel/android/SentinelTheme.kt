@@ -21,6 +21,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -746,7 +748,7 @@ internal fun TabSearchBar(
     val context = LocalContext.current
     OutlinedTextField(
         value = query,
-        onValueChange = onQueryChange,
+        onValueChange = { onQueryChange(it.take(128)) },
         modifier = modifier.fillMaxWidth(),
         singleLine = true,
         shape = MaterialTheme.shapes.large,
@@ -759,8 +761,13 @@ internal fun TabSearchBar(
         },
         trailingIcon = if (query.isNotEmpty()) {
             {
-                TextButton(onClick = { onQueryChange("") }) {
-                    Text(UiText.get(context, "✕", "✕"))
+                IconButton(
+                    onClick = { onQueryChange("") },
+                    modifier = Modifier.semantics {
+                        contentDescription = UiText.get(context, "Очистить поиск", "Clear search")
+                    }
+                ) {
+                    Text("✕")
                 }
             }
         } else null
