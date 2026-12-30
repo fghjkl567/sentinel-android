@@ -29,7 +29,7 @@ enum class FallbackLocationMethod {
 }
 
 data class PositioningFallbackConfig(
-    val preferGps: Boolean = true,
+    val preferGps: Boolean = false,
     val allowOsNetworkFallback: Boolean = true,
     val allowOfflineCellTriangulation: Boolean = true,
     val allowOnlineMultiCellFallback: Boolean = true

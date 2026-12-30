@@ -78,22 +78,37 @@ internal class DiscreetModeStore(context: Context) {
         fun applyLauncherAlias(context: Context, target: DiscreetLauncherAlias) {
             val pm = context.packageManager ?: return
             val pkg = context.packageName
-            // Enable the target alias first so there is never a moment with zero enabled launcher aliases.
-            runCatching {
-                pm.setComponentEnabledSetting(
-                    ComponentName(pkg, target.aliasClassName),
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                    PackageManager.DONT_KILL_APP
-                )
+            // Only invoke PackageManager when an alias state actually differs; redundant
+            // setComponentEnabledSetting calls disrupt active UI/notification toggles.
+            val targetComp = ComponentName(pkg, target.aliasClassName)
+            val targetCurrent = runCatching { pm.getComponentEnabledSetting(targetComp) }
+                .getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+            val targetAlreadyEnabled = targetCurrent == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                (target == DiscreetLauncherAlias.DEFAULT && targetCurrent == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+            if (!targetAlreadyEnabled) {
+                runCatching {
+                    pm.setComponentEnabledSetting(
+                        targetComp,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                }
             }
             for (alias in DiscreetLauncherAlias.entries) {
                 if (alias == target) continue
-                runCatching {
-                    pm.setComponentEnabledSetting(
-                        ComponentName(pkg, alias.aliasClassName),
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        PackageManager.DONT_KILL_APP
-                    )
+                val comp = ComponentName(pkg, alias.aliasClassName)
+                val current = runCatching { pm.getComponentEnabledSetting(comp) }
+                    .getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+                val alreadyDisabled = current == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+                    (alias != DiscreetLauncherAlias.DEFAULT && current == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+                if (!alreadyDisabled) {
+                    runCatching {
+                        pm.setComponentEnabledSetting(
+                            comp,
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP
+                        )
+                    }
                 }
             }
         }

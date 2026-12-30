@@ -72,7 +72,7 @@ Live Compose Canvas screens (audio spectrum), animations, and background alerts 
 1. Clear `logcat` before starting and launch the main activity:
    ```bash
    adb logcat -c
-   adb shell am start -n dev.sentinel.android/.MainActivity
+   adb shell monkey -p dev.sentinel.android -c android.intent.category.LAUNCHER 1
    ```
 2. **Mandatory focus guard before EVERY tap or swipe**:
    ```bash

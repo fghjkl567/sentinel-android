@@ -93,7 +93,7 @@ adb install -r "/tmp/sentinel-release-stage/sentinel-${VERSION}.apk"
 
 - **Do NOT run `adb uninstall dev.sentinel.android`.**
 - If `INSTALL_FAILED_UPDATE_INCOMPATIBLE` occurs, stop and check which signing key is installed on the phone rather than uninstalling blindly.
-- After install, verify the updated `versionCode`/`versionName` (`adb shell dumpsys package dev.sentinel.android | grep -E 'versionCode|versionName'`), launch `dev.sentinel.android/.MainActivity`, and verify clean startup (`adb logcat -d | grep -E 'FATAL EXCEPTION|ANR in dev\.sentinel\.android' || true`).
+- After install, verify the updated `versionCode`/`versionName` (`adb shell dumpsys package dev.sentinel.android | grep -E 'versionCode|versionName'`), launch Sentinel via its active launcher alias (`adb shell monkey -p dev.sentinel.android -c android.intent.category.LAUNCHER 1`), and verify clean startup (`adb logcat -d | grep -E 'FATAL EXCEPTION|ANR in dev\.sentinel\.android' || true`).
 
 ## 4. Local GitHub Release (Bypassing CI/CD Quotas)
 

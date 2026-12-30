@@ -611,6 +611,91 @@ class CellularViewModelTest {
         assertFalse(viewModel.uiState.value.findings.any { it.code == "BLACKLISTED_SERVING_CELL" })
     }
 
+    @Test
+    fun multipleFakeTowersWithoutGpsPersistTriangulatedCoordinatesAndIgnoreStaleRoomArea() {
+        val fakeServing = cell(technology = "LTE", cellId = 9001L, registered = true)
+        val fakeNeighbor = cell(technology = "LTE", cellId = 9002L, registered = false)
+        val validA = cell(technology = "LTE", cellId = 3001L, registered = false).copy(signalDbm = -72)
+        val validB = cell(technology = "LTE", cellId = 3002L, registered = false).copy(signalDbm = -80)
+        val validC = cell(technology = "LTE", cellId = 3003L, registered = false).copy(signalDbm = -88)
+        val validCoords = mapOf(
+            3001L to Triple(55.7520, 37.6150, 300),
+            3002L to Triple(55.7580, 37.6240, 350),
+            3003L to Triple(55.7470, 37.6270, 400)
+        )
+        val repo = object : CellRepository {
+            override suspend fun verifyTower(
+                tower: CellTower,
+                previousRadioType: CellRadioType?,
+                unwiredLabsToken: String?,
+                allowNetwork: Boolean
+            ): CellVerificationResult {
+                val c = validCoords[tower.cid]
+                return if (c != null) {
+                    CellVerificationResult.Verified(tower, c.first, c.second, c.third, CellVerificationSource.LOCAL_ROOM_CACHE)
+                } else {
+                    CellVerificationResult.UnknownSuspicious(tower, "Not in DB")
+                }
+            }
+
+            override suspend fun importArchiveDump(towers: List<CachedCellTowerRecord>) = Unit
+        }
+
+        var serializedBlacklist = ""
+        val rules = dev.sentinel.android.cell.CellBlacklistRulesConfig.Defaults.copy(
+            blacklistEnabled = true,
+            autoBlacklistEnabled = true,
+            ruleNotFoundInProviders = true,
+            minMissesBeforeBlacklist = 1
+        )
+        val viewModel = CellularViewModel(
+            readCells = { CellularDiagnostics.Result("ok", listOf(fakeServing, fakeNeighbor, validA, validB, validC)) },
+            lookupCell = { _, _ -> error("OpenCellID disabled in this test") },
+            clearLookupCache = {},
+            hybridRepository = repo,
+            offlineOnly = false,
+            loadAutoVerifyPolicy = {
+                dev.sentinel.android.cell.CellAutoVerifyConfig.Defaults.copy(
+                    autoVerifyEachCell = true,
+                    verifyNeighborCells = true,
+                    useLocalRoomCache = true,
+                    useBeaconDb = true,
+                    useOpenCellId = false,
+                    useUnwiredLabs = false
+                )
+            },
+            loadBlacklistRules = { rules },
+            saveBlacklistRegistry = { serializedBlacklist = it.serialize() },
+            resolveSightingLocation = { null }, // GPS & OS location completely OFF
+            resolveLastResortAreaLocation = { SightingCoordinate(40.0, 70.0, 5000, "ROOM_AREA") } // Stale fallback far away
+        )
+        idleMainLooper()
+
+        viewModel.refreshCells(unlocked = true, isRussian = true) { _, _ -> }
+        idleMainLooper()
+
+        val st = viewModel.uiState.value
+        assertEquals(2, st.blacklistedCells.size)
+        val byCid = st.blacklistedCells.associateBy { it.key.cellId }
+        val bl1 = byCid[9001L]!!
+        val bl2 = byCid[9002L]!!
+        assertEquals("TRIANGULATION", bl1.locationSource)
+        assertEquals("TRIANGULATION", bl2.locationSource)
+        assertTrue(bl1.latitude!! in 55.74..55.77 && bl1.longitude!! in 37.60..37.64)
+        assertTrue(bl2.latitude!! in 55.74..55.77 && bl2.longitude!! in 37.60..37.64)
+
+        // Both NOT_FOUND statuses also get triangulated coordinates for immediate map plotting
+        val st1 = st.cellCheckStatuses[bl1.key]!!
+        val st2 = st.cellCheckStatuses[bl2.key]!!
+        assertTrue(st1.latitude!! in 55.74..55.77)
+        assertTrue(st2.latitude!! in 55.74..55.77)
+
+        // Reloading from encrypted blacklist storage restores BOTH fake BS with triangulated coords
+        val restored = dev.sentinel.android.cell.CellBlacklistRegistry.deserialize(serializedBlacklist)
+        assertEquals(2, restored.blacklistedEntries.size)
+        assertTrue(restored.blacklistedEntries.all { it.hasCoordinates && it.locationSource == "TRIANGULATION" })
+    }
+
     private fun idleMainLooper() {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }

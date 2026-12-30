@@ -102,7 +102,14 @@ class HybridCellRepository(
             readEncryptedCache(tower)?.let { cached ->
                 if (isValidCoordinates(cached.latitude, cached.longitude)) return cached
             }
-            cellTowerDao.findTower(tower.mcc, tower.mnc, tower.lac, tower.cid)?.let { cached ->
+            val roomCached = try {
+                cellTowerDao.findTower(tower.mcc, tower.mnc, tower.lac, tower.cid)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            roomCached?.let { cached ->
                 if (isValidCoordinates(cached.latitude, cached.longitude)) {
                     return CellVerificationResult.Verified(
                         tower = tower,
@@ -230,23 +237,30 @@ class HybridCellRepository(
 
     private suspend fun cacheVerifiedTower(verified: CellVerificationResult.Verified) {
         writeEncryptedCache(verified)
-        cellTowerDao.upsert(
-            CellTowerEntity(
-                mcc = verified.tower.mcc,
-                mnc = verified.tower.mnc,
-                lac = verified.tower.lac,
-                cid = verified.tower.cid,
-                radioType = verified.tower.radioType.name,
-                latitude = verified.latitude,
-                longitude = verified.longitude,
-                accuracyMeters = verified.accuracyMeters,
-                source = verified.source.name,
-                updatedAtMs = clockMs()
+        try {
+            cellTowerDao.upsert(
+                CellTowerEntity(
+                    mcc = verified.tower.mcc,
+                    mnc = verified.tower.mnc,
+                    lac = verified.tower.lac,
+                    cid = verified.tower.cid,
+                    radioType = verified.tower.radioType.name,
+                    latitude = verified.latitude,
+                    longitude = verified.longitude,
+                    accuracyMeters = verified.accuracyMeters,
+                    source = verified.source.name,
+                    updatedAtMs = clockMs()
+                )
             )
-        )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Do not fail a verified network lookup if local Room cache write fails
+        }
     }
 
     private fun isValidCoordinates(latitude: Double, longitude: Double): Boolean =
         latitude.isFinite() && longitude.isFinite() &&
-            latitude in -90.0..90.0 && longitude in -180.0..180.0
+            latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
+            !(latitude == 0.0 && longitude == 0.0)
 }

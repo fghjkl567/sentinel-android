@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -44,7 +45,7 @@ internal fun PinActionForm(
     val matches = replacement == repeated && replacement != current &&
         replacement.length in AppLockStore.MIN_PIN_LENGTH..AppLockStore.MAX_PIN_LENGTH
     BackHandler { if (!busy) onCancel() }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SentinelHeading()
         Text(
             if (changing) UiText.get(context, "Смена PIN", "Change PIN")

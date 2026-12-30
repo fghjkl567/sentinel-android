@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,13 +23,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,9 +63,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,12 +76,14 @@ import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import android.view.WindowManager
@@ -80,6 +92,13 @@ import dev.sentinel.android.cell.data.local.CellTowerDatabase
 import dev.sentinel.android.cell.data.remote.CellRemoteClientFactory
 
 class MainActivity : ComponentActivity() {
+    private val asyncApiKeyStore by lazy {
+        AsyncApiKeyStore(EncryptedApiKeyStore(applicationContext), lifecycleScope)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val blacklistWriteDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     private val profileViewModel by viewModels<ProfileViewModel> {
         val app = applicationContext
         viewModelFactory {
@@ -135,7 +154,6 @@ class MainActivity : ComponentActivity() {
         val cellDb = CellTowerDatabase.create(app)
         val baselinePrefs = app.getSharedPreferences("sentinel_cell_baseline", Context.MODE_PRIVATE)
         val limitsStore = StorageLimitsStore(app)
-        val apiKeyStore = EncryptedApiKeyStore(app)
         val keyRetentionStore = ApiKeyRetentionStore(app)
         val encryptedCellCache = EncryptedCellCacheStore(app)
         val cellPolicyStore = CellVerificationPolicyStore(app)
@@ -181,8 +199,8 @@ class MainActivity : ComponentActivity() {
                     persistApiKeys = true,
                     shouldPersistApiKeys = { keyRetentionStore.load().persistAcrossUpdates },
                     shouldClearRamOnLock = { keyRetentionStore.load().clearFromRamOnLock },
-                    loadSavedApiKeys = { apiKeyStore.load() },
-                    saveApiKeys = { updated -> apiKeyStore.update { updated } },
+                    loadSavedApiKeys = { asyncApiKeyStore.loadCached() },
+                    saveApiKeys = { updated -> asyncApiKeyStore.updateDebounced { updated } },
                     offlineOnly = BuildConfig.OFFLINE_ONLY,
                     openCellIdModuleEnabled = { moduleCfgStore.load().isEffectivelyEnabled(SentinelModule.OPEN_CELL_ID) },
                     loadAutoVerifyPolicy = { cellPolicyStore.loadAutoVerify() },
@@ -190,7 +208,11 @@ class MainActivity : ComponentActivity() {
                     loadBlacklistRules = { cellPolicyStore.loadBlacklistRules() },
                     saveBlacklistRules = { rules -> cellPolicyStore.saveBlacklistRules(rules) },
                     loadBlacklistRegistry = { encryptedBlacklistStore.load() },
-                    saveBlacklistRegistry = { reg -> encryptedBlacklistStore.save(reg) },
+                    saveBlacklistRegistry = { reg ->
+                        lifecycleScope.launch(blacklistWriteDispatcher) {
+                            encryptedBlacklistStore.save(reg)
+                        }
+                    },
                     shouldPersistOpenCellIdOffline = { offlineStorageStore.load().persistOpenCellIdToRoom },
                     findRoomTowerCoords = { key ->
                         withContext(Dispatchers.IO) {
@@ -200,6 +222,62 @@ class MainActivity : ComponentActivity() {
                             val entity = cellDb.cellTowerDao().findTower(mcc, mnc, lac, key.cellId)
                                 ?: return@withContext null
                             Triple(entity.latitude, entity.longitude, entity.accuracyMeters)
+                        }
+                    },
+                    resolveSightingLocation = {
+                        withContext(Dispatchers.IO) {
+                            val posCfg = offlineStorageStore.load().positioningFallback
+                            val fine = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            val coarse = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            val lm = app.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+                            val candidates = mutableListOf<android.location.Location>()
+                            if ((fine || coarse) && lm != null) {
+                                if (posCfg.preferGps && runCatching { lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
+                                    try {
+                                        lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+                                    } catch (_: SecurityException) {
+                                        null
+                                    } catch (_: Throwable) {
+                                        null
+                                    }?.let { candidates += it }
+                                }
+                                if (candidates.isEmpty() && posCfg.allowOsNetworkFallback) {
+                                    listOf(
+                                        android.location.LocationManager.NETWORK_PROVIDER,
+                                        android.location.LocationManager.PASSIVE_PROVIDER
+                                    ).forEach { p ->
+                                        try {
+                                            lm.getLastKnownLocation(p)
+                                        } catch (_: SecurityException) {
+                                            null
+                                        } catch (_: Throwable) {
+                                            null
+                                        }?.let { candidates += it }
+                                    }
+                                }
+                            }
+                            val bestOs = candidates.maxByOrNull { it.time }
+                            if (bestOs != null) {
+                                return@withContext SightingCoordinate(
+                                    latitude = bestOs.latitude,
+                                    longitude = bestOs.longitude,
+                                    accuracyMeters = bestOs.accuracy.toInt().coerceAtLeast(1),
+                                    sourceLabel = if (bestOs.provider == android.location.LocationManager.GPS_PROVIDER) "GPS" else "NET"
+                                )
+                            }
+                            null
+                        }
+                    },
+                    resolveLastResortAreaLocation = {
+                        withContext(Dispatchers.IO) {
+                            val recentRoom = runCatching { cellDb.cellTowerDao().listRecent(1).firstOrNull() }.getOrNull()
+                                ?: return@withContext null
+                            SightingCoordinate(
+                                latitude = recentRoom.latitude,
+                                longitude = recentRoom.longitude,
+                                accuracyMeters = recentRoom.accuracyMeters,
+                                sourceLabel = "ROOM_AREA"
+                            )
                         }
                     }
                 )
@@ -251,7 +329,6 @@ class MainActivity : ComponentActivity() {
     private val mapLayerViewModel by viewModels<MapLayerViewModel> {
         val app = applicationContext
         val cellDb = CellTowerDatabase.create(app)
-        val apiKeyStore = EncryptedApiKeyStore(app)
         val keyRetentionStore = ApiKeyRetentionStore(app)
         val offlineStorageStore = OfflineStorageConfigStore(app)
         MapTileLoader.configure(app) { offlineStorageStore.load() }
@@ -264,41 +341,30 @@ class MainActivity : ComponentActivity() {
                             val fine = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             val coarse = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             val lm = app.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
-                            val candidates = mutableListOf<android.location.Location>()
-                            if ((fine || coarse) && lm != null) {
-                                if (posCfg.preferGps && runCatching { lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
-                                    try {
-                                        lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
-                                    } catch (_: SecurityException) {
-                                        null
-                                    }?.let { candidates += it }
+                            // 1. Optional GPS only when explicitly opted-in by user
+                            if (posCfg.preferGps && (fine || coarse) && lm != null &&
+                                runCatching { lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+                            ) {
+                                val gps = try {
+                                    lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+                                } catch (_: SecurityException) {
+                                    null
+                                } catch (_: Throwable) {
+                                    null
                                 }
-                                if (candidates.isEmpty() && posCfg.allowOsNetworkFallback) {
-                                    listOf(
-                                        android.location.LocationManager.NETWORK_PROVIDER,
-                                        android.location.LocationManager.PASSIVE_PROVIDER
-                                    ).forEach { p ->
-                                        try {
-                                            lm.getLastKnownLocation(p)
-                                        } catch (_: SecurityException) {
-                                            null
-                                        }?.let { candidates += it }
-                                    }
+                                if (gps != null) {
+                                    return@withContext MapPin(
+                                        id = "fix_${gps.time}",
+                                        latitude = gps.latitude,
+                                        longitude = gps.longitude,
+                                        accuracyMeters = gps.accuracy.toInt().coerceAtLeast(1),
+                                        kind = MapPinKind.CURRENT_LOCATION,
+                                        label = "Fix (GPS)",
+                                        timestampMs = gps.time
+                                    )
                                 }
                             }
-                            val bestOs = candidates.maxByOrNull { it.time }
-                            if (bestOs != null) {
-                                return@withContext MapPin(
-                                    id = "fix_${bestOs.time}",
-                                    latitude = bestOs.latitude,
-                                    longitude = bestOs.longitude,
-                                    accuracyMeters = bestOs.accuracy.toInt().coerceAtLeast(1),
-                                    kind = MapPinKind.CURRENT_LOCATION,
-                                    label = "Fix (${bestOs.provider})",
-                                    timestampMs = bestOs.time
-                                )
-                            }
-                            // GPS off or unavailable -> fallback to offline cell-tower trilateration!
+                            // 2. Primary GPS-free mode: offline cell-tower RSSI trilateration (Room + visible cells)
                             if (posCfg.allowOfflineCellTriangulation) {
                                 val triangulated = runCatching {
                                     cellularViewModel.estimateTriangulatedPositionOffline()
@@ -317,6 +383,51 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
+                            // 3. Cellular / Wi-Fi OS network provider fallback (no GPS satellites)
+                            if (posCfg.allowOsNetworkFallback && (fine || coarse) && lm != null) {
+                                val bestNet = listOf(
+                                    android.location.LocationManager.NETWORK_PROVIDER,
+                                    android.location.LocationManager.PASSIVE_PROVIDER
+                                ).mapNotNull { p ->
+                                    try {
+                                        lm.getLastKnownLocation(p)
+                                    } catch (_: SecurityException) {
+                                        null
+                                    } catch (_: Throwable) {
+                                        null
+                                    }
+                                }.maxByOrNull { it.time }
+                                if (bestNet != null) {
+                                    return@withContext MapPin(
+                                        id = "fix_${bestNet.time}",
+                                        latitude = bestNet.latitude,
+                                        longitude = bestNet.longitude,
+                                        accuracyMeters = bestNet.accuracy.toInt().coerceAtLeast(1),
+                                        kind = MapPinKind.CURRENT_LOCATION,
+                                        label = "Fix (${bestNet.provider})",
+                                        timestampMs = bestNet.time
+                                    )
+                                }
+                            }
+                            // 4. Last-resort purely offline Room cell tower area (zero GPS / zero network)
+                            val recentRoom = runCatching { cellDb.cellTowerDao().listRecent(1).firstOrNull() }.getOrNull()
+                            if (recentRoom != null) {
+                                val isRu = UiText.isRussian(app)
+                                val now = System.currentTimeMillis()
+                                return@withContext MapPin(
+                                    id = "room_fix_$now",
+                                    latitude = recentRoom.latitude,
+                                    longitude = recentRoom.longitude,
+                                    accuracyMeters = recentRoom.accuracyMeters,
+                                    kind = MapPinKind.CURRENT_LOCATION,
+                                    label = UiText.get(
+                                        isRu,
+                                        "Оценка по базе Room (без GPS)",
+                                        "Offline Room cell estimate (no GPS)"
+                                    ),
+                                    timestampMs = now
+                                )
+                            }
                             null
                         }
                     },
@@ -329,7 +440,10 @@ class MainActivity : ComponentActivity() {
                             }
                             val blRegistry = EncryptedCellBlacklistStore(app).load()
                             val blPolicy = CellVerificationPolicyStore(app).loadBlacklistRules()
-                            entities.map { entity ->
+                            val plottedKeys = HashSet<String>()
+                            val roomPins = entities.map { entity ->
+                                val keyStr = "${entity.mcc}_${entity.mnc}_${entity.lac}_${entity.cid}"
+                                plottedKeys += keyStr
                                 val is2g = entity.radioType.equals("GSM", ignoreCase = true)
                                 val isBlacklisted = blPolicy.blacklistEnabled && blRegistry.blacklistedEntries.any {
                                     it.key.mcc.toIntOrNull() == entity.mcc &&
@@ -339,7 +453,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val blSuffix = if (isBlacklisted) " [ЧС]" else ""
                                 MapPin(
-                                    id = "room_${entity.mcc}_${entity.mnc}_${entity.lac}_${entity.cid}",
+                                    id = "room_$keyStr",
                                     latitude = entity.latitude,
                                     longitude = entity.longitude,
                                     accuracyMeters = entity.accuracyMeters,
@@ -349,13 +463,36 @@ class MainActivity : ComponentActivity() {
                                     towerRisk = if (is2g || isBlacklisted) MapTowerRisk.SUSPICIOUS_DANGEROUS else MapTowerRisk.SAFE_VERIFIED
                                 )
                             }
+                            val blacklistPins = if (blPolicy.blacklistEnabled) {
+                                blRegistry.blacklistedEntries.mapNotNull { entry ->
+                                    val lat = entry.latitude ?: return@mapNotNull null
+                                    val lon = entry.longitude ?: return@mapNotNull null
+                                    val normMcc = entry.key.mcc.toIntOrNull()?.toString() ?: entry.key.mcc.trim()
+                                    val normMnc = entry.key.mnc.toIntOrNull()?.toString() ?: entry.key.mnc.trim()
+                                    val keyStr = "${normMcc}_${normMnc}_${entry.key.areaCode}_${entry.key.cellId}"
+                                    if (keyStr in plottedKeys) return@mapNotNull null
+                                    val srcTag = entry.locationSource?.let { " · ~$it" } ?: ""
+                                    MapPin(
+                                        id = "bl_$keyStr",
+                                        latitude = lat,
+                                        longitude = lon,
+                                        accuracyMeters = entry.accuracyMeters,
+                                        kind = MapPinKind.CELL_OBSERVATION,
+                                        label = "${entry.key.technology} ${entry.key.mcc}/${entry.key.mnc} CID=${entry.key.cellId} [ЧС]$srcTag",
+                                        timestampMs = entry.lastSeenAtMs,
+                                        confidence = dev.sentinel.android.cell.ObservationConfidenceLevel.LOW,
+                                        towerRisk = MapTowerRisk.SUSPICIOUS_DANGEROUS
+                                    )
+                                }
+                            } else emptyList()
+                            roomPins + blacklistPins
                         }
                     },
                     persistApiKeys = true,
                     shouldPersistApiKeys = { keyRetentionStore.load().persistAcrossUpdates },
                     shouldClearRamOnLock = { keyRetentionStore.load().clearFromRamOnLock },
-                    loadSavedApiKeys = { apiKeyStore.load() },
-                    saveApiKeys = { updated -> apiKeyStore.update { updated } }
+                    loadSavedApiKeys = { asyncApiKeyStore.loadCached() },
+                    saveApiKeys = { updated -> asyncApiKeyStore.updateDebounced { updated } }
                 )
             }
         }
@@ -380,10 +517,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG) {
+            android.os.StrictMode.setVmPolicy(
+                android.os.StrictMode.VmPolicy.Builder()
+                    .detectLeakedClosableObjects()
+                    .penaltyLog()
+                    .build()
+            )
+        }
+        enableEdgeToEdge()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             SentinelApp(
                 lifecycle,
+                asyncApiKeyStore,
                 { profileViewModel },
                 { acousticViewModel },
                 { cellularViewModel },
@@ -402,6 +552,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SentinelApp(
     activityLifecycle: Lifecycle,
+    asyncApiKeyStore: AsyncApiKeyStore,
     profileModel: () -> ProfileViewModel,
     acousticModel: () -> AcousticViewModel,
     cellularModel: () -> CellularViewModel,
@@ -418,48 +569,71 @@ private fun SentinelApp(
     val duressCoordinator = remember(context) { DuressDestructionCoordinator(context) }
     val deviceWipeCoordinator = remember(context) { DeviceWipeCoordinator(context) }
     val emergencyNotifier = remember(context) { EmergencyContactNotifier(context) }
-    var deviceWipeConfig by remember(deviceWipeCoordinator) { mutableStateOf(deviceWipeCoordinator.loadConfig()) }
-    var deviceAdminActive by remember(deviceWipeCoordinator) { mutableStateOf(deviceWipeCoordinator.isDeviceAdminActive()) }
+    var deviceWipeConfig by remember(deviceWipeCoordinator) { mutableStateOf(DeviceWipeConfig()) }
+    var deviceAdminActive by remember(deviceWipeCoordinator) { mutableStateOf(false) }
     val deviceAdminLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         deviceAdminActive = deviceWipeCoordinator.isDeviceAdminActive()
         deviceWipeConfig = deviceWipeCoordinator.loadConfig()
     }
-    var recoveryState by remember(marker) { mutableStateOf(duressCoordinator.inspectStartupRecovery()) }
+    var recoveryState by remember(marker) { mutableStateOf(StartupRecoveryState.AMBIGUOUS_MARKER_BLOCKED) }
     var recoveryStatusMsg by remember { mutableStateOf("") }
+    var recoveryBusy by remember { mutableStateOf(false) }
     var blocked by remember(marker) { mutableStateOf(marker.present) }
+    val recoveryScope = rememberCoroutineScope()
+    LaunchedEffect(blocked) {
+        if (blocked) {
+            recoveryState = withContext(Dispatchers.IO) { duressCoordinator.inspectStartupRecovery() }
+        }
+    }
     if (blocked) {
         StorageBlockedScreen(
             recoveryState = recoveryState,
             statusMessage = recoveryStatusMsg,
             onResumeCleanup = {
-                val outcome = duressCoordinator.resumeCleanupOffline()
-                recoveryState = duressCoordinator.inspectStartupRecovery()
-                recoveryStatusMsg = if (outcome.fullyCleaned) {
-                    UiText.get(
-                        context,
-                        "Отзыв ключей и очистка файлов подтверждены. Теперь доступен явный сброс.",
-                        "Key revocation and file cleanup verified. Explicit reset is now available."
-                    )
-                } else {
-                    UiText.get(
-                        context,
-                        "Очистка не подтверждена полностью; маркер сохранён. Повторите позже.",
-                        "Cleanup not fully confirmed; marker retained. Retry later."
-                    )
+                if (recoveryBusy) return@StorageBlockedScreen
+                recoveryBusy = true
+                recoveryScope.launch {
+                    val (outcome, nextState) = withContext(Dispatchers.IO) {
+                        val res = duressCoordinator.resumeCleanupOffline()
+                        res to duressCoordinator.inspectStartupRecovery()
+                    }
+                    recoveryState = nextState
+                    recoveryStatusMsg = if (outcome.fullyCleaned) {
+                        UiText.get(
+                            context,
+                            "Отзыв ключей и очистка файлов подтверждены. Теперь доступен явный сброс.",
+                            "Key revocation and file cleanup verified. Explicit reset is now available."
+                        )
+                    } else {
+                        UiText.get(
+                            context,
+                            "Очистка не подтверждена полностью; маркер сохранён. Повторите позже.",
+                            "Cleanup not fully confirmed; marker retained. Retry later."
+                        )
+                    }
+                    recoveryBusy = false
                 }
             },
             onConfirmExplicitReset = {
-                val ok = duressCoordinator.confirmExplicitReset(userConfirmed = true)
-                recoveryState = duressCoordinator.inspectStartupRecovery()
-                if (ok) {
-                    blocked = false
-                    recoveryStatusMsg = ""
-                } else {
-                    recoveryStatusMsg = UiText.get(
-                        context,
-                        "Сброс отклонён: очистка ещё не завершена.",
-                        "Reset refused: cleanup is not yet verified."
-                    )
+                if (recoveryBusy) return@StorageBlockedScreen
+                recoveryBusy = true
+                recoveryScope.launch {
+                    val (ok, nextState) = withContext(Dispatchers.IO) {
+                        val resetOk = duressCoordinator.confirmExplicitReset(userConfirmed = true)
+                        resetOk to duressCoordinator.inspectStartupRecovery()
+                    }
+                    recoveryState = nextState
+                    if (ok) {
+                        blocked = false
+                        recoveryStatusMsg = ""
+                    } else {
+                        recoveryStatusMsg = UiText.get(
+                            context,
+                            "Сброс отклонён: очистка ещё не завершена.",
+                            "Reset refused: cleanup is not yet verified."
+                        )
+                    }
+                    recoveryBusy = false
                 }
             }
         )
@@ -468,9 +642,9 @@ private fun SentinelApp(
     val lockStore = remember(context) { AppLockStore(context) }
     val duressGuestStore = remember(context, lockStore) { DuressAndGuestPinStore(context, AndroidKeyStoreBridge, lockStore) }
     var guestScope by remember { mutableStateOf<GuestAccessScope?>(null) }
-    var duressPinConfigured by remember(duressGuestStore) { mutableStateOf(duressGuestStore.isDuressConfigured) }
-    var guestPinConfigured by remember(duressGuestStore) { mutableStateOf(duressGuestStore.isGuestConfigured) }
-    var emergencyContactCfg by remember(emergencyNotifier) { mutableStateOf(emergencyNotifier.loadConfig()) }
+    var duressPinConfigured by remember(duressGuestStore) { mutableStateOf(false) }
+    var guestPinConfigured by remember(duressGuestStore) { mutableStateOf(false) }
+    var emergencyContactCfg by remember(emergencyNotifier) { mutableStateOf(EmergencyContactConfig()) }
     var secondaryPinStatus by remember { mutableStateOf<String?>(null) }
     val baseLogger = remember(context) { EventLogger(context) }
     val moduleStore = remember(context) { ModuleConfigStore(context) }
@@ -501,22 +675,47 @@ private fun SentinelApp(
     var triggerConfig by remember(monitorConfigStore) { mutableStateOf(monitorConfigStore.loadTrigger()) }
     var cardOrder by remember(cardOrderStore) { mutableStateOf(cardOrderStore.load()) }
     var apiKeyRetention by remember(apiKeyRetentionStore) { mutableStateOf(apiKeyRetentionStore.load()) }
-    var apiKeyLoadStatus by remember { mutableStateOf(ApiKeyLoadStatus.EMPTY) }
+    val apiKeyLoadStatus by asyncApiKeyStore.status.collectAsStateWithLifecycle()
+    val cachedPersistedApiKeys by asyncApiKeyStore.keys.collectAsStateWithLifecycle()
     var deferredModulesReady by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        kotlinx.coroutines.delay(140L)
-        deferredModulesReady = true
-    }
     var apiKeyBackupStatus by remember { mutableStateOf<String?>(null) }
     var pendingExportPassphrase by remember { mutableStateOf<CharArray?>(null) }
     var pendingImportPayload by remember { mutableStateOf<ByteArray?>(null) }
     var importPassphraseError by remember { mutableStateOf<String?>(null) }
-    var discreetConfig by remember(discreetModeStore) { mutableStateOf(discreetModeStore.load()) }
-    var offlineStorageConfig by remember(offlineStorageStore) { mutableStateOf(offlineStorageStore.load()) }
-    var activeProfileId by remember(appProfileStore) { mutableStateOf(appProfileStore.loadActiveProfileId()) }
-    var customProfiles by remember(appProfileStore) { mutableStateOf(appProfileStore.loadCustomProfiles()) }
-    var autoProfileConfig by remember(appProfileStore) { mutableStateOf(appProfileStore.loadAutoConfig()) }
+    var discreetConfig by remember(discreetModeStore) { mutableStateOf(DiscreetModeConfig()) }
+    var offlineStorageConfig by remember(offlineStorageStore) { mutableStateOf(OfflineStorageConfig()) }
+    var activeProfileId by remember(appProfileStore) { mutableStateOf<String?>(null) }
+    var customProfiles by remember(appProfileStore) { mutableStateOf<List<AppEnvironmentProfile>>(emptyList()) }
+    var autoProfileConfig by remember(appProfileStore) { mutableStateOf(AutoProfileConfig.Defaults) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        withContext(Dispatchers.IO) {
+            val loadedWipeCfg = deviceWipeCoordinator.loadConfig()
+            val loadedAdminActive = deviceWipeCoordinator.isDeviceAdminActive()
+            val loadedDuress = duressGuestStore.isDuressConfigured
+            val loadedGuest = duressGuestStore.isGuestConfigured
+            val loadedEmergency = emergencyNotifier.loadConfig()
+            val loadedDiscreet = discreetModeStore.load()
+            val loadedOffline = offlineStorageStore.load()
+            val loadedActiveProfile = appProfileStore.loadActiveProfileId()
+            val loadedCustom = appProfileStore.loadCustomProfiles()
+            val loadedAuto = appProfileStore.loadAutoConfig()
+            withContext(Dispatchers.Main) {
+                deviceWipeConfig = loadedWipeCfg
+                deviceAdminActive = loadedAdminActive
+                duressPinConfigured = loadedDuress
+                guestPinConfigured = loadedGuest
+                emergencyContactCfg = loadedEmergency
+                discreetConfig = loadedDiscreet
+                offlineStorageConfig = loadedOffline
+                activeProfileId = loadedActiveProfile
+                customProfiles = loadedCustom
+                autoProfileConfig = loadedAuto
+            }
+        }
+        kotlinx.coroutines.delay(140L)
+        deferredModulesReady = true
+    }
     var profileApplyStatus by remember { mutableStateOf<String?>(null) }
     var pendingProfileExportPassphrase by remember { mutableStateOf<CharArray?>(null) }
     var pendingProfileImportPayload by remember { mutableStateOf<ByteArray?>(null) }
@@ -535,7 +734,7 @@ private fun SentinelApp(
             pass?.fill('\u0000')
             return@rememberLauncherForActivityResult
         }
-        val persistedKeys = apiKeyStore.load()
+        val persistedKeys = asyncApiKeyStore.loadCached()
         var curOcid = persistedKeys.openCellIdKey
         var curUnwired = persistedKeys.unwiredLabsToken
         var curMap = persistedKeys.mapProviderApiKey
@@ -546,12 +745,13 @@ private fun SentinelApp(
         mapHandle.ifInitialized {
             curMap = it.uiState.value.userProviderApiKey
         }
-        val currentKeys = StoredApiKeys(
+        val snapshotKeys = StoredApiKeys(
             openCellIdKey = curOcid,
             unwiredLabsToken = curUnwired,
             mapProviderApiKey = curMap
         ).normalized()
         scope.launch(Dispatchers.IO) {
+            val currentKeys = if (snapshotKeys.isEmpty) apiKeyStore.load() else snapshotKeys
             val savedOk = try {
                 val encrypted = ApiKeyBackupCrypto.encrypt(currentKeys, pass)
                 try {
@@ -784,6 +984,9 @@ private fun SentinelApp(
         activeTab = SentinelTab.OVERVIEW
         pendingSection = null
         exportStatus = null
+        if (apiKeyRetention.clearFromRamOnLock) {
+            asyncApiKeyStore.clearRamCacheOnly()
+        }
         MapTileLoader.clearCache()
         lockSession.invalidate()
         acousticHandle.ifInitialized { it.onLocked(UiText.isRussian(context)) }
@@ -930,10 +1133,22 @@ private fun SentinelApp(
             lockSession.invalidate()
         }
     }
+    var cellDeniedOnce by remember { mutableStateOf(false) }
+    var micDeniedOnce by remember { mutableStateOf(false) }
     val cellPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
         val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
         cellGranted = granted
         val approximateGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            cellDeniedOnce = false
+        } else {
+            val activity = context as? ComponentActivity
+            val showRationale = activity != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_FINE_LOCATION)
+            if (!showRationale && cellDeniedOnce) {
+                AppPermissionAuditInspector.openAppPermissions(context, context.packageName)
+            }
+            cellDeniedOnce = true
+        }
         if (moduleConfig.cellularEnabled) {
             cellularHandle.get().onPermissionResult(
                 fineGranted = granted,
@@ -975,6 +1190,16 @@ private fun SentinelApp(
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micGranted = granted
+        if (granted) {
+            micDeniedOnce = false
+        } else {
+            val activity = context as? ComponentActivity
+            val showRationale = activity != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
+            if (!showRationale && micDeniedOnce) {
+                AppPermissionAuditInspector.openAppPermissions(context, context.packageName)
+            }
+            micDeniedOnce = true
+        }
         if (moduleConfig.acousticEnabled) {
             val acoustic = acousticHandle.get()
             acoustic.onPermissionResult(granted, UiText.isRussian(context))
@@ -1302,6 +1527,15 @@ private fun SentinelApp(
         SentinelThemeMode.LIGHT -> false
         SentinelThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
+    val rootView = LocalView.current
+    if (!rootView.isInEditMode) {
+        SideEffect {
+            val window = (rootView.context as? ComponentActivity)?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, rootView)
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
     MaterialTheme(
         colorScheme = sentinelColorScheme(colorPalette, darkTheme),
         shapes = sentinelShapes
@@ -1321,7 +1555,7 @@ private fun SentinelApp(
                                 when (action) {
                                     PinAction.Change -> lockStore.changePin(current, replacement, repeated)
                                     PinAction.Disable -> synchronized(EventLogger.LOCK) {
-                                        if (baseLogger.requiresPin() || VaultKeyManager(context).hasWrappingMetadata()) {
+                                        val disableResult = if (baseLogger.requiresPin() || VaultKeyManager(context).hasWrappingMetadata()) {
                                             val verified = lockStore.verify(current.copyOf())
                                             if (verified != AppLockStore.VerifyResult.Success) {
                                                 verified
@@ -1334,6 +1568,10 @@ private fun SentinelApp(
                                         } else {
                                             lockStore.disablePin(current)
                                         }
+                                        if (disableResult == AppLockStore.VerifyResult.Success) {
+                                            duressGuestStore.clearSecondaryPinsAfterPrimaryRemoved()
+                                        }
+                                        disableResult
                                     }
                                 }
                             }
@@ -1342,7 +1580,6 @@ private fun SentinelApp(
                                     pinAction = null
                                     if (action == PinAction.Disable) {
                                         lockSession.closePinJournal()
-                                        duressGuestStore.clearSecondaryPinsAfterPrimaryRemoved()
                                         duressPinConfigured = false
                                         guestPinConfigured = false
                                         unlocked = true
@@ -1384,6 +1621,7 @@ private fun SentinelApp(
                         val consent = enrollJournal
                         pin = ""; busy = true
                         scope.launch {
+                            var primaryVerifiedBySecondaryRouter = false
                             if (!consent && (duressGuestStore.isDuressConfigured || duressGuestStore.isGuestConfigured)) {
                                 val route = withContext(Dispatchers.Default) {
                                     duressGuestStore.authenticate(submittedPin.copyOf())
@@ -1397,14 +1635,14 @@ private fun SentinelApp(
                                     AuthRoute.Duress -> {
                                         submittedPin.fill('\u0000')
                                         lockInterface()
-                                        withContext(Dispatchers.IO) {
+                                        recoveryState = withContext(Dispatchers.IO) {
                                             duressCoordinator.executeDestruction(
                                                 emergencyNotifier = emergencyNotifier,
                                                 isRussian = UiText.isRussian(context),
                                                 deviceWipeCoordinator = deviceWipeCoordinator
                                             )
+                                            duressCoordinator.inspectStartupRecovery()
                                         }
-                                        recoveryState = duressCoordinator.inspectStartupRecovery()
                                         busy = false
                                         blocked = true
                                         return@launch
@@ -1437,10 +1675,15 @@ private fun SentinelApp(
                                     }
                                     AuthRoute.Primary -> {
                                         guestScope = null
+                                        primaryVerifiedBySecondaryRouter = true
                                     }
                                 }
                             }
-                            val result = lockSession.unlock(submittedPin, lockStore, baseLogger, enrollJournal = consent)
+                            val result = if (primaryVerifiedBySecondaryRouter) {
+                                lockSession.openVerifiedPrimarySession(submittedPin, baseLogger)
+                            } else {
+                                lockSession.unlock(submittedPin, lockStore, baseLogger, enrollJournal = consent)
+                            }
                             busy = false
                             if (!lockSession.accepts(ticket)) return@launch
                             when (result) {
@@ -1495,6 +1738,7 @@ private fun SentinelApp(
                 Column(
                     Modifier
                         .fillMaxSize()
+                        .safeDrawingPadding()
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1821,7 +2065,7 @@ private fun SentinelApp(
                 }
                 LaunchedEffect(unlocked, deferredModulesReady) {
                     if (unlocked && deferredModulesReady) {
-                        apiKeyLoadStatus = withContext(Dispatchers.IO) { apiKeyStore.loadDetailed().status }
+                        asyncApiKeyStore.refreshFromDisk()
                         cellularHandle.ifInitialized { it.reloadSavedApiKeys() }
                         mapHandle.ifInitialized { it.reloadSavedApiKey() }
                     }
@@ -1847,6 +2091,59 @@ private fun SentinelApp(
                     val vm = cellularHandle.get()
                     val st by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm, cellGranted) { vm.onPermissionGrantChanged(cellGranted) }
+                    // Eagle-Security-style configurable foreground auto-scan of nearby BS (periodic + on handover)
+                    LaunchedEffect(
+                        vm,
+                        unlocked,
+                        deferredModulesReady,
+                        cellGranted,
+                        st.autoVerifyConfig.autoScanNearbyCells,
+                        st.autoVerifyConfig.safeAutoScanIntervalSeconds
+                    ) {
+                        if (!unlocked || !deferredModulesReady || !cellGranted || !st.autoVerifyConfig.autoScanNearbyCells) {
+                            return@LaunchedEffect
+                        }
+                        val intervalMs = (st.autoVerifyConfig.safeAutoScanIntervalSeconds * 1_000L)
+                            .coerceIn(10_000L, 300_000L)
+                        while (true) {
+                            if (!vm.uiState.value.isReadingCells && !vm.uiState.value.isBatchVerifyingCells) {
+                                vm.refreshCells(
+                                    unlocked = true,
+                                    isRussian = UiText.isRussian(context),
+                                    regionPreference = moduleConfig.regionPreference,
+                                    onEvent = EventSink(::recordEvent)
+                                )
+                            }
+                            kotlinx.coroutines.delay(intervalMs)
+                        }
+                    }
+                    LaunchedEffect(
+                        vm,
+                        unlocked,
+                        cellGranted,
+                        monitorServiceState.lastBgCellHandoverEpochMs,
+                        st.autoVerifyConfig.autoScanNearbyCells,
+                        st.autoVerifyConfig.autoScanOnHandover
+                    ) {
+                        if (!unlocked || !cellGranted || monitorServiceState.lastBgCellHandoverEpochMs <= 0L) {
+                            return@LaunchedEffect
+                        }
+                        if (st.autoVerifyConfig.autoScanNearbyCells && st.autoVerifyConfig.autoScanOnHandover &&
+                            !vm.uiState.value.isReadingCells && !vm.uiState.value.isBatchVerifyingCells
+                        ) {
+                            vm.refreshCells(
+                                unlocked = true,
+                                isRussian = UiText.isRussian(context),
+                                regionPreference = moduleConfig.regionPreference,
+                                onEvent = EventSink(::recordEvent)
+                            )
+                        }
+                    }
+                    LaunchedEffect(vm, unlocked, monitorServiceState.lastBgCellSyncEpochMs) {
+                        if (unlocked && monitorServiceState.lastBgCellSyncEpochMs > 0L) {
+                            vm.refreshCachedTowerCount()
+                        }
+                    }
                     st
                 } else null
 
@@ -1879,11 +2176,79 @@ private fun SentinelApp(
                 val mapState = if (moduleConfig.mapLayerEnabled) {
                     val mapVm = mapHandle.get()
                     val st by mapVm.uiState.collectAsStateWithLifecycle()
-                    LaunchedEffect(cellularState?.hybridResult, cellularState?.snapshot?.result, cellularState?.findings) {
+                    LaunchedEffect(unlocked, deferredModulesReady, monitorServiceState.lastBgCellSyncEpochMs) {
+                        if (unlocked && deferredModulesReady) {
+                            mapVm.loadCachedTowersFromRoom(
+                                unlocked = true,
+                                isRussian = UiText.isRussian(context),
+                                silent = true
+                            )
+                        }
+                    }
+                    LaunchedEffect(
+                        cellularState?.hybridResult,
+                        cellularState?.snapshot?.result,
+                        cellularState?.findings,
+                        cellularState?.cellCheckStatuses,
+                        cellularState?.blacklistedCells
+                    ) {
                         val cState = cellularState ?: return@LaunchedEffect
                         val hasDangerFinding = cState.findings.any {
                             it.severity == CellularRiskAnalyzer.Severity.MODERATE || it.code == "LEGACY_2G"
                         }
+                        val blKeys = cState.blacklistedCells.mapTo(HashSet()) { it.key }
+                        val plottedNormKeys = HashSet<String>()
+                        fun normCellPinKey(mcc: String, mnc: String, lac: Long, cid: Long): String {
+                            val nMcc = mcc.toIntOrNull()?.toString() ?: mcc.trim()
+                            val nMnc = mnc.toIntOrNull()?.toString() ?: mnc.trim()
+                            return "${nMcc}_${nMnc}_${lac}_${cid}"
+                        }
+                        // 1. Plot ALL checked cells from the current scan (serving + neighbors)
+                        for ((key, check) in cState.cellCheckStatuses) {
+                            val lat = check.latitude
+                            val lon = check.longitude
+                            if (lat != null && lon != null) {
+                                val normKey = normCellPinKey(key.mcc, key.mnc, key.areaCode, key.cellId)
+                                plottedNormKeys += normKey
+                                val is2g = key.technology.equals("GSM", ignoreCase = true)
+                                val isBl = key in blKeys || check.state == dev.sentinel.android.cell.CellTowerCheckState.DOWNGRADE_2G
+                                val isNotFound = check.state == dev.sentinel.android.cell.CellTowerCheckState.NOT_FOUND
+                                val suffix = when {
+                                    isBl -> " [ЧС]"
+                                    isNotFound -> " [?]"
+                                    else -> ""
+                                }
+                                val srcTag = if ((isBl || isNotFound) && !check.providerLabel.isNullOrBlank()) {
+                                    " · ~${check.providerLabel}"
+                                } else ""
+                                mapVm.attachCellObservationPin(
+                                    latitude = lat,
+                                    longitude = lon,
+                                    accuracyMeters = check.accuracyMeters,
+                                    label = "${key.technology} ${key.mcc}/${key.mnc} CID=${key.cellId}$suffix$srcTag",
+                                    risk = if (isBl || is2g || isNotFound) MapTowerRisk.SUSPICIOUS_DANGEROUS else MapTowerRisk.SAFE_VERIFIED,
+                                    pinId = "room_$normKey"
+                                )
+                            }
+                        }
+                        // 2. Plot ALL remembered blacklisted / fake BS with sighting coordinates (GPS or GPS-free)
+                        for (entry in cState.blacklistedCells) {
+                            val lat = entry.latitude ?: continue
+                            val lon = entry.longitude ?: continue
+                            val k = entry.key
+                            val normKey = normCellPinKey(k.mcc, k.mnc, k.areaCode, k.cellId)
+                            if (normKey in plottedNormKeys) continue
+                            val srcTag = entry.locationSource?.let { " · ~$it" } ?: ""
+                            mapVm.attachCellObservationPin(
+                                latitude = lat,
+                                longitude = lon,
+                                accuracyMeters = entry.accuracyMeters,
+                                label = "${k.technology} ${k.mcc}/${k.mnc} CID=${k.cellId} [ЧС]$srcTag",
+                                risk = MapTowerRisk.SUSPICIOUS_DANGEROUS,
+                                pinId = "bl_$normKey"
+                            )
+                        }
+                        // 3. Plot single serving hybrid / OpenCellID results if not already covered
                         when (val hr = cState.hybridResult) {
                             is dev.sentinel.android.cell.CellVerificationResult.Verified -> {
                                 val is2g = hr.tower.radioType == dev.sentinel.android.cell.CellRadioType.GSM
@@ -1893,7 +2258,7 @@ private fun SentinelApp(
                                     accuracyMeters = hr.accuracyMeters,
                                     label = "${hr.tower.radioType} ${hr.tower.mcc}/${hr.tower.mnc} CID=${hr.tower.cid}",
                                     risk = if (hasDangerFinding || is2g) MapTowerRisk.SUSPICIOUS_DANGEROUS else MapTowerRisk.SAFE_VERIFIED,
-                                    pinId = "hybrid_${hr.tower.mcc}_${hr.tower.mnc}_${hr.tower.lac}_${hr.tower.cid}"
+                                    pinId = "room_${hr.tower.mcc}_${hr.tower.mnc}_${hr.tower.lac}_${hr.tower.cid}"
                                 )
                             }
                             else -> Unit
@@ -2025,6 +2390,7 @@ private fun SentinelApp(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .statusBarsPadding()
                                         .padding(horizontal = 16.dp, vertical = 6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
@@ -2250,13 +2616,19 @@ private fun SentinelApp(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
+                            .consumeWindowInsets(innerPadding)
+                            .imePadding()
                     ) {
                         if (activeTab == SentinelTab.NETWORK && netChips.size >= 2) {
-                            val scrollComputedKey = netChips
-                                .mapNotNull { (k, _) -> sectionOffsets[k]?.let { off -> k to off } }
-                                .sortedBy { it.second }
-                                .lastOrNull { (_, off) -> off <= scrollState.value + 160 }
-                                ?.first
+                            val scrollComputedKey by remember(netChips) {
+                                derivedStateOf {
+                                    netChips
+                                        .mapNotNull { (k, _) -> sectionOffsets[k]?.let { off -> k to off } }
+                                        .sortedBy { it.second }
+                                        .lastOrNull { (_, off) -> off <= scrollState.value + 160 }
+                                        ?.first
+                                }
+                            }
                             val activeNetKey = scrollComputedKey ?: selectedNetKey ?: netChips.first().first
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2309,10 +2681,12 @@ private fun SentinelApp(
                             triggerPlan: AutoTriggerPlan? = null,
                             customBanner: String? = null,
                             preserveManualTuning: Boolean = false,
-                            adaptUsQualification: Boolean = true
+                            adaptUsQualification: Boolean = true,
+                            preserveNotificationPrefs: Boolean = false,
+                            respectKeepDiscreet: Boolean = false
                         ) {
                             val isRu = UiText.isRussian(context)
-                            val baseMon = prof.applyToMonitor(monitorConfig)
+                            val baseMon = prof.applyToMonitor(monitorConfig, preserveNotificationPrefs = preserveNotificationPrefs)
                             val nextMon = triggerPlan?.applyToMonitor(
                                 current = baseMon,
                                 preserveManualReactionTuning = preserveManualTuning,
@@ -2338,9 +2712,11 @@ private fun SentinelApp(
                             val nextOff = prof.applyToOfflineStorage(offlineStorageConfig)
                             offlineStorageConfig = nextOff
                             offlineStorageStore.save(nextOff)
-                            val nextDis = prof.applyToDiscreet(discreetConfig)
-                            discreetConfig = nextDis
-                            discreetModeStore.save(nextDis)
+                            if (!respectKeepDiscreet) {
+                                val nextDis = prof.applyToDiscreet(discreetConfig)
+                                discreetConfig = nextDis
+                                discreetModeStore.save(nextDis)
+                            }
                             cellularHandle.ifInitialized { c ->
                                 c.updateAutoVerifyConfig(prof.applyToAutoVerify(c.uiState.value.autoVerifyConfig))
                                 c.updateBlacklistRules(prof.applyToBlacklist(c.uiState.value.blacklistRules))
@@ -2459,7 +2835,9 @@ private fun SentinelApp(
                                     triggerPlan = if (effectiveCfg.autoAdaptTriggers) rec.triggerPlan else null,
                                     customBanner = UiText.get(isRu, "Авто-профиль → $reason", "Auto profile → $reason"),
                                     preserveManualTuning = effectiveCfg.preserveManualReactionTuning,
-                                    adaptUsQualification = effectiveCfg.adaptUltrasonicQualification
+                                    adaptUsQualification = effectiveCfg.adaptUltrasonicQualification,
+                                    preserveNotificationPrefs = true,
+                                    respectKeepDiscreet = effectiveCfg.keepDiscreetUntouched
                                 )
                             } else {
                                 profileApplyStatus = UiText.get(
@@ -2699,6 +3077,7 @@ private fun SentinelApp(
                                 activeProfileId = appProfileStore.loadActiveProfileId()
                                 monitorConfig = monitorConfigStore.loadMonitor()
                                 triggerConfig = monitorConfigStore.loadTrigger()
+                                discreetConfig = discreetModeStore.load()
                             }
                         }
 
@@ -2944,12 +3323,81 @@ private fun SentinelApp(
 
                                             "map" -> if (moduleConfig.mapLayerEnabled && mapState != null) {
                                                 val mapVm = mapHandle.get()
+                                                val isRuNow = UiText.isRussian(context)
+                                                val blKeysForMap = remember(cellularState?.blacklistedCells) {
+                                                    cellularState?.blacklistedCells?.mapTo(HashSet()) { it.key } ?: emptySet()
+                                                }
+                                                val nearbyItemsForMap = remember(
+                                                    cellularState?.snapshot?.cells,
+                                                    cellularState?.cellCheckStatuses,
+                                                    blKeysForMap,
+                                                    isRuNow
+                                                ) {
+                                                    val cState = cellularState ?: return@remember emptyList()
+                                                    cState.snapshot.cells.map { obs ->
+                                                        val k = if (!obs.mcc.isNullOrBlank() && !obs.mnc.isNullOrBlank() && obs.areaCode != null && obs.cellId != null) {
+                                                            dev.sentinel.android.cell.CellTowerKey(obs.technology, obs.mcc, obs.mnc, obs.areaCode, obs.cellId)
+                                                        } else null
+                                                        val check = k?.let { cState.cellCheckStatuses[it] }
+                                                        val isBl = k != null && k in blKeysForMap
+                                                        val is2g = obs.technology.equals("GSM", ignoreCase = true)
+                                                        val isDanger = isBl || is2g ||
+                                                            check?.state == dev.sentinel.android.cell.CellTowerCheckState.NOT_FOUND ||
+                                                            check?.state == dev.sentinel.android.cell.CellTowerCheckState.DOWNGRADE_2G
+                                                        val badge = check?.badgeLabel(isRuNow) ?: when {
+                                                            isBl -> UiText.get(context, "⛔ В чёрном списке", "⛔ Blacklisted")
+                                                            cState.isBatchVerifyingCells -> UiText.get(context, "Проверка…", "Verifying…")
+                                                            else -> UiText.get(context, "Наблюдается", "Observed")
+                                                        }
+                                                        val coordsStr = if (check?.latitude != null && check.longitude != null) {
+                                                            String.format(Locale.US, "%.4f, %.4f", check.latitude, check.longitude) +
+                                                                (check.providerLabel?.let { " ($it)" } ?: "")
+                                                        } else null
+                                                        MapNearbyTowerItem(
+                                                            isServing = obs.registered,
+                                                            technology = obs.technology,
+                                                            mccMnc = "${obs.mcc ?: "?"}/${obs.mnc ?: "?"}",
+                                                            areaCode = obs.areaCode,
+                                                            cellId = obs.cellId,
+                                                            signalDbm = obs.signalDbm,
+                                                            statusBadge = badge,
+                                                            isDangerous = isDanger,
+                                                            isBlacklisted = isBl,
+                                                            coordsText = coordsStr
+                                                        )
+                                                    }
+                                                }
                                                 MapLayerScreen(
                                             state = mapState,
                                             detailedView = detailedView,
                                             onlineTilesEnabled = monitorConfig.effectiveOnlineTiles(BuildConfig.OFFLINE_ONLY),
                                             initialFocusMode = offlineStorageConfig.mapInitialFocusMode,
                                             onOpenMapFocusSettings = { navigateTo(SentinelTab.SETTINGS, "offline_storage") },
+                                            autoScanEnabled = cellularState?.autoVerifyConfig?.autoScanNearbyCells ?: true,
+                                            autoScanIntervalSeconds = cellularState?.autoVerifyConfig?.safeAutoScanIntervalSeconds ?: 30,
+                                            isScanningCells = (cellularState?.isReadingCells == true) || (cellularState?.isBatchVerifyingCells == true),
+                                            cellScanStatusNotice = cellularState?.cellStatus?.takeIf {
+                                                cellularState.snapshot.cells.isEmpty() && !cellularState.isReadingCells
+                                            },
+                                            cachedRoomTowerCount = cellularState?.cachedTowerCount ?: 0,
+                                            nearbyTowers = nearbyItemsForMap,
+                                            onScanNearbyTowersNow = if (moduleConfig.cellularEnabled) {
+                                                {
+                                                    if (!cellGranted) {
+                                                        cellPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+                                                    } else {
+                                                        cellularHandle.get().refreshCells(
+                                                            unlocked = unlocked,
+                                                            isRussian = UiText.isRussian(context),
+                                                            regionPreference = moduleConfig.regionPreference,
+                                                            onEvent = EventSink(::recordEvent)
+                                                        )
+                                                    }
+                                                }
+                                            } else null,
+                                            onOpenCellPolicySettings = if (moduleConfig.cellularEnabled) {
+                                                { navigateTo(SentinelTab.SETTINGS, "cell_blacklist") }
+                                            } else null,
                                             onCycleProvider = mapVm::cycleProvider,
                                             onSelectProvider = mapVm::selectProvider,
                                             onUserApiKeyChanged = mapVm::onUserProviderApiKeyChanged,
@@ -4176,12 +4624,9 @@ private fun SentinelApp(
                                                 )
                                             }
                                             "api_keys" -> if (!BuildConfig.OFFLINE_ONLY) {
-                                                val storedFallback = remember(apiKeyLoadStatus, apiKeyBackupStatus, cellularState?.openCellIdKey, mapState?.userProviderApiKey) {
-                                                    apiKeyStore.load()
-                                                }
-                                                val activeOcidKey = cellularState?.openCellIdKey ?: storedFallback.openCellIdKey
-                                                val activeUnwiredKey = cellularState?.unwiredLabsToken ?: storedFallback.unwiredLabsToken
-                                                val activeMapKey = mapState?.userProviderApiKey ?: storedFallback.mapProviderApiKey
+                                                val activeOcidKey = cellularState?.openCellIdKey ?: cachedPersistedApiKeys.openCellIdKey
+                                                val activeUnwiredKey = cellularState?.unwiredLabsToken ?: cachedPersistedApiKeys.unwiredLabsToken
+                                                val activeMapKey = mapState?.userProviderApiKey ?: cachedPersistedApiKeys.mapProviderApiKey
                                                 ProviderKeysCard(
                                                     openCellIdKey = activeOcidKey,
                                                     unwiredLabsToken = activeUnwiredKey,
@@ -4194,33 +4639,29 @@ private fun SentinelApp(
                                                         if (moduleConfig.cellularEnabled && cellularState != null) {
                                                             cellularHandle.get().onOpenCellIdKeyChanged(key)
                                                         } else if (apiKeyRetention.persistAcrossUpdates) {
-                                                            apiKeyStore.update { it.copy(openCellIdKey = key) }
+                                                            asyncApiKeyStore.updateDebounced { it.copy(openCellIdKey = key) }
                                                         }
-                                                        apiKeyLoadStatus = apiKeyStore.loadDetailed().status
                                                     },
                                                     onUnwiredLabsTokenChanged = { token ->
                                                         if (moduleConfig.cellularEnabled && cellularState != null) {
                                                             cellularHandle.get().onUnwiredLabsTokenChanged(token)
                                                         } else if (apiKeyRetention.persistAcrossUpdates) {
-                                                            apiKeyStore.update { it.copy(unwiredLabsToken = token) }
+                                                            asyncApiKeyStore.updateDebounced { it.copy(unwiredLabsToken = token) }
                                                         }
-                                                        apiKeyLoadStatus = apiKeyStore.loadDetailed().status
                                                     },
                                                     onMapProviderApiKeyChanged = { key ->
                                                         if (moduleConfig.mapLayerEnabled) {
                                                             mapHandle.get().onUserProviderApiKeyChanged(key)
                                                         } else if (apiKeyRetention.persistAcrossUpdates) {
-                                                            apiKeyStore.update { it.copy(mapProviderApiKey = key) }
+                                                            asyncApiKeyStore.updateDebounced { it.copy(mapProviderApiKey = key) }
                                                         }
-                                                        apiKeyLoadStatus = apiKeyStore.loadDetailed().status
                                                     },
                                                     onRetentionConfigChanged = { updated ->
                                                         val wasPersist = apiKeyRetention.persistAcrossUpdates
                                                         apiKeyRetention = updated
                                                         apiKeyRetentionStore.save(updated)
                                                         if (wasPersist && !updated.persistAcrossUpdates) {
-                                                            apiKeyStore.clear()
-                                                            apiKeyLoadStatus = ApiKeyLoadStatus.EMPTY
+                                                            asyncApiKeyStore.clearAsync()
                                                             apiKeyBackupStatus = UiText.get(
                                                                 context,
                                                                 "Хранение на диске отключено: зашифрованный файл удалён, ключи только в ОЗУ.",
@@ -4233,9 +4674,8 @@ private fun SentinelApp(
                                                                 mapProviderApiKey = activeMapKey
                                                             )
                                                             if (!snapshot.isEmpty) {
-                                                                apiKeyStore.save(snapshot)
+                                                                asyncApiKeyStore.saveAsync(snapshot)
                                                             }
-                                                            apiKeyLoadStatus = apiKeyStore.loadDetailed().status
                                                             apiKeyBackupStatus = UiText.get(
                                                                 context,
                                                                 "Сохранение при обновлениях включено (AES-256-GCM).",
@@ -4252,10 +4692,9 @@ private fun SentinelApp(
                                                         keyBackupImporter.launch(arrayOf("*/*"))
                                                     },
                                                     onClearSavedKeys = {
-                                                        apiKeyStore.clear()
+                                                        asyncApiKeyStore.clearAsync()
                                                         cellularHandle.ifInitialized { it.clearSavedApiKeys() }
                                                         mapHandle.ifInitialized { it.onUserProviderApiKeyChanged("") }
-                                                        apiKeyLoadStatus = ApiKeyLoadStatus.EMPTY
                                                         apiKeyBackupStatus = UiText.get(
                                                             context,
                                                             "Сохранённые API-ключи очищены.",
@@ -4551,13 +4990,23 @@ private fun SentinelApp(
                                             }
                                         },
                                         onSaveEmergencyContact = { enabled, recipient, msg ->
-                                            emergencyContactCfg = emergencyNotifier.saveConfig(enabled, recipient, msg)
-                                            secondaryPinStatus = UiText.get(context, "Настройки экстренного контакта сохранены.", "Emergency contact settings saved.")
+                                            scope.launch {
+                                                val savedCfg = withContext(Dispatchers.IO) {
+                                                    emergencyNotifier.saveConfig(enabled, recipient, msg)
+                                                }
+                                                emergencyContactCfg = savedCfg
+                                                secondaryPinStatus = UiText.get(context, "Настройки экстренного контакта сохранены.", "Emergency contact settings saved.")
+                                            }
                                         },
                                         deviceWipeConfig = deviceWipeConfig,
                                         deviceAdminActive = deviceAdminActive,
                                         onUpdateDeviceWipeConfig = { next ->
-                                            deviceWipeConfig = deviceWipeCoordinator.saveConfig(next)
+                                            scope.launch {
+                                                val savedCfg = withContext(Dispatchers.IO) {
+                                                    deviceWipeCoordinator.saveConfig(next)
+                                                }
+                                                deviceWipeConfig = savedCfg
+                                            }
                                         },
                                         onRequestDeviceAdmin = {
                                             runCatching {
@@ -4665,10 +5114,9 @@ private fun SentinelApp(
                                                     mapHandle.ifInitialized { it.resetDefaults(isRu) }
                                                     cellularHandle.ifInitialized { it.resetVerificationAndBlacklistPolicies() }
                                                     if (!shouldKeepApiKeys) {
-                                                        apiKeyStore.clear()
+                                                        asyncApiKeyStore.clearAsync()
                                                         cellularHandle.ifInitialized { it.clearSavedApiKeys() }
                                                         mapHandle.ifInitialized { it.applySavedApiKey("") }
-                                                        apiKeyLoadStatus = ApiKeyLoadStatus.EMPTY
                                                     }
                                                     apiKeyRetention = apiKeyRetentionStore.resetDefaults()
                                                 }
@@ -4707,9 +5155,8 @@ private fun SentinelApp(
                                             passChars.fill('\u0000')
                                         }
                                         if (restored != null && apiKeyRetention.persistAcrossUpdates) {
-                                            apiKeyStore.save(restored)
+                                            asyncApiKeyStore.saveNowOnIo(restored)
                                         }
-                                        val newStatus = apiKeyStore.loadDetailed().status
                                         withContext(Dispatchers.Main) {
                                             if (restored == null) {
                                                 importPassphraseError = UiText.get(
@@ -4721,7 +5168,6 @@ private fun SentinelApp(
                                                 bytes.fill(0)
                                                 pendingImportPayload = null
                                                 importPassphraseError = null
-                                                apiKeyLoadStatus = newStatus
                                                 cellularHandle.ifInitialized { it.applySavedApiKeys(restored) }
                                                 mapHandle.ifInitialized { it.applySavedApiKey(restored.mapProviderApiKey) }
                                                 apiKeyBackupStatus = UiText.get(

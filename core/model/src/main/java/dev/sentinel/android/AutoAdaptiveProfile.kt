@@ -400,7 +400,7 @@ data class AutoTriggerPlan(
 
         val usBase = current.ultrasonicTrigger.copy(
             enabled = ultrasonicEnabled,
-            notifyOnTrigger = true,
+            notifyOnTrigger = current.ultrasonicTrigger.notifyOnTrigger,
             reaction = nextUsReaction,
             minConsecutiveFrames = if (adaptUltrasonicQualification) ultrasonicMinConsecutiveFrames else current.ultrasonicTrigger.minConsecutiveFrames,
             minSnrDb = if (adaptUltrasonicQualification) ultrasonicMinSnrDb else current.ultrasonicTrigger.minSnrDb,
@@ -424,7 +424,7 @@ data class AutoTriggerPlan(
 
         val peakBase = current.spectrumPeakTrigger.copy(
             enabled = peakEnabled,
-            notifyOnTrigger = true,
+            notifyOnTrigger = current.spectrumPeakTrigger.notifyOnTrigger,
             thresholdDbfs = peakThresholdDbfs,
             reaction = nextPeakReaction
         )
@@ -442,9 +442,9 @@ data class AutoTriggerPlan(
 
         return current.copy(
             backgroundMonitoringEnabled = true,
-            notificationsEnabled = true,
-            cameraAlertsNotify = cameraAlertsNotify,
-            cellAlertsNotify = cellAlertsNotify,
+            notificationsEnabled = current.notificationsEnabled,
+            cameraAlertsNotify = current.cameraAlertsNotify,
+            cellAlertsNotify = current.cellAlertsNotify,
             monitorBarkTrigger = barkEnabled,
             ultrasonicTrigger = nextUs,
             spectrumPeakTrigger = nextPeak,
@@ -460,13 +460,13 @@ data class AutoTriggerPlan(
             return current.copy(
                 thresholdDbfs = barkThresholdDbfs,
                 minBurstsInWindow = barkMinBursts,
-                notifyOnTrigger = true
+                notifyOnTrigger = current.notifyOnTrigger
             )
         }
         return current.copy(
             thresholdDbfs = barkThresholdDbfs,
             minBurstsInWindow = barkMinBursts,
-            notifyOnTrigger = true,
+            notifyOnTrigger = current.notifyOnTrigger,
             responseMode = barkResponseMode,
             highFreqHz = barkHighFreqHz,
             responseDurationMs = barkDurationMs,

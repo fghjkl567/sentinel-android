@@ -48,7 +48,7 @@ Use this workflow when updating Sentinel Android documentation or regenerating t
    ```bash
    adb -s emulator-5584 shell am force-stop dev.sentinel.android
    adb -s emulator-5584 shell cmd locale set-app-locales dev.sentinel.android --locales ru-RU # or en-US
-   adb -s emulator-5584 shell am start -W -n dev.sentinel.android/.MainActivity
+   adb -s emulator-5584 shell am start -W -n dev.sentinel.android/.MainActivityAliasDefault
    ```
 4. Capture via `adb -s emulator-5584 exec-out screencap -p`.
 

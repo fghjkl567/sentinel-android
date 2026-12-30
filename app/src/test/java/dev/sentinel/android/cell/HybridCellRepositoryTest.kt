@@ -269,4 +269,42 @@ class HybridCellRepositoryTest {
         assertTrue(result is CellVerificationResult.UnknownSuspicious)
         coVerify(exactly = 0) { dao.upsert(any()) }
     }
+
+    @Test
+    fun roomReadFailureFallsBackToBeaconDbAndRoomWriteFailureStillReturnsVerified() = runTest {
+        coEvery { dao.findTower(262, 1, 12345, 678901L) } throws RuntimeException("SQLite I/O error")
+        coEvery { beaconDbApi.geolocate(any(), any()) } returns Response.success(
+            BeaconDbResponse(
+                location = BeaconDbLocation(lat = 51.5074, lng = -0.1278),
+                accuracy = 280.0
+            )
+        )
+        coEvery { dao.upsert(any()) } throws RuntimeException("Disk full")
+
+        val result = repository.verifyTower(lteTower, unwiredLabsToken = null)
+
+        assertTrue(result is CellVerificationResult.Verified)
+        val verified = result as CellVerificationResult.Verified
+        assertEquals(CellVerificationSource.BEACON_DB, verified.source)
+        assertEquals(51.5074, verified.latitude, 0.0001)
+        assertEquals(-0.1278, verified.longitude, 0.0001)
+    }
+
+    @Test
+    fun emptyArchiveDumpIsNoOpAndNullIslandRemoteCoordinatesRejected() = runTest {
+        repository.importArchiveDump(emptyList())
+        coVerify(exactly = 0) { dao.upsertAll(any()) }
+
+        coEvery { dao.findTower(262, 1, 12345, 678901L) } returns null
+        coEvery { beaconDbApi.geolocate(any(), any()) } returns Response.success(
+            BeaconDbResponse(
+                location = BeaconDbLocation(lat = 0.0, lng = 0.0),
+                accuracy = 500.0
+            )
+        )
+
+        val result = repository.verifyTower(lteTower, unwiredLabsToken = null)
+        assertTrue(result is CellVerificationResult.UnknownSuspicious)
+        coVerify(exactly = 0) { dao.upsert(any()) }
+    }
 }

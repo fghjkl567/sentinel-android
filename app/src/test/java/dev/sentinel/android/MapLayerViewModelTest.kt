@@ -66,4 +66,59 @@ class MapLayerViewModelTest {
         assertEquals(1, vm.uiState.value.visiblePins.size)
         assertEquals("r1", vm.uiState.value.visiblePins.first().id)
     }
+
+    @Test
+    fun singleFixExceptionAndEmptyOrFailingRoomLoadRecoverGracefully() {
+        val failingVm = MapLayerViewModel(
+            fetchSingleFix = { throw IllegalStateException("Location provider crashed") },
+            loadRoomTowers = { throw RuntimeException("Room DB corrupted") }
+        )
+        failingVm.requestSingleLocationFix(unlocked = true, isRussian = false) { _, _ -> }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(false, failingVm.uiState.value.isRequestingFix)
+        assertNull(failingVm.uiState.value.currentLocationPin)
+        assertTrue(failingVm.uiState.value.status?.contains("Could not read location") == true)
+
+        val statusBeforeSilent = failingVm.uiState.value.status
+        failingVm.loadCachedTowersFromRoom(unlocked = true, isRussian = false, silent = true)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(statusBeforeSilent, failingVm.uiState.value.status)
+
+        failingVm.loadCachedTowersFromRoom(unlocked = true, isRussian = false, silent = false)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(failingVm.uiState.value.status?.contains("No cached tower coordinates") == true)
+    }
+
+    @Test
+    fun malformedAndEmptyGeoJsonPreservesExistingPins() {
+        val vm = MapLayerViewModel(fetchSingleFix = { null })
+        vm.attachCellObservationPin(
+            latitude = 55.75,
+            longitude = 37.62,
+            accuracyMeters = 250,
+            label = "Fake BS #1",
+            risk = MapTowerRisk.SUSPICIOUS_DANGEROUS,
+            pinId = "bl_1"
+        )
+        vm.importGeoJson("", isRussian = false)
+        vm.importGeoJson("{not valid json", isRussian = false)
+        vm.importGeoJson("""{"type":"FeatureCollection","features":[]}""", isRussian = false)
+
+        assertEquals(1, vm.uiState.value.pins.size)
+        assertEquals("bl_1", vm.uiState.value.pins.single().id)
+        assertTrue(vm.uiState.value.status?.contains("No valid GeoJSON") == true)
+    }
+
+    @Test
+    fun attachCellObservationPinUpgradesRiskAndRetainsAllDistinctFakeTowers() {
+        val vm = MapLayerViewModel(fetchSingleFix = { null })
+        vm.attachCellObservationPin(55.75, 37.62, 300, "BS 1", MapTowerRisk.SAFE_VERIFIED, pinId = "room_1")
+        vm.attachCellObservationPin(55.75, 37.62, 200, "BS 1 [ЧС]", MapTowerRisk.SUSPICIOUS_DANGEROUS, pinId = "room_1")
+        vm.attachCellObservationPin(55.75, 37.62, 200, "BS 2 [ЧС]", MapTowerRisk.SUSPICIOUS_DANGEROUS, pinId = "bl_2")
+        vm.attachCellObservationPin(55.76, 37.63, 250, "BS 3 [ЧС]", MapTowerRisk.SUSPICIOUS_DANGEROUS, pinId = "bl_3")
+
+        assertEquals(3, vm.uiState.value.pins.size)
+        assertEquals(3, vm.uiState.value.dangerousTowerCount)
+        assertEquals(0, vm.uiState.value.safeTowerCount)
+    }
 }

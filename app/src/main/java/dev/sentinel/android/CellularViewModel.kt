@@ -28,6 +28,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+internal data class SightingCoordinate(
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyMeters: Int? = null,
+    val sourceLabel: String = "LOCAL"
+)
+
 /**
  * Owns local cellular diagnostics, configurable per-BS provider verification (Room / BeaconDB /
  * OpenCellID / Unwired Labs), and on-device Cell Blacklist / Trusted registry across config changes.
@@ -59,7 +66,9 @@ internal class CellularViewModel(
     private val saveBlacklistRegistry: (CellBlacklistRegistry) -> Unit = {},
     private val onBlacklistAlert: (String) -> Unit = {},
     private val shouldPersistOpenCellIdOffline: () -> Boolean = { true },
-    private val findRoomTowerCoords: suspend (CellTowerKey) -> Triple<Double, Double, Int?>? = { null }
+    private val findRoomTowerCoords: suspend (CellTowerKey) -> Triple<Double, Double, Int?>? = { null },
+    private val resolveSightingLocation: suspend () -> SightingCoordinate? = { null },
+    private val resolveLastResortAreaLocation: suspend () -> SightingCoordinate? = { null }
 ) : ViewModel() {
     private val baselineTracker = CellBaselineTracker(
         initialRecords = loadBaseline(),
@@ -179,15 +188,49 @@ internal class CellularViewModel(
     ) {
         val summary = reason?.takeIf { it.isNotBlank() }
             ?: UiText.get(isRussian, "добавлена вручную в ЧС", "manually blacklisted")
+        val existingStatus = state.value.cellCheckStatuses[key]
+        val neighborCoord = state.value.cellCheckStatuses.values.firstOrNull {
+            it.latitude != null && it.longitude != null
+        }
+        val initialLat = existingStatus?.latitude ?: neighborCoord?.latitude
+        val initialLon = existingStatus?.longitude ?: neighborCoord?.longitude
+        val initialAcc = if (existingStatus?.latitude != null) existingStatus.accuracyMeters else neighborCoord?.accuracyMeters
+        val initialSrc = when {
+            existingStatus?.latitude != null -> existingStatus.providerLabel ?: "BS"
+            neighborCoord?.latitude != null -> "NEIGHBOR_BS"
+            else -> null
+        }
         blacklistRegistry.addOrUpdate(
             key = key,
             reasonCodes = setOf(CellBlacklistEvaluator.RULE_MANUAL),
             reasonSummary = summary,
             nowMs = clockMs(),
-            manual = true
+            manual = true,
+            latitude = initialLat,
+            longitude = initialLon,
+            accuracyMeters = initialAcc,
+            locationSource = initialSrc
         )
         saveBlacklistRegistry(blacklistRegistry)
         publishBlacklistChange(isRussian)
+        if (existingStatus?.latitude == null) {
+            val token = sessionToken
+            viewModelScope.launch {
+                val resolved = resolveBestFakeBsAnchor() ?: return@launch
+                if (token !== sessionToken) return@launch
+                if (blacklistRegistry.updateCoordinatesIfBetter(
+                        key = key,
+                        latitude = resolved.latitude,
+                        longitude = resolved.longitude,
+                        accuracyMeters = resolved.accuracyMeters,
+                        locationSource = resolved.sourceLabel
+                    )
+                ) {
+                    saveBlacklistRegistry(blacklistRegistry)
+                    publishBlacklistChange(isRussian)
+                }
+            }
+        }
         onEvent.record(
             "CELL",
             UiText.get(
@@ -641,6 +684,9 @@ internal class CellularViewModel(
                 var blacklistHitCount = 0
                 var externalOcidCalls = 0
                 var registryDirty = false
+                val batchOsLocation: SightingCoordinate? = runCatching { resolveSightingLocation() }.getOrNull()
+                val batchGpsLocation: SightingCoordinate? = batchOsLocation?.takeIf { it.sourceLabel.equals("GPS", ignoreCase = true) }
+                val scanBlacklistedWithoutOwnCoords = linkedSetOf<CellTowerKey>()
 
                 for (cell in cellsToInspect) {
                     if (token !== sessionToken || activeLookupToken !== lookupToken) return@launch
@@ -802,14 +848,30 @@ internal class CellularViewModel(
                         isTrusted = blacklistRegistry.isTrusted(key),
                         isRussian = isRussian
                     )
+                    val hasOwnTowerCoords = finalStatus.latitude != null && finalStatus.longitude != null
+                    val cellAnchor: SightingCoordinate? = when {
+                        hasOwnTowerCoords -> SightingCoordinate(
+                            latitude = finalStatus.latitude!!,
+                            longitude = finalStatus.longitude!!,
+                            accuracyMeters = finalStatus.accuracyMeters,
+                            sourceLabel = finalStatus.providerLabel ?: "BS"
+                        )
+                        batchGpsLocation != null -> batchGpsLocation
+                        else -> null
+                    }
                     if (decision.newlyBlacklisted) {
                         blacklistRegistry.addOrUpdate(
                             key = key,
                             reasonCodes = decision.matchedRuleCodes,
                             reasonSummary = decision.reasonSummary,
                             nowMs = now,
-                            manual = false
+                            manual = false,
+                            latitude = cellAnchor?.latitude,
+                            longitude = cellAnchor?.longitude,
+                            accuracyMeters = cellAnchor?.accuracyMeters,
+                            locationSource = cellAnchor?.sourceLabel
                         )
+                        if (!hasOwnTowerCoords) scanBlacklistedWithoutOwnCoords += key
                         registryDirty = true
                         newlyBlacklistedCount++
                         val msg = UiText.get(
@@ -826,8 +888,13 @@ internal class CellularViewModel(
                             key = key,
                             nowMs = now,
                             extraReasons = decision.matchedRuleCodes,
-                            extraSummary = decision.reasonSummary
+                            extraSummary = decision.reasonSummary,
+                            latitude = cellAnchor?.latitude,
+                            longitude = cellAnchor?.longitude,
+                            accuracyMeters = cellAnchor?.accuracyMeters,
+                            locationSource = cellAnchor?.sourceLabel
                         )
+                        if (!hasOwnTowerCoords) scanBlacklistedWithoutOwnCoords += key
                         registryDirty = true
                         blacklistHitCount++
                         val msg = UiText.get(
@@ -838,6 +905,43 @@ internal class CellularViewModel(
                         onEvent.record("CELL", msg)
                         if (rules.notifyOnBlacklistHit) {
                             onBlacklistAlert(msg)
+                        }
+                    }
+                }
+
+                // Resolve the best sighting coordinate AFTER verifying all serving + neighbor cells in this scan:
+                // GPS (if active) -> GPS-free offline RSSI triangulation across verified neighbors -> OS Network -> Room area fallback.
+                val bestScanAnchor = resolveBestFakeBsAnchor(
+                    cellsOverride = snapshot.cells,
+                    statusesOverride = statuses,
+                    cachedOsLocation = batchOsLocation
+                )
+                if (bestScanAnchor != null) {
+                    // 1. Attach sighting coordinate to ALL NOT_FOUND / DOWNGRADE_2G statuses without own coordinates
+                    //    so every suspicious/fake BS in this scan is plotted on the map immediately (even without GPS).
+                    for ((k, st) in statuses.entries.toList()) {
+                        if (st.latitude == null &&
+                            (st.state == CellTowerCheckState.NOT_FOUND || st.state == CellTowerCheckState.DOWNGRADE_2G)
+                        ) {
+                            statuses[k] = st.copy(
+                                latitude = bestScanAnchor.latitude,
+                                longitude = bestScanAnchor.longitude,
+                                accuracyMeters = bestScanAnchor.accuracyMeters,
+                                providerLabel = st.providerLabel ?: bestScanAnchor.sourceLabel
+                            )
+                        }
+                    }
+                    // 2. Persist/upgrade sighting coordinates for ALL blacklisted BS seen in this scan without own tower coords.
+                    for (key in scanBlacklistedWithoutOwnCoords) {
+                        if (blacklistRegistry.updateCoordinatesIfBetter(
+                                key = key,
+                                latitude = bestScanAnchor.latitude,
+                                longitude = bestScanAnchor.longitude,
+                                accuracyMeters = bestScanAnchor.accuracyMeters,
+                                locationSource = bestScanAnchor.sourceLabel
+                            )
+                        ) {
+                            registryDirty = true
                         }
                     }
                 }
@@ -966,6 +1070,33 @@ internal class CellularViewModel(
         if (dirty) {
             saveBlacklistRegistry(blacklistRegistry)
             publishBlacklistChange(isRussian)
+            val missingCoordKeys = blacklistRegistry.blacklistedEntries
+                .filter { !it.hasCoordinates || it.locationSource == "ROOM_AREA" || it.locationSource == "NEIGHBOR_BS" }
+                .map { it.key }
+            if (missingCoordKeys.isNotEmpty()) {
+                val token = sessionToken
+                viewModelScope.launch {
+                    val anchor = resolveBestFakeBsAnchor(cellsOverride = cells) ?: return@launch
+                    if (token !== sessionToken) return@launch
+                    var updatedAny = false
+                    for (k in missingCoordKeys) {
+                        if (blacklistRegistry.updateCoordinatesIfBetter(
+                                key = k,
+                                latitude = anchor.latitude,
+                                longitude = anchor.longitude,
+                                accuracyMeters = anchor.accuracyMeters,
+                                locationSource = anchor.sourceLabel
+                            )
+                        ) {
+                            updatedAny = true
+                        }
+                    }
+                    if (updatedAny) {
+                        saveBlacklistRegistry(blacklistRegistry)
+                        publishBlacklistChange(isRussian)
+                    }
+                }
+            }
         }
     }
 
@@ -1080,9 +1211,14 @@ internal class CellularViewModel(
                         )
                         blacklistRegistry.clearProviderMisses(key)
                     } else if (result.notFoundInDatabase) {
+                        val anchor = resolveBestFakeBsAnchor(statusesOverride = updatedStatuses)
                         updatedStatuses[key] = CellTowerCheckStatus(
                             key = key,
                             state = CellTowerCheckState.NOT_FOUND,
+                            providerLabel = anchor?.sourceLabel,
+                            latitude = anchor?.latitude,
+                            longitude = anchor?.longitude,
+                            accuracyMeters = anchor?.accuracyMeters,
                             checkedProviders = listOf("OpenCellID"),
                             checkedAtMs = clockMs(),
                             detail = result.message
@@ -1109,7 +1245,23 @@ internal class CellularViewModel(
                                 reasonCodes = decision.matchedRuleCodes,
                                 reasonSummary = decision.reasonSummary,
                                 nowMs = clockMs(),
-                                manual = false
+                                manual = false,
+                                latitude = anchor?.latitude,
+                                longitude = anchor?.longitude,
+                                accuracyMeters = anchor?.accuracyMeters,
+                                locationSource = anchor?.sourceLabel
+                            )
+                            saveBlacklistRegistry(blacklistRegistry)
+                        } else if (decision.isBlacklistedNow) {
+                            blacklistRegistry.recordHit(
+                                key = key,
+                                nowMs = clockMs(),
+                                extraReasons = decision.matchedRuleCodes,
+                                extraSummary = decision.reasonSummary,
+                                latitude = anchor?.latitude,
+                                longitude = anchor?.longitude,
+                                accuracyMeters = anchor?.accuracyMeters,
+                                locationSource = anchor?.sourceLabel
                             )
                             saveBlacklistRegistry(blacklistRegistry)
                         }
@@ -1257,6 +1409,106 @@ internal class CellularViewModel(
                 )
                 if (token !== sessionToken) return@launch
                 val updatedCount = runCatching { countCachedTowers() }.getOrDefault(state.value.cachedTowerCount)
+                val updatedStatuses = state.value.cellCheckStatuses.toMutableMap()
+                val servingKey = toTowerKey(serving)
+                if (servingKey != null) {
+                    val now = clockMs()
+                    when (result) {
+                        is CellVerificationResult.Verified -> {
+                            updatedStatuses[servingKey] = CellTowerCheckStatus(
+                                key = servingKey,
+                                state = CellTowerCheckState.VERIFIED,
+                                providerLabel = sourceLabel(result.source),
+                                latitude = result.latitude,
+                                longitude = result.longitude,
+                                accuracyMeters = result.accuracyMeters,
+                                checkedProviders = listOf(sourceLabel(result.source)),
+                                checkedAtMs = now
+                            )
+                            blacklistRegistry.clearProviderMisses(servingKey)
+                        }
+                        is CellVerificationResult.UnknownSuspicious -> {
+                            val anchor = resolveBestFakeBsAnchor(statusesOverride = updatedStatuses)
+                            updatedStatuses[servingKey] = CellTowerCheckStatus(
+                                key = servingKey,
+                                state = CellTowerCheckState.NOT_FOUND,
+                                providerLabel = anchor?.sourceLabel,
+                                latitude = anchor?.latitude,
+                                longitude = anchor?.longitude,
+                                accuracyMeters = anchor?.accuracyMeters,
+                                checkedProviders = listOf("Hybrid"),
+                                checkedAtMs = now,
+                                detail = result.reason
+                            )
+                            val misses = blacklistRegistry.recordProviderMiss(servingKey)
+                            val rules = state.value.blacklistRules
+                            val decision = CellBlacklistEvaluator.evaluate(
+                                input = BlacklistEvaluationInput(
+                                    key = servingKey,
+                                    technology = serving.technology,
+                                    signalDbm = serving.signalDbm,
+                                    isServing = true,
+                                    notFoundInCheckedProviders = true,
+                                    consecutiveProviderMisses = misses
+                                ),
+                                rules = rules,
+                                alreadyBlacklisted = blacklistRegistry.isBlacklisted(servingKey),
+                                isTrusted = blacklistRegistry.isTrusted(servingKey),
+                                isRussian = isRussian
+                            )
+                            if (decision.newlyBlacklisted) {
+                                blacklistRegistry.addOrUpdate(
+                                    key = servingKey,
+                                    reasonCodes = decision.matchedRuleCodes,
+                                    reasonSummary = decision.reasonSummary,
+                                    nowMs = now,
+                                    manual = false,
+                                    latitude = anchor?.latitude,
+                                    longitude = anchor?.longitude,
+                                    accuracyMeters = anchor?.accuracyMeters,
+                                    locationSource = anchor?.sourceLabel
+                                )
+                                saveBlacklistRegistry(blacklistRegistry)
+                            } else if (decision.isBlacklistedNow) {
+                                blacklistRegistry.recordHit(
+                                    key = servingKey,
+                                    nowMs = now,
+                                    extraReasons = decision.matchedRuleCodes,
+                                    extraSummary = decision.reasonSummary,
+                                    latitude = anchor?.latitude,
+                                    longitude = anchor?.longitude,
+                                    accuracyMeters = anchor?.accuracyMeters,
+                                    locationSource = anchor?.sourceLabel
+                                )
+                                saveBlacklistRegistry(blacklistRegistry)
+                            }
+                        }
+                        is CellVerificationResult.Downgrade2GAlert -> {
+                            val underlying = result.underlyingResult as? CellVerificationResult.Verified
+                            val anchor = if (underlying != null) {
+                                SightingCoordinate(
+                                    latitude = underlying.latitude,
+                                    longitude = underlying.longitude,
+                                    accuracyMeters = underlying.accuracyMeters,
+                                    sourceLabel = sourceLabel(underlying.source)
+                                )
+                            } else {
+                                resolveBestFakeBsAnchor(statusesOverride = updatedStatuses)
+                            }
+                            updatedStatuses[servingKey] = CellTowerCheckStatus(
+                                key = servingKey,
+                                state = CellTowerCheckState.DOWNGRADE_2G,
+                                providerLabel = anchor?.sourceLabel,
+                                latitude = anchor?.latitude,
+                                longitude = anchor?.longitude,
+                                accuracyMeters = anchor?.accuracyMeters,
+                                checkedProviders = listOf("Hybrid"),
+                                checkedAtMs = now,
+                                detail = "${result.previousRadioType} → GSM"
+                            )
+                        }
+                    }
+                }
                 val updatedFindings = if (state.value.snapshot.cells.isNotEmpty()) {
                     recomputeFindings(
                         cells = state.value.snapshot.cells,
@@ -1264,7 +1516,7 @@ internal class CellularViewModel(
                         regionProfile = state.value.activeRegion,
                         openCellIdNotFound = state.value.snapshot.result?.notFoundInDatabase == true,
                         hybridUnknownSuspicious = result is CellVerificationResult.UnknownSuspicious,
-                        statuses = state.value.cellCheckStatuses,
+                        statuses = updatedStatuses,
                         rules = state.value.blacklistRules
                     )
                 } else {
@@ -1274,6 +1526,9 @@ internal class CellularViewModel(
                     hybridResult = result,
                     hybridStatus = formatHybridStatus(result, isRussian),
                     findings = updatedFindings,
+                    cellCheckStatuses = updatedStatuses,
+                    blacklistedCells = blacklistRegistry.blacklistedEntries,
+                    trustedCells = blacklistRegistry.trustedKeys,
                     cachedTowerCount = updatedCount,
                     isVerifyingHybrid = false
                 )
@@ -1461,12 +1716,62 @@ internal class CellularViewModel(
         )
     }
 
-    suspend fun estimateTriangulatedPositionOffline(): TriangulatedFix? {
+    private suspend fun resolveBestFakeBsAnchor(
+        cellsOverride: List<CellularDiagnostics.CellObservation>? = null,
+        statusesOverride: Map<CellTowerKey, CellTowerCheckStatus>? = null,
+        cachedOsLocation: SightingCoordinate? = null
+    ): SightingCoordinate? {
+        // 1. Primary GPS-free mode: offline RSSI-weighted cell triangulation across verified cells + Room cache
+        val tri = runCatching {
+            estimateTriangulatedPositionOffline(
+                statusesOverride = statusesOverride,
+                cellsOverride = cellsOverride
+            )
+        }.getOrNull()
+        if (tri != null) {
+            return SightingCoordinate(
+                latitude = tri.latitude,
+                longitude = tri.longitude,
+                accuracyMeters = tri.accuracyMeters,
+                sourceLabel = "TRIANGULATION"
+            )
+        }
+        // 2. Verified neighbor BS in the same scan (purely cellular, zero GPS)
+        val activeStatuses = statusesOverride ?: state.value.cellCheckStatuses
+        activeStatuses.values.firstOrNull {
+            it.state == CellTowerCheckState.VERIFIED && it.latitude != null && it.longitude != null
+        }?.let { nb ->
+            return SightingCoordinate(
+                latitude = nb.latitude!!,
+                longitude = nb.longitude!!,
+                accuracyMeters = nb.accuracyMeters,
+                sourceLabel = "NEIGHBOR_BS"
+            )
+        }
+        // 3. Optional OS network/GPS fallback if enabled by user
+        val osLoc = cachedOsLocation ?: runCatching { resolveSightingLocation() }.getOrNull()
+        if (osLoc != null) {
+            return osLoc
+        }
+        // 4. Last-resort purely offline Room area fallback
+        return runCatching { resolveLastResortAreaLocation() }.getOrNull()
+    }
+
+    suspend fun estimateTriangulatedPositionOffline(
+        statusesOverride: Map<CellTowerKey, CellTowerCheckStatus>? = null,
+        cellsOverride: List<CellularDiagnostics.CellObservation>? = null
+    ): TriangulatedFix? {
         val current = state.value
+        val activeCells = cellsOverride ?: current.snapshot.cells
+        val activeStatuses = statusesOverride ?: current.cellCheckStatuses
         val anchors = mutableListOf<ObservedTowerAnchor>()
-        for (cell in current.snapshot.cells) {
+        for (cell in activeCells) {
             val key = toTowerKey(cell) ?: continue
-            val status = current.cellCheckStatuses[key]
+            val status = activeStatuses[key]
+            // Exclude unverified/fake/blacklisted towers from triangulation geometry anchors
+            if (status?.state == CellTowerCheckState.NOT_FOUND || blacklistRegistry.isBlacklisted(key)) {
+                continue
+            }
             val statusLat = status?.latitude
             val statusLon = status?.longitude
             val ocidRes = current.snapshot.result

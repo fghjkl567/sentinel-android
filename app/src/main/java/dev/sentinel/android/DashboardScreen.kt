@@ -901,12 +901,6 @@ private fun MiniSpectrumCanvas(
         if (isCapturing) "Мини-спектр акустики активен" else "Мини-спектр акустики в режиме ожидания",
         if (isCapturing) "Acoustic mini spectrum active" else "Acoustic mini spectrum idle"
     )
-    val bars = if (spectrum.isNotEmpty()) {
-        spectrum.map { (((it + 96.0) / 96.0).toFloat()).coerceIn(0.08f, 1f) }
-    } else {
-        listOf(0.18f, 0.28f, 0.36f, 0.48f, 0.32f, 0.42f, 0.26f, 0.22f, 0.16f, 0.14f)
-    }
-
     Surface(
         modifier = Modifier.fillMaxWidth().height(84.dp),
         shape = MaterialTheme.shapes.medium,
@@ -918,15 +912,21 @@ private fun MiniSpectrumCanvas(
             val h = size.height
             drawLine(grid, Offset(0f, h * 0.5f), Offset(w, h * 0.5f), strokeWidth = 1f)
             drawLine(grid, Offset(0f, h), Offset(w, h), strokeWidth = 1f)
-            val count = bars.size.coerceAtLeast(1)
+            val hasLive = spectrum.isNotEmpty()
+            val count = (if (hasLive) spectrum.size else IDLE_MINI_SPECTRUM_BARS.size).coerceAtLeast(1)
             val gap = 6f
             val barWidth = ((w - gap * (count - 1)) / count).coerceAtLeast(4f)
+            val color = if (isCapturing && hasLive) barActive else barIdle
             for (i in 0 until count) {
-                val frac = bars[i]
+                val frac = if (hasLive) {
+                    (((spectrum[i] + 96.0) / 96.0).toFloat()).coerceIn(0.08f, 1f)
+                } else {
+                    IDLE_MINI_SPECTRUM_BARS[i]
+                }
                 val bh = (h * frac).coerceAtLeast(6f)
                 val x = i * (barWidth + gap)
                 drawRoundRect(
-                    color = if (isCapturing && spectrum.isNotEmpty()) barActive else barIdle,
+                    color = color,
                     topLeft = Offset(x, h - bh),
                     size = Size(barWidth, bh),
                     cornerRadius = CornerRadius(6f, 6f)
@@ -935,6 +935,8 @@ private fun MiniSpectrumCanvas(
         }
     }
 }
+
+private val IDLE_MINI_SPECTRUM_BARS = floatArrayOf(0.18f, 0.28f, 0.36f, 0.48f, 0.32f, 0.42f, 0.26f, 0.22f, 0.16f, 0.14f)
 
 @Composable
 private fun PrivacyTrafficLightCard(

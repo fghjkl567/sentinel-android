@@ -10,7 +10,7 @@ import hashlib
 apk = Path(sys.argv[1])
 api = sys.argv[2]
 pkg = "dev.sentinel.android"
-activity = pkg + "/.MainActivity"
+activity = pkg + "/.MainActivityAliasDefault"
 
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=90).strip()

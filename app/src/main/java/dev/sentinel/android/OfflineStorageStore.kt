@@ -21,7 +21,7 @@ internal class OfflineStorageConfigStore(context: Context) {
         persistAllProvidersOffline = prefs.getBoolean(KEY_PERSIST_ALL_CELL, true),
         cellDbTtlDays = readOptionalPositiveInt(KEY_CELL_TTL_DAYS, -1),
         positioningFallback = PositioningFallbackConfig(
-            preferGps = prefs.getBoolean(KEY_POS_GPS, true),
+            preferGps = prefs.getBoolean(KEY_POS_GPS, false),
             allowOsNetworkFallback = prefs.getBoolean(KEY_POS_OS_NET, true),
             allowOfflineCellTriangulation = prefs.getBoolean(KEY_POS_TRIANGULATE, true),
             allowOnlineMultiCellFallback = prefs.getBoolean(KEY_POS_ONLINE_MULTI, true)

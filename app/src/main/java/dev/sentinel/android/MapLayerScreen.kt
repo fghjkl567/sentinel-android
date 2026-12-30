@@ -53,7 +53,22 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
+
+internal data class MapNearbyTowerItem(
+    val isServing: Boolean,
+    val technology: String,
+    val mccMnc: String,
+    val areaCode: Long?,
+    val cellId: Long?,
+    val signalDbm: Int?,
+    val statusBadge: String,
+    val isDangerous: Boolean,
+    val isBlacklisted: Boolean,
+    val coordsText: String? = null
+)
 
 @Composable
 internal fun MapLayerScreen(
@@ -63,6 +78,14 @@ internal fun MapLayerScreen(
     onlineTilesEnabled: Boolean = true,
     initialFocusMode: MapInitialFocusMode = MapInitialFocusMode.LAST_CELL_TOWER,
     onOpenMapFocusSettings: () -> Unit = {},
+    autoScanEnabled: Boolean = true,
+    autoScanIntervalSeconds: Int = 30,
+    isScanningCells: Boolean = false,
+    cellScanStatusNotice: String? = null,
+    cachedRoomTowerCount: Int = 0,
+    nearbyTowers: List<MapNearbyTowerItem> = emptyList(),
+    onScanNearbyTowersNow: (() -> Unit)? = null,
+    onOpenCellPolicySettings: (() -> Unit)? = null,
     onCycleProvider: () -> Unit,
     onSelectProvider: (MapProvider) -> Unit = { _ -> onCycleProvider() },
     onUserApiKeyChanged: (String) -> Unit,
@@ -174,6 +197,130 @@ internal fun MapLayerScreen(
 
             MapLegendRow()
 
+            // Live Eagle-Security-style auto-scan & nearby base stations telemetry strip
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isScanningCells) {
+                                UiText.get(context, "Автоскан БС: проверка…", "BS auto-scan: scanning…")
+                            } else if (autoScanEnabled) {
+                                UiText.get(context, "Автоскан БС: ВКЛ (${autoScanIntervalSeconds} с)", "BS auto-scan: ON (${autoScanIntervalSeconds}s)")
+                            } else {
+                                UiText.get(context, "Автоскан БС: ВЫКЛ", "BS auto-scan: OFF")
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (autoScanEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (onOpenCellPolicySettings != null) {
+                            OutlinedButton(
+                                onClick = onOpenCellPolicySettings,
+                                modifier = Modifier.heightIn(min = 36.dp)
+                            ) {
+                                Text(UiText.get(context, "Настройки БС", "BS settings"), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    Text(
+                        text = UiText.get(
+                            context,
+                            "Видно рядом: ${nearbyTowers.size} · На карте норм: ${state.safeTowerCount} · Опасн./ЧС: ${state.dangerousTowerCount} · Room: $cachedRoomTowerCount",
+                            "Nearby visible: ${nearbyTowers.size} · Safe on map: ${state.safeTowerCount} · Danger/BL: ${state.dangerousTowerCount} · Room: $cachedRoomTowerCount"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!cellScanStatusNotice.isNullOrBlank() && nearbyTowers.isEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Text(
+                                text = cellScanStatusNotice,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                    if (onScanNearbyTowersNow != null) {
+                        OutlinedButton(
+                            onClick = onScanNearbyTowersNow,
+                            enabled = !isScanningCells,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+                        ) {
+                            Text(
+                                if (isScanningCells) {
+                                    UiText.get(context, "Обновление и проверка БС…", "Refreshing & verifying towers…")
+                                } else {
+                                    UiText.get(context, "↻ Обновить вышки рядом сейчас", "↻ Refresh nearby towers now")
+                                }
+                            )
+                        }
+                    }
+                    if (nearbyTowers.isNotEmpty()) {
+                        var nearbyExpanded by remember { mutableStateOf(false) }
+                        OutlinedButton(
+                            onClick = { nearbyExpanded = !nearbyExpanded },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                        ) {
+                            Text(
+                                if (nearbyExpanded) {
+                                    UiText.get(context, "Скрыть вышки рядом и статусы (${nearbyTowers.size}) ▲", "Hide nearby towers & statuses (${nearbyTowers.size}) ▲")
+                                } else {
+                                    UiText.get(context, "Вышки рядом и статусы (${nearbyTowers.size}) ▼", "Nearby towers & statuses (${nearbyTowers.size}) ▼")
+                                }
+                            )
+                        }
+                        if (nearbyExpanded) {
+                            for (item in nearbyTowers.take(16)) {
+                                val roleTag = if (item.isServing) {
+                                    UiText.get(context, "● Активная", "● Serving")
+                                } else {
+                                    UiText.get(context, "○ Сосед", "○ Neighbor")
+                                }
+                                val idLine = buildString {
+                                    append("$roleTag · ${item.technology} ${item.mccMnc}")
+                                    item.areaCode?.let { append(" LAC=$it") }
+                                    item.cellId?.let { append(" CID=$it") }
+                                    item.signalDbm?.takeIf { it in -150..-10 }?.let { append(" · $it dBm") }
+                                }
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = idLine,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (item.isServing) FontWeight.SemiBold else FontWeight.Normal),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(item.statusBadge)
+                                            if (item.isBlacklisted) append(" · [ЧС]")
+                                            item.coordsText?.let { append(" · $it") }
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (item.isDangerous || item.isBlacklisted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             state.status?.let { statusText ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -195,7 +342,7 @@ internal fun MapLayerScreen(
                         enabled = !state.isRequestingFix,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
-                        Text(UiText.get(context, "Координата (без фона)", "Single fix (no bg)"))
+                        Text(UiText.get(context, "Позиция (БС / офлайн)", "Position (cell / offline)"))
                     }
                     OutlinedButton(
                         onClick = onLoadRoomTowers,
@@ -215,7 +362,7 @@ internal fun MapLayerScreen(
                         modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
                     ) {
                         Text(
-                            UiText.get(context, "Координата", "Single fix"),
+                            UiText.get(context, "Позиция (БС)", "Cell fix"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -263,6 +410,66 @@ internal fun MapLayerScreen(
                         checked = state.filters.showUserAnnotations,
                         onCheckedChange = onToggleUserAnnotations
                     )
+                }
+            }
+
+            val dangerousPins = remember(allPins) {
+                allPins.filter {
+                    it.kind == MapPinKind.CELL_OBSERVATION && it.towerRisk == MapTowerRisk.SUSPICIOUS_DANGEROUS
+                }
+            }
+            if (dangerousPins.isNotEmpty()) {
+                var dangerListExpanded by remember { mutableStateOf(false) }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { dangerListExpanded = !dangerListExpanded },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+                        ) {
+                            Text(
+                                if (dangerListExpanded) {
+                                    UiText.get(
+                                        context,
+                                        "Скрыть отмеченные фейк / опасные БС (${dangerousPins.size}) ▲",
+                                        "Hide plotted suspicious / fake BS (${dangerousPins.size}) ▲"
+                                    )
+                                } else {
+                                    UiText.get(
+                                        context,
+                                        "Отмеченные фейк / опасные БС на карте (${dangerousPins.size}) ▼",
+                                        "Plotted suspicious / fake BS on map (${dangerousPins.size}) ▼"
+                                    )
+                                }
+                            )
+                        }
+                        if (dangerListExpanded) {
+                            for (pin in dangerousPins.take(12)) {
+                                Text(
+                                    text = "• ${pin.label} (${"%.4f".format(Locale.US, pin.latitude)}, ${"%.4f".format(Locale.US, pin.longitude)})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (dangerousPins.size > 12) {
+                                Text(
+                                    text = UiText.get(
+                                        context,
+                                        "… и ещё ${dangerousPins.size - 12} БС на слое карты",
+                                        "… and ${dangerousPins.size - 12} more BS on map layer"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -524,7 +731,10 @@ internal fun TacticalMapViewport(
                     // Subtle tactical tint overlay so pins remain ultra-legible
                     drawRect(color = bgColor.copy(alpha = 0.14f), size = size)
 
-                    // Draw pins aligned to exact tile coordinates (Web Mercator or Yandex EPSG:3395)
+                    // Draw pins aligned to exact tile coordinates (Web Mercator or Yandex EPSG:3395),
+                    // fanning out co-located pins (e.g. multiple fake BS captured at the same spot or with GPS off)
+                    // so every marker remains individually visible instead of stacking into one dot.
+                    val rawPoints = ArrayList<Pair<MapPin, Offset>>(pins.size)
                     for (pin in pins) {
                         val pf = MapTileMath.latLonToFractionalTile(
                             pin.latitude,
@@ -535,16 +745,21 @@ internal fun TacticalMapViewport(
                         val px = cx + ((pf.x - centerFrac.x) * tilePx).toFloat()
                         val py = cy + ((pf.y - centerFrac.y) * tilePx).toFloat()
                         if (px in -40f..(w + 40f) && py in -40f..(h + 40f)) {
-                            drawMapPinGlyph(
-                                pin = pin,
-                                center = Offset(px, py),
-                                bgColor = bgColor,
-                                locColor = locColor,
-                                safeTowerColor = safeTowerColor,
-                                dangerousTowerColor = dangerousTowerColor,
-                                noteColor = noteColor
-                            )
+                            rawPoints.add(pin to Offset(px, py))
                         }
+                    }
+                    val fanned = fanOutOverlappingPinPositions(rawPoints)
+                    for (i in fanned.indices) {
+                        val (pin, pos) = fanned[i]
+                        drawMapPinGlyph(
+                            pin = pin,
+                            center = pos,
+                            bgColor = bgColor,
+                            locColor = locColor,
+                            safeTowerColor = safeTowerColor,
+                            dangerousTowerColor = dangerousTowerColor,
+                            noteColor = noteColor
+                        )
                     }
                 } else {
                     // Crisp offline tactical graticule & radar canvas
@@ -582,11 +797,17 @@ internal fun TacticalMapViewport(
                         drawCircle(color = locColor.copy(alpha = 0.22f), radius = 14f, center = Offset(cx, cy))
                         drawCircle(color = locColor, radius = 4.5f, center = Offset(cx, cy))
                     } else {
+                        val rawPoints = ArrayList<Pair<MapPin, Offset>>(pins.size)
                         for (pin in pins) {
                             val pt = MapProjection.project(pin.latitude, pin.longitude, bounds)
+                            rawPoints.add(pin to Offset(pt.xFraction * w, pt.yFraction * h))
+                        }
+                        val fanned = fanOutOverlappingPinPositions(rawPoints)
+                        for (i in fanned.indices) {
+                            val (pin, pos) = fanned[i]
                             drawMapPinGlyph(
                                 pin = pin,
-                                center = Offset(pt.xFraction * w, pt.yFraction * h),
+                                center = pos,
                                 bgColor = bgColor,
                                 locColor = locColor,
                                 safeTowerColor = safeTowerColor,
@@ -734,6 +955,54 @@ private fun LegendDot(color: Color, label: String) {
             maxLines = 1
         )
     }
+}
+
+/**
+ * Deterministically fans out pins whose projected screen positions fall within [clusterRadiusPx]
+ * of an earlier pin (for example, multiple fake/blacklisted BS captured at the same GPS spot or
+ * with GPS disabled using the same offline triangulation/neighbor anchor) so every marker stays visible.
+ */
+internal fun fanOutOverlappingPinPositions(
+    points: List<Pair<MapPin, Offset>>,
+    clusterRadiusPx: Float = 14f
+): List<Pair<MapPin, Offset>> {
+    if (points.size <= 1) return points
+    val thresholdSq = clusterRadiusPx * clusterRadiusPx
+    val placed = ArrayList<Pair<MapPin, Offset>>(points.size)
+    val clusterCounts = IntArray(points.size)
+    val clusterRoots = ArrayList<Offset>(points.size)
+
+    for (i in points.indices) {
+        val (pin, raw) = points[i]
+        var matchedCluster = -1
+        for (c in clusterRoots.indices) {
+            val dx = raw.x - clusterRoots[c].x
+            val dy = raw.y - clusterRoots[c].y
+            if (dx * dx + dy * dy <= thresholdSq) {
+                matchedCluster = c
+                break
+            }
+        }
+        if (matchedCluster < 0) {
+            clusterRoots.add(raw)
+            clusterCounts[clusterRoots.lastIndex] = 1
+            placed.add(pin to raw)
+        } else {
+            val idxInCluster = clusterCounts[matchedCluster]
+            clusterCounts[matchedCluster] = idxInCluster + 1
+            val ring = (idxInCluster - 1) / 6
+            val slot = (idxInCluster - 1) % 6
+            val angleRad = (slot * 60.0 + ring * 30.0) * (Math.PI / 180.0)
+            val radius = (18f + ring * 14f)
+            val root = clusterRoots[matchedCluster]
+            val offset = Offset(
+                x = root.x + (cos(angleRad) * radius).toFloat(),
+                y = root.y + (sin(angleRad) * radius).toFloat()
+            )
+            placed.add(pin to offset)
+        }
+    }
+    return placed
 }
 
 @Preview(showBackground = true)

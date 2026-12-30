@@ -1523,6 +1523,73 @@ internal fun CellVerificationAndBlacklistCard(
             RowSwitch(
                 label = UiText.get(
                     context,
+                    "Автосканирование БС рядом и обновление карты",
+                    "Auto-scan nearby base stations & update map"
+                ),
+                checked = autoVerify.autoScanNearbyCells,
+                onCheckedChange = { onUpdateAutoVerify(autoVerify.copy(autoScanNearbyCells = it)) }
+            )
+            if (autoVerify.autoScanNearbyCells) {
+                RowSwitch(
+                    label = UiText.get(
+                        context,
+                        "Мгновенно проверять при переподключении к другой БС (handover)",
+                        "Scan immediately on base-station handover"
+                    ),
+                    checked = autoVerify.autoScanOnHandover,
+                    onCheckedChange = { onUpdateAutoVerify(autoVerify.copy(autoScanOnHandover = it)) }
+                )
+                Text(
+                    UiText.get(
+                        context,
+                        "Интервал автоскана БС: ${autoVerify.safeAutoScanIntervalSeconds} сек",
+                        "BS auto-scan interval: ${autoVerify.safeAutoScanIntervalSeconds} sec"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Slider(
+                    value = autoVerify.safeAutoScanIntervalSeconds.toFloat(),
+                    onValueChange = {
+                        onUpdateAutoVerify(
+                            autoVerify.copy(
+                                autoScanIntervalSeconds = it.roundToInt().coerceIn(
+                                    CellAutoVerifyConfig.MIN_AUTO_SCAN_INTERVAL_SECONDS,
+                                    CellAutoVerifyConfig.MAX_AUTO_SCAN_INTERVAL_SECONDS
+                                )
+                            )
+                        )
+                    },
+                    valueRange = CellAutoVerifyConfig.MIN_AUTO_SCAN_INTERVAL_SECONDS.toFloat()..
+                        CellAutoVerifyConfig.MAX_AUTO_SCAN_INTERVAL_SECONDS.toFloat()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(15, 30, 60, 120).forEach { sec ->
+                        val active = autoVerify.safeAutoScanIntervalSeconds == sec
+                        OutlinedButton(
+                            onClick = { onUpdateAutoVerify(autoVerify.copy(autoScanIntervalSeconds = sec)) },
+                            modifier = Modifier.weight(1f).heightIn(min = 38.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                            )
+                        ) {
+                            Text(
+                                UiText.get(context, "${sec}с", "${sec}s"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+            RowSwitch(
+                label = UiText.get(
+                    context,
                     "Автоматически проверять каждую БС при обновлении (по умолчанию)",
                     "Automatically verify every base station on refresh (default)"
                 ),

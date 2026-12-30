@@ -61,7 +61,10 @@ internal data class MonitorServiceState(
     val lastHfFloorDbfs: Double? = null,
     val lastBarkBandDbfs: Double? = null,
     val peakAntiSpamLiftDb: Double = 0.0,
-    val barkAntiSpamLiftDb: Double = 0.0
+    val barkAntiSpamLiftDb: Double = 0.0,
+    val lastBgCellHandoverEpochMs: Long = 0L,
+    val lastBgCellSyncEpochMs: Long = 0L,
+    val lastBgObservedCellCount: Int = 0
 )
 
 /**
@@ -668,8 +671,39 @@ class SentinelMonitorService : Service() {
         cellMonitorJob?.cancel()
         cellMonitorJob = serviceScope.launch(Dispatchers.IO) {
             var previousSamples: List<CellularRiskAnalyzer.CellSample> = emptyList()
+            val bgVerifiedKeys = LinkedHashSet<dev.sentinel.android.cell.CellTowerKey>()
+            val policyStore = CellVerificationPolicyStore(applicationContext)
+            val blacklistStore = EncryptedCellBlacklistStore(applicationContext)
+            val keyStore = EncryptedApiKeyStore(applicationContext)
+            val offlineStore = OfflineStorageConfigStore(applicationContext)
+            val cellDb = dev.sentinel.android.cell.data.local.CellTowerDatabase.create(applicationContext)
+            val limitsStore = StorageLimitsStore(applicationContext)
+            val encryptedCellCache = EncryptedCellCacheStore(applicationContext)
+            val hybridRepo = dev.sentinel.android.cell.data.HybridCellRepository(
+                cellTowerDao = cellDb.cellTowerDao(),
+                beaconDbApi = dev.sentinel.android.cell.data.remote.CellRemoteClientFactory.createBeaconDbApi(),
+                unwiredLabsApi = dev.sentinel.android.cell.data.remote.CellRemoteClientFactory.createUnwiredLabsApi(),
+                readEncryptedCache = { tower ->
+                    encryptedCellCache.getVerified(tower, ttlMs = limitsStore.load().openCellIdCacheTtlMs)
+                },
+                writeEncryptedCache = { verified ->
+                    encryptedCellCache.put(
+                        tower = verified.tower,
+                        latitude = verified.latitude,
+                        longitude = verified.longitude,
+                        accuracyMeters = verified.accuracyMeters,
+                        provider = verified.source.name,
+                        ttlMs = limitsStore.load().openCellIdCacheTtlMs
+                    )
+                }
+            )
             while (true) {
+                var nextDelayMs = 30_000L
                 try {
+                    val autoPolicy = policyStore.loadAutoVerify().effectiveForOffline(BuildConfig.OFFLINE_ONLY)
+                    if (autoPolicy.autoScanNearbyCells) {
+                        nextDelayMs = (autoPolicy.safeAutoScanIntervalSeconds * 1_000L).coerceIn(10_000L, 300_000L)
+                    }
                     val hasLoc = ContextCompat.checkSelfPermission(
                         applicationContext,
                         Manifest.permission.ACCESS_FINE_LOCATION
@@ -694,15 +728,21 @@ class SentinelMonitorService : Service() {
                             val prevRegistered = previousSamples.firstOrNull { it.registered } ?: previousSamples.firstOrNull()
                             val curRegistered = currentSamples.firstOrNull { it.registered } ?: currentSamples.firstOrNull()
                             val nowWall = System.currentTimeMillis()
-                            if (prevRegistered != null && curRegistered != null &&
+                            val handoverDetected = prevRegistered != null && curRegistered != null &&
                                 (prevRegistered.cellId != curRegistered.cellId ||
                                     prevRegistered.areaCode != curRegistered.areaCode ||
                                     prevRegistered.technology != curRegistered.technology)
-                            ) {
+                            if (handoverDetected) {
                                 synchronized(bgCellHandoverTimes) {
                                     bgCellHandoverTimes.addLast(nowWall)
                                     while (bgCellHandoverTimes.size > 32) bgCellHandoverTimes.removeFirst()
                                 }
+                                _state.value = _state.value.copy(
+                                    lastBgCellHandoverEpochMs = nowWall,
+                                    lastBgObservedCellCount = res.cells.size
+                                )
+                            } else if (_state.value.lastBgObservedCellCount != res.cells.size) {
+                                _state.value = _state.value.copy(lastBgObservedCellCount = res.cells.size)
                             }
                             val findings = CellularRiskAnalyzer.evaluate(
                                 current = currentSamples,
@@ -725,15 +765,316 @@ class SentinelMonitorService : Service() {
                                     postAlertNotification(msg, monCfg)
                                 }
                             }
+
+                            // Eagle-Security-style background auto-scan & handover verification:
+                            // verify unseen serving/neighbor BS and persist confirmed towers into Room
+                            // and fake/blacklisted towers into EncryptedCellBlacklistStore (GPS or triangulation).
+                            if (autoPolicy.autoScanNearbyCells && autoPolicy.autoVerifyEachCell &&
+                                (handoverDetected || bgVerifiedKeys.isEmpty() || res.cells.any { bgCellKey(it)?.let { k -> k !in bgVerifiedKeys } == true })
+                            ) {
+                                runBackgroundCellAutoVerify(
+                                    cells = res.cells,
+                                    prevRegisteredTech = prevRegistered?.technology,
+                                    autoPolicy = autoPolicy,
+                                    policyStore = policyStore,
+                                    blacklistStore = blacklistStore,
+                                    keyStore = keyStore,
+                                    offlineStore = offlineStore,
+                                    cellDb = cellDb,
+                                    hybridRepo = hybridRepo,
+                                    verifiedCache = bgVerifiedKeys,
+                                    nowMs = nowWall,
+                                    store = store
+                                )
+                            }
                             previousSamples = currentSamples
                         }
                     }
                 } catch (_: Throwable) {
                     // Best-effort offline cellular guard
                 }
-                delay(30_000L)
+                delay(nextDelayMs)
             }
         }
+    }
+
+    private fun bgCellKey(cell: CellularDiagnostics.CellObservation): dev.sentinel.android.cell.CellTowerKey? {
+        val mcc = cell.mcc?.takeIf { it.isNotBlank() } ?: return null
+        val mnc = cell.mnc?.takeIf { it.isNotBlank() } ?: return null
+        val area = cell.areaCode?.takeIf { it >= 0L } ?: return null
+        val cid = cell.cellId?.takeIf { it >= 0L } ?: return null
+        return dev.sentinel.android.cell.CellTowerKey(cell.technology, mcc, mnc, area, cid)
+    }
+
+    private fun bgRadioType(tech: String): dev.sentinel.android.cell.CellRadioType = when (tech.uppercase()) {
+        "GSM" -> dev.sentinel.android.cell.CellRadioType.GSM
+        "WCDMA", "UMTS", "TD-SCDMA", "TDSCDMA" -> dev.sentinel.android.cell.CellRadioType.WCDMA
+        "NR (5G)", "NR" -> dev.sentinel.android.cell.CellRadioType.NR
+        "CDMA" -> dev.sentinel.android.cell.CellRadioType.CDMA
+        else -> dev.sentinel.android.cell.CellRadioType.LTE
+    }
+
+    private suspend fun runBackgroundCellAutoVerify(
+        cells: List<CellularDiagnostics.CellObservation>,
+        prevRegisteredTech: String?,
+        autoPolicy: dev.sentinel.android.cell.CellAutoVerifyConfig,
+        policyStore: CellVerificationPolicyStore,
+        blacklistStore: EncryptedCellBlacklistStore,
+        keyStore: EncryptedApiKeyStore,
+        offlineStore: OfflineStorageConfigStore,
+        cellDb: dev.sentinel.android.cell.data.local.CellTowerDatabase,
+        hybridRepo: dev.sentinel.android.cell.data.HybridCellRepository,
+        verifiedCache: LinkedHashSet<dev.sentinel.android.cell.CellTowerKey>,
+        nowMs: Long,
+        store: MonitorConfigStore
+    ) {
+        val ordered = buildList {
+            addAll(cells.filter { it.registered })
+            if (autoPolicy.verifyNeighborCells) {
+                addAll(cells.filterNot { it.registered })
+            }
+        }
+        val cap = autoPolicy.safeMaxCellsPerRefresh
+        val toInspect = if (cap != null) ordered.take(cap) else ordered
+        if (toInspect.isEmpty()) return
+
+        val allowNet = !BuildConfig.OFFLINE_ONLY && (autoPolicy.useBeaconDb || autoPolicy.useUnwiredLabs)
+        val unwiredToken = if (allowNet && autoPolicy.useUnwiredLabs) {
+            runCatching { keyStore.load().unwiredLabsToken.trim().takeIf { it.isNotEmpty() } }.getOrNull()
+        } else null
+        val rules = policyStore.loadBlacklistRules()
+        val registry = runCatching { blacklistStore.load() }.getOrDefault(dev.sentinel.android.cell.CellBlacklistRegistry())
+        val isRu = UiText.isRussian(applicationContext)
+        val prevRadio = prevRegisteredTech?.let(::bgRadioType)
+
+        val verifiedAnchors = mutableListOf<ObservedTowerAnchor>()
+        val scanFakeKeys = linkedSetOf<dev.sentinel.android.cell.CellTowerKey>()
+        var anyPersisted = false
+        var registryDirty = false
+
+        for (cell in toInspect) {
+            val key = bgCellKey(cell) ?: continue
+            val mccInt = key.mcc.toIntOrNull() ?: continue
+            val mncInt = key.mnc.toIntOrNull() ?: continue
+            val tower = dev.sentinel.android.cell.CellTower(
+                mcc = mccInt,
+                mnc = mncInt,
+                lac = key.areaCode.toInt(),
+                cid = key.cellId,
+                radioType = bgRadioType(key.technology),
+                dbm = cell.signalDbm
+            )
+            // If already verified in this service session, reuse Room coords as triangulation anchor without network call
+            if (key in verifiedCache) {
+                val cached = runCatching {
+                    cellDb.cellTowerDao().findTower(mccInt, mncInt, key.areaCode.toInt(), key.cellId)
+                }.getOrNull()
+                if (cached != null) {
+                    verifiedAnchors += ObservedTowerAnchor(
+                        key = key,
+                        latitude = cached.latitude,
+                        longitude = cached.longitude,
+                        signalDbm = cell.signalDbm,
+                        accuracyMeters = cached.accuracyMeters,
+                        isServing = cell.registered
+                    )
+                }
+                continue
+            }
+
+            val result = hybridRepo.verifyTowerWithProviders(
+                tower = tower,
+                previousRadioType = if (cell.registered) prevRadio else null,
+                unwiredLabsToken = unwiredToken,
+                allowNetwork = allowNet,
+                useLocalCache = autoPolicy.useLocalRoomCache,
+                useBeaconDb = autoPolicy.useBeaconDb,
+                useUnwiredLabs = autoPolicy.useUnwiredLabs
+            )
+            when (result) {
+                is dev.sentinel.android.cell.CellVerificationResult.Verified -> {
+                    verifiedCache += key
+                    if (verifiedCache.size > 256) verifiedCache.remove(verifiedCache.first())
+                    verifiedAnchors += ObservedTowerAnchor(
+                        key = key,
+                        latitude = result.latitude,
+                        longitude = result.longitude,
+                        signalDbm = cell.signalDbm,
+                        accuracyMeters = result.accuracyMeters,
+                        isServing = cell.registered
+                    )
+                    anyPersisted = true
+                    if (registry.missCount(key) > 0) {
+                        registry.clearProviderMisses(key)
+                        registryDirty = true
+                    }
+                }
+                is dev.sentinel.android.cell.CellVerificationResult.Downgrade2GAlert -> {
+                    val under = result.underlyingResult as? dev.sentinel.android.cell.CellVerificationResult.Verified
+                    val decision = dev.sentinel.android.cell.CellBlacklistEvaluator.evaluate(
+                        input = dev.sentinel.android.cell.BlacklistEvaluationInput(
+                            key = key,
+                            technology = key.technology,
+                            signalDbm = cell.signalDbm,
+                            isServing = cell.registered,
+                            notFoundInCheckedProviders = under == null,
+                            downgrade2GDetected = true,
+                            consecutiveProviderMisses = if (under == null) registry.recordProviderMiss(key) else registry.missCount(key)
+                        ),
+                        rules = rules,
+                        alreadyBlacklisted = registry.isBlacklisted(key),
+                        isTrusted = registry.isTrusted(key),
+                        isRussian = isRu
+                    )
+                    if (decision.newlyBlacklisted) {
+                        registry.addOrUpdate(
+                            key = key,
+                            reasonCodes = decision.matchedRuleCodes,
+                            reasonSummary = decision.reasonSummary,
+                            nowMs = nowMs,
+                            manual = false,
+                            latitude = under?.latitude,
+                            longitude = under?.longitude,
+                            accuracyMeters = under?.accuracyMeters,
+                            locationSource = under?.source?.name
+                        )
+                        if (under == null) scanFakeKeys += key
+                        registryDirty = true
+                        anyPersisted = true
+                    } else if (decision.isBlacklistedNow) {
+                        registry.recordHit(
+                            key = key,
+                            nowMs = nowMs,
+                            extraReasons = decision.matchedRuleCodes,
+                            extraSummary = decision.reasonSummary,
+                            latitude = under?.latitude,
+                            longitude = under?.longitude,
+                            accuracyMeters = under?.accuracyMeters,
+                            locationSource = under?.source?.name
+                        )
+                        if (under == null) scanFakeKeys += key
+                        registryDirty = true
+                    }
+                }
+                is dev.sentinel.android.cell.CellVerificationResult.UnknownSuspicious -> {
+                    val misses = registry.recordProviderMiss(key)
+                    registryDirty = true
+                    val decision = dev.sentinel.android.cell.CellBlacklistEvaluator.evaluate(
+                        input = dev.sentinel.android.cell.BlacklistEvaluationInput(
+                            key = key,
+                            technology = key.technology,
+                            signalDbm = cell.signalDbm,
+                            isServing = cell.registered,
+                            notFoundInCheckedProviders = true,
+                            consecutiveProviderMisses = misses
+                        ),
+                        rules = rules,
+                        alreadyBlacklisted = registry.isBlacklisted(key),
+                        isTrusted = registry.isTrusted(key),
+                        isRussian = isRu
+                    )
+                    if (decision.newlyBlacklisted) {
+                        registry.addOrUpdate(
+                            key = key,
+                            reasonCodes = decision.matchedRuleCodes,
+                            reasonSummary = decision.reasonSummary,
+                            nowMs = nowMs,
+                            manual = false
+                        )
+                        scanFakeKeys += key
+                        anyPersisted = true
+                        if (rules.notifyOnBlacklistHit) {
+                            val monCfg = store.loadMonitor()
+                            if (monCfg.shouldPostAlert(monCfg.cellAlertsNotify)) {
+                                val msg = UiText.get(
+                                    applicationContext,
+                                    "Авто-ЧС (фон): БС ${key.technology} ${key.mcc}/${key.mnc} CID=${key.cellId}",
+                                    "Auto-Blacklist (bg): BS ${key.technology} ${key.mcc}/${key.mnc} CID=${key.cellId}"
+                                )
+                                postAlertNotification(msg, monCfg)
+                            }
+                        }
+                    } else if (decision.isBlacklistedNow) {
+                        registry.recordHit(key = key, nowMs = nowMs, extraReasons = decision.matchedRuleCodes, extraSummary = decision.reasonSummary)
+                        scanFakeKeys += key
+                        anyPersisted = true
+                    }
+                }
+            }
+        }
+
+        // Attach GPS or GPS-free RSSI triangulated coordinates to all fake/blacklisted BS seen in background
+        if (scanFakeKeys.isNotEmpty()) {
+            val anchor = resolveBackgroundFakeBsAnchor(verifiedAnchors, offlineStore, cellDb)
+            if (anchor != null) {
+                for (k in scanFakeKeys) {
+                    if (registry.updateCoordinatesIfBetter(k, anchor.latitude, anchor.longitude, anchor.accuracyMeters, anchor.sourceLabel)) {
+                        registryDirty = true
+                        anyPersisted = true
+                    }
+                }
+            }
+        }
+
+        if (registryDirty) {
+            runCatching { blacklistStore.save(registry) }
+        }
+        if (anyPersisted) {
+            _state.value = _state.value.copy(lastBgCellSyncEpochMs = nowMs)
+        }
+    }
+
+    private suspend fun resolveBackgroundFakeBsAnchor(
+        verifiedAnchors: List<ObservedTowerAnchor>,
+        offlineStore: OfflineStorageConfigStore,
+        cellDb: dev.sentinel.android.cell.data.local.CellTowerDatabase
+    ): SightingCoordinate? {
+        val posCfg = offlineStore.load().positioningFallback
+        // 1. Primary GPS-free mode: offline RSSI-weighted triangulation across verified neighbors!
+        if (posCfg.allowOfflineCellTriangulation && verifiedAnchors.isNotEmpty()) {
+            CellTriangulationEngine.estimatePosition(verifiedAnchors)?.let { tri ->
+                return SightingCoordinate(tri.latitude, tri.longitude, tri.accuracyMeters, "TRIANGULATION")
+            }
+        }
+        val fine = ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val lm = applicationContext.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+        // 2. Cellular/Wi-Fi OS network fallback (no GPS satellites)
+        if ((fine || coarse) && lm != null && posCfg.allowOsNetworkFallback) {
+            val net = listOf(
+                android.location.LocationManager.NETWORK_PROVIDER,
+                android.location.LocationManager.PASSIVE_PROVIDER
+            ).mapNotNull { p ->
+                try {
+                    lm.getLastKnownLocation(p)
+                } catch (_: SecurityException) {
+                    null
+                } catch (_: Throwable) {
+                    null
+                }
+            }.maxByOrNull { it.time }
+            if (net != null) {
+                return SightingCoordinate(net.latitude, net.longitude, net.accuracy.toInt().coerceAtLeast(1), "NET")
+            }
+        }
+        // 3. Optional GPS only if user explicitly enabled preferGps
+        if ((fine || coarse) && lm != null && posCfg.preferGps &&
+            runCatching { lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+        ) {
+            val gps = try {
+                lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+            } catch (_: SecurityException) {
+                null
+            } catch (_: Throwable) {
+                null
+            }
+            if (gps != null) {
+                return SightingCoordinate(gps.latitude, gps.longitude, gps.accuracy.toInt().coerceAtLeast(1), "GPS")
+            }
+        }
+        // 4. Last-resort purely offline Room cell area
+        val recent = runCatching { cellDb.cellTowerDao().listRecent(1).firstOrNull() }.getOrNull()
+        return recent?.let { SightingCoordinate(it.latitude, it.longitude, it.accuracyMeters, "ROOM_AREA") }
     }
 
     private fun registerMonitorConfigListener(store: MonitorConfigStore) {
@@ -879,12 +1220,12 @@ class SentinelMonitorService : Service() {
         val currentMon = store.loadMonitor()
         val nextMon = if (autoCfg.autoAdaptTriggers) {
             rec.triggerPlan.applyToMonitor(
-                current = rec.calibratedProfile.applyToMonitor(currentMon),
+                current = rec.calibratedProfile.applyToMonitor(currentMon, preserveNotificationPrefs = true),
                 preserveManualReactionTuning = autoCfg.preserveManualReactionTuning,
                 adaptUltrasonicQualification = autoCfg.adaptUltrasonicQualification
             )
         } else {
-            rec.calibratedProfile.applyToMonitor(currentMon)
+            rec.calibratedProfile.applyToMonitor(currentMon, preserveNotificationPrefs = true)
         }
         store.saveMonitor(nextMon)
 
@@ -1057,11 +1398,7 @@ class SentinelMonitorService : Service() {
     }
 
     private fun buildOngoingNotification(detail: String?, config: BackgroundMonitorConfig): Notification {
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val openApp = PendingIntent.getActivity(
             this,
             10,
@@ -1152,11 +1489,7 @@ class SentinelMonitorService : Service() {
             }
             return
         }
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val openApp = PendingIntent.getActivity(
             this,
             20,

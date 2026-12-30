@@ -400,4 +400,34 @@ class AutoAdaptiveProfileTest {
         assertEquals(-42.0, rec.calibratedThresholdDbfs, 0.5)
         assertEquals(-54.0, requireNotNull(rec.observedAmbientDbfs), 0.1)
     }
+
+    @Test
+    fun autoProfileNeverOverwritesUserDisabledNotificationSettings() {
+        val rec = AutoAdaptiveProfileEngine.evaluate(
+            context = EnvironmentContextSnapshot(onWifi = true, ambientDbfs = -55.0, hourOfDay24 = 15),
+            config = AutoProfileConfig(enabled = true, autoAdaptTriggers = true)
+        )
+        val userMon = BackgroundMonitorConfig.Defaults.copy(
+            notificationsEnabled = false,
+            cameraAlertsNotify = false,
+            cellAlertsNotify = false,
+            alertPopupMode = AlertPopupMode.ALWAYS_HEADS_UP,
+            ultrasonicTrigger = UltrasonicTriggerConfig(notifyOnTrigger = false),
+            spectrumPeakTrigger = SpectrumPeakTriggerConfig(notifyOnTrigger = false)
+        )
+        val afterProfile = rec.calibratedProfile.applyToMonitor(userMon, preserveNotificationPrefs = true)
+        val afterPlan = rec.triggerPlan.applyToMonitor(afterProfile)
+        assertFalse(afterPlan.notificationsEnabled)
+        assertFalse(afterPlan.cameraAlertsNotify)
+        assertFalse(afterPlan.cellAlertsNotify)
+        assertEquals(AlertPopupMode.ALWAYS_HEADS_UP, afterPlan.alertPopupMode)
+        assertFalse(afterPlan.ultrasonicTrigger.notifyOnTrigger)
+        assertFalse(afterPlan.spectrumPeakTrigger.notifyOnTrigger)
+
+        val userTrig = AcousticTriggerConfig(notifyOnTrigger = false)
+        val afterTrig = rec.triggerPlan.applyToTrigger(userTrig, preserveManualReactionTuning = false)
+        assertFalse(afterTrig.notifyOnTrigger)
+        val afterTrigPreserved = rec.triggerPlan.applyToTrigger(userTrig, preserveManualReactionTuning = true)
+        assertFalse(afterTrigPreserved.notifyOnTrigger)
+    }
 }

@@ -74,4 +74,38 @@ internal class LockSession {
             opened?.close()
         }
     }
+
+    /**
+     * Opens the session after [DuressAndGuestPinStore.authenticate] has already verified
+     * the primary PIN via [AppLockStore.verify], avoiding a redundant 310k PBKDF2 pass.
+     * For PIN-bound journals, [EventLogger.openPinJournal] still cryptographically verifies the PIN.
+     */
+    internal suspend fun openVerifiedPrimarySession(
+        pin: CharArray,
+        base: EventLogger
+    ): AppLockStore.VerifyResult {
+        val attempt = ticket()
+        var opened: EventLogger? = null
+        try {
+            withContext(Dispatchers.IO) {
+                synchronized(EventLogger.LOCK) {
+                    if (base.requiresPin()) {
+                        opened = base.openPinJournal(pin)
+                    }
+                }
+            }
+            if (!accepts(attempt)) return AppLockStore.VerifyResult.StorageError
+            journal?.close()
+            journal = opened
+            opened = null
+            return AppLockStore.VerifyResult.Success
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return AppLockStore.VerifyResult.StorageError
+        } finally {
+            pin.fill('\u0000')
+            opened?.close()
+        }
+    }
 }

@@ -10,8 +10,8 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.usb.UsbManager
 import android.os.BatteryManager
-import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import kotlin.math.sqrt
 
 internal class PhysicalSecurityConfigStore(context: Context) {
@@ -209,11 +209,12 @@ internal class AntiTamperSensorController(
         }
         powerReceiver = recv
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                app.registerReceiver(recv, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                app.registerReceiver(recv, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            }
+            ContextCompat.registerReceiver(
+                app,
+                recv,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
         }
         return true
     }
