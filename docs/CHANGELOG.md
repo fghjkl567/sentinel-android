@@ -4,6 +4,24 @@
 
 ---
 
+## 0.2.7 (`versionCode 9`)
+
+### RU
+- **Автосканирование БС рядом и трекинг переподключений (handover):** настраиваемый интервал (`10–300 с`, пресеты `15с / 30с / 60с / 120с`) и мгновенная проверка новых активной и соседних БС при смене вышки в фоне и на переднем плане с записью подтверждённых вышек в Room, а подозрительных/ЧС — в зашифрованный чёрный список.
+- **Карта без зависимости от GPS и сохранение всех фейковых БС:** приоритет позиционирования переведён на офлайн-триангуляцию по БС → сотовую сеть → Room (`preferGps = false` по умолчанию); координаты обнаружения сохраняются в формате `B2` для каждой записи ЧС, совпадающие точки разводятся веером, а прямо на «Карте» добавлены статус автоскана, кнопка «Настройки БС» и сворачиваемый список всех видимых вышек со статусами.
+- **Надёжное сохранение настроек уведомлений:** `AutoTriggerPlan` и автоматическое переключение профилей больше не сбрасывают пользовательские переключатели уведомлений, камер/БС и режим всплывающего баннера (`alertPopupMode`).
+- **Android 15 edge-to-edge, Predictive Back и полировка UI:** корректные системные отступы и `imePadding`, `android:enableOnBackInvokedCallback="true"`, вынос длинных статус-бейджей под заголовок в `CardHeadingRow`, компактная кнопка очистки и лимит 128 символов в `TabSearchBar`.
+- **Безопасность, анти-ANR и устойчивость БД:** жёсткие таймауты и очистка TUN в `LocalDnsVpnService`, запрет HTTP и редиректов в `MapTileLoader`, неэкспортируемая `MainActivity`, `RECEIVER_NOT_EXPORTED`, `AsyncApiKeyStore`, потокобезопасный синглтон `CellTowerDatabase`, перехват ошибок SQLite в `HybridCellRepository` и вынос тяжёлого старта и Duress-очистки с главного потока.
+
+### EN
+- **Configurable Nearby BS Auto-Scan & Handover Tracking:** configurable periodic interval (`10–300 s`, presets `15s / 30s / 60s / 120s`) and immediate verification of new serving/neighbor towers on handover in both foreground and background service, caching confirmed towers in Room and suspicious/blacklisted towers in encrypted storage.
+- **GPS-Free Map & Multi-Fake-BS Persistence:** cell-first positioning defaults to offline RSSI triangulation → cellular/network → Room (`preferGps = false` by default); every blacklisted BS persists sighting coordinates (`B2` format), co-located markers fan out cleanly, and the Map tab now displays live auto-scan telemetry, a direct BS settings shortcut, and a collapsible list of all visible nearby towers with statuses.
+- **Reliable Notification Preferences:** `AutoTriggerPlan` and automatic environment profile switches preserve user-configured notification switches, camera/cell alert flags, and `alertPopupMode`.
+- **Android 15 Edge-to-Edge, Predictive Back & UI Polish:** proper system bar and IME insets, `android:enableOnBackInvokedCallback="true"`, two-row `CardHeadingRow` layout preventing vertical title squeeze, and compact `TabSearchBar` clear button with 128-char cap.
+- **Security, ANR & DB Resilience Hardening:** bounded DNS-VPN timeouts and TUN cleanup, HTTPS-only no-redirect map tile downloads, non-exported `MainActivity`, `RECEIVER_NOT_EXPORTED`, `AsyncApiKeyStore`, singleton `CellTowerDatabase`, Room exception guards in `HybridCellRepository`, and off-main-thread startup/Duress/key I/O.
+
+---
+
 ## 0.2.6 (`versionCode 8`)
 
 ### RU

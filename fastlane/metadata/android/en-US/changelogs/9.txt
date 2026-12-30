@@ -1,0 +1,5 @@
+• Configurable nearby base-station auto-scan (10–300 s interval) and immediate handover verification in both foreground and background service
+• GPS-free map & multi-fake-BS persistence: offline RSSI cell triangulation and Room DB come first by default, co-located pin fan-out, and collapsible nearby towers & status list directly on the Map tab
+• Reliable notification preferences: Auto-Profile no longer overwrites user-configured notification toggles or alert banner mode
+• Android 15 edge-to-edge insets, Predictive Back support, cleaner two-row card headings with status pills, and capped compact TabSearchBar
+• Security & ANR hardening: DNS-VPN timeout/TUN safety, HTTPS-only no-redirect map tiles, Room DB singleton, and off-main-thread startup/Duress/key I/O

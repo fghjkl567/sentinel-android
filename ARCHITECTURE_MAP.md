@@ -1,6 +1,6 @@
 # Карта архитектуры Sentinel Android
 
-Актуально для `0.2.6` (`versionCode = 8`, `:app` + чистый Kotlin/JVM `:core:model`, namespace `dev.sentinel.android`, `minSdk 23`, `compileSdk`/`targetSdk 35`, JDK 17).
+Актуально для `0.2.7` (`versionCode = 9`, `:app` + чистый Kotlin/JVM `:core:model`, namespace `dev.sentinel.android`, `minSdk 23`, `compileSdk`/`targetSdk 35`, JDK 17).
 
 ## 1. Стек, манифест и сборка
 
