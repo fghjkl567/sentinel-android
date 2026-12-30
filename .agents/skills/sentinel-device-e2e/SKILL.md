@@ -91,6 +91,7 @@ Live Compose Canvas screens (audio spectrum), animations, and background alerts 
    - **Collapsed `ReorderableCardSlot` cards**: on a daily-driver phone, cards such as `Безопасность сотовой сети` or `Гигиена устройства` may be collapsed by the user (`▾`). Before assuming content is absent or scrolling past, check for a `▾` chevron on the same Y-band (`abs(cy - card_cy) < 90`), tap it to expand, verify spoilers/controls, and restore a tidy state.
    - **Screen lock & keep-awake safety**: if `uiautomator` returns zero `dev.sentinel.android` nodes (device timed out/locked), abort immediately and ask the user to unlock—never send blind taps. When keeping the screen awake during a long run, tap only an inert non-clickable margin after verifying focus is inside `dev.sentinel.android`.
    - **Never capture public docs screenshots on a daily-driver phone**: production phones have `FLAG_SECURE` active (black `screencap`) and real carrier/GPS/Cell ID/key PII. Use the `sentinel-docs-screenshots` skill on clean AOSP `-s emulator-5584` instead.
+   - **Layout & viewport checks under `FLAG_SECURE`**: on release-signed phones, `adb exec-out screencap -p` produces a black image by design. Never disable `FLAG_SECURE` for QA; inspect layout geometry, clipping, overlaps, and Canvas viewport height directly from `uiautomator dump --compressed` XML bounds on the phone, and use `-s emulator-5584` (`sentinel-docs-screenshots`) when visual PNG inspection is required.
 4. **Verify security & stability invariants**:
    - `FLAG_SECURE` active on app window:
      ```bash
@@ -105,6 +106,16 @@ Live Compose Canvas screens (audio spectrum), animations, and background alerts 
        Confirm `dev.sentinel.android` shows `silenced:false` and note the active source (`UNPROCESSED` vs `MIC`, `48000Hz`).
      - To test live ultrasonic FSK detection + white-noise masking from host speakers, generate a short 48 kHz FSK WAV (`18.1 ↔ 18.75 kHz`) in scratch, check host volume with `pactl get-sink-volume @DEFAULT_SINK@` (never raise host speaker volume without user consent), play via `pw-play`, and verify `AudioPlaybackConfiguration ... state:started` for Sentinel's UID in `adb shell dumpsys audio`, followed by clean stop after the burst.
    - Dual-SIM cellular visibility on Wi-Fi (when SIM is inserted and Location is ON): verify the Network tab reports serving/neighbor cells rather than an empty list.
+   - **Android 10+ OS Location gate check**: before diagnosing an empty cellular list, check `adb shell settings get secure location_mode`. When `0`, Android OS returns empty `getAllCellInfo()` for all non-root apps even without GPS; verify Sentinel shows the actionable Location banner and refreshes on `ON_RESUME`.
+   - **Rotation, Landscape, Subtabs & IME regression pass**:
+     - Lock rotation explicitly (`adb shell settings put system accelerometer_rotation 0`, then `adb shell wm user-rotation lock 1` for Landscape and `lock 0` for Portrait) and verify:
+       1. Active tab, Settings subcategory, and search queries survive rotation without re-triggering startup permission dialogs.
+       2. Landscape Map Canvas keeps usable height (no collapsed viewport under stacked headers).
+       3. Subtab chips (e.g., `Сеть → Карта`) stay on the target tab instead of jumping to `Обзор`.
+       4. Opening the soft keyboard hides `bottomBar`, and whitespace-only input in `TabSearchBar` is ignored.
+   - **PID-scoped logcat & `StrictMode` leak triage**:
+     - Always resolve Sentinel's PID (`adb shell pidof dev.sentinel.android`) before attributing `A resource failed to call release.` / `CloseGuard` lines (OEM `com.android.systemui` frequently logs these on its own PID).
+     - For authoritative closable-resource leak verification without OEM noise, verify against clean AOSP `-s emulator-5584`.
    - Zero crashes or ANRs in `logcat`:
      ```bash
      adb logcat -d | grep -E 'FATAL EXCEPTION|ANR in dev\.sentinel\.android' || true
@@ -117,6 +128,8 @@ After verification finishes, leave the user's phone clean:
 ```bash
 adb uninstall dev.sentinel.android.test || true
 adb shell rm -f /sdcard/ui.xml
+adb shell wm user-rotation free
+adb shell settings put system accelerometer_rotation 1 # restore prior user setting if changed
 ```
 
 Never record the device's model name, serial number, phone numbers, real GPS coordinates (e.g., from Journal UI dumps), or real Cell IDs in replies, reports, docs, or commits.
